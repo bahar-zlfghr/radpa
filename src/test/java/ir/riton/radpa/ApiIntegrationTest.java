@@ -1,6 +1,7 @@
 package ir.riton.radpa;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
@@ -17,6 +18,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.context.WebApplicationContext;
@@ -89,7 +91,7 @@ class ApiIntegrationTest {
   @Test
   void reportsMissingPasswordBeforeLogin() throws Exception {
     var unconfigured = MockMvcBuilders.standaloneSetup(
-        new SessionController("sysadmin", "", "operator", "", "reviewer", "", "publisher", "", "local"))
+        new SessionController(mock(UserAccountRepository.class), mock(PasswordEncoder.class), "local"))
         .addFilters(apiFilter).build();
     unconfigured.perform(get("/api/session/status")).andExpect(status().isOk())
         .andExpect(jsonPath("$.configured").value(false)).andExpect(jsonPath("$.signedIn").value(false));

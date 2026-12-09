@@ -28,11 +28,12 @@ const iconPaths = {
     settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="white"/><circle cx="15" cy="17" r="3" fill="white"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     upload: '<path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/>',
-    check: '<path d="m5 12 4 4L19 6"/>'
+    check: '<path d="m5 12 4 4L19 6"/>',
+    users: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m8-10a4 4 0 100-8 4 4 0 000 8zm10 10v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/>'
 };
 const icon = name => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'
     + (iconPaths[name] || '') + '</svg>';
-let state, currentUser, serverSkew = 0, knowledgeQuery = '', knowledgeFilter = 'all', knowledgePage = 0, evaluationRuns = [];
+let state, currentUser, serverSkew = 0, knowledgeQuery = '', knowledgeFilter = 'all', knowledgePage = 0, evaluationRuns = [], userAccounts = [];
 
 async function api(method, path, body) {
     const multipart = body instanceof FormData;
@@ -96,27 +97,29 @@ const pages = {
     knowledge: ["دانش پشتیبانی", "سوابق و شرایط کاربردشان را پیدا و بازبینی کنید."],
     evaluation: ["ارزیابی ردپا", "پیشنهاد ردپا را با پاسخ مرجع تحلیلگر مقایسه کنید."],
     settings: ["تنظیمات ردپا", "تنظیمات محیط نمونه و مهلت پاسخ را مدیریت کنید."],
+    users: ["مدیریت کاربران", "حساب‌های ورود محلی و نقش‌های دسترسی را مدیریت کنید."],
 };
 
 const content = {
-    dashboard: () => renderDashboard(state.tickets, {...deskHelpers, icon, role: currentUser.role, knowledge: state.knowledge}),
+    dashboard: () => renderDashboard(state.tickets, {...deskHelpers, icon, role: currentUser.role, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge}),
     inbox: () => renderDesk(state.tickets, deskState(), deskHelpers),
     jira: () => jiraView(esc),
     knowledge: knowledgeView,
     evaluation: evaluationView,
     settings: settingsView,
+    users: usersView,
 };
 
 const roleViews = {
-    SYSTEM_ADMIN: ["dashboard", "inbox", "knowledge", "evaluation", "jira", "settings"],
+    SYSTEM_ADMIN: ["dashboard", "inbox", "knowledge", "evaluation", "jira", "settings", "users"],
     OPERATOR: ["dashboard", "inbox", "knowledge"],
     KNOWLEDGE_REVIEWER: ["dashboard", "inbox", "knowledge", "evaluation"],
     JIRA_PUBLISHER: ["dashboard", "inbox", "jira"],
 };
+const roleNames = {SYSTEM_ADMIN: 'مدیر سیستم', OPERATOR: 'اپراتور', KNOWLEDGE_REVIEWER: 'بازبین دانش', JIRA_PUBLISHER: 'ناشر Jira'};
 
 function header() {
     const [title, description] = pages[view];
-    const roleNames = {SYSTEM_ADMIN: 'مدیر سیستم', OPERATOR: 'اپراتور', KNOWLEDGE_REVIEWER: 'بازبین دانش', JIRA_PUBLISHER: 'ناشر Jira'};
     const create = ["inbox", "dashboard"].includes(view) ? '<button class="secondary create-ticket" data-action="new">'
         + icon("plus") + 'ثبت تیکت نمونه</button>' : "";
     return '<header class="topbar"><div><h1 tabindex="-1">' + title + '</h1><p>' + description + '</p><small>'
@@ -209,6 +212,18 @@ function settingsView() {
     return '<section class="panel"><h2>مهلت تکمیل اطلاعات</h2><p>پس از پایان این مهلت، تیکت ناقصِ در انتظار به صف پشتیبان تحویل می‌شود؛ مگر اینکه کارشناس رسیدگی را شروع کرده باشد.</p><form id="settings-form"><div class="settings-line"><div class="field"><label for="wait-minutes">مدت انتظار به دقیقه</label><input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="' + state.settings.waitMinutes + '"></div><button class="primary" type="submit">ذخیره تنظیمات</button></div></form><p class="small">در این نسخه: زمان تقویمی از اولین درخواست اطلاعات محاسبه می‌شود؛ پاسخ ناقص مهلت را تمدید نمی‌کند. مقدار جدید برای انتظارهای بعدی اعمال می‌شود.</p></section><section class="panel"><h2>زمان محیط نمونه</h2><p>برای مشاهده تحویل پس از پایان مهلت، زمان نمونه را جلو ببرید.</p><button class="secondary" data-action="advance">جلو بردن زمان به اندازه مهلت انتظار</button></section><section class="panel"><h2>داده‌ها و حدود نسخه</h2><p>منطق گردش کار و زمان‌بند با Java 21 و Spring Boot روی سرور محلی اجرا می‌شوند. داده‌ها در H2 نگهداری می‌شوند. آزمون مدل و بازبینی کامنت در بخش «بازبینی جیرا» است. داده‌های اولیه ساختگی‌اند و فایل سوابق به‌صورت محلی خوانده می‌شود.</p><div class="actions"><button class="secondary" data-action="export">دریافت پشتیبان JSON</button><button class="danger" data-action="reset">بازنشانی محیط نمونه</button></div><p class="small">بازنشانی، داده‌های همین برنامه را با نمونه اولیه جایگزین می‌کند؛ فایل اصلی شما تغییر نمی‌کند.</p></section>';
 }
 
+function usersView() {
+    const roles = Object.entries(roleNames).map(([key, label]) => '<option value="' + key + '">' + label + '</option>').join('');
+    return '<section class="panel"><h2>افزودن حساب ورود محلی</h2><p>برای هر نفر یک حساب بسازید و یکی از چهار نقش را اختصاص دهید. رمز عبور هنگام ذخیره هش می‌شود و در فهرست نمایش داده نمی‌شود.</p>'
+        + '<form id="user-create-form"><div class="settings-line"><div class="field"><label for="user-username">نام کاربری</label><input id="user-username" name="username" required minlength="3" maxlength="160" pattern="[A-Za-z0-9._@-]+" autocomplete="off"></div>'
+        + '<div class="field"><label for="user-password">رمز عبور اولیه</label><input id="user-password" name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></div>'
+        + '<div class="field"><label for="user-role">نقش</label><select id="user-role" name="role" required>' + roles + '</select></div><button class="primary" type="submit">ساخت کاربر</button></div><p class="small">نام کاربری از حروف لاتین، عدد و . _ @ - تشکیل می‌شود. رمز اولیه باید دست‌کم ۱۲ نویسه داشته باشد.</p></form></section>'
+        + '<section class="panel"><div class="row-meta"><div><h2>کاربران ثبت‌شده</h2><p>' + fa(userAccounts.length) + ' حساب محلی</p></div><button class="secondary" data-users-refresh>به‌روزرسانی</button></div>'
+        + (userAccounts.length ? '<div class="users-list">' + userAccounts.map(user => '<article class="user-row"><div><h3>' + esc(user.username) + (user.username === currentUser.username ? ' <span class="badge">شما</span>' : '') + '</h3><p>ایجاد توسط ' + esc(user.createdBy) + ' · آخرین تغییر توسط ' + esc(user.updatedBy) + '</p></div>'
+            + '<form class="user-role-form" data-username="' + esc(user.username) + '"><label>نقش<select name="role"' + (user.username === currentUser.username ? ' disabled' : '') + '>' + Object.entries(roleNames).map(([key, label]) => '<option value="' + key + '"' + (user.role === key ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label><button class="secondary" type="submit"' + (user.username === currentUser.username ? ' disabled title="نقش حساب فعال را نمی‌توان از همین حساب تغییر داد."' : '') + '>ذخیره نقش</button></form></article>').join('') + '</div>' : '<p class="empty">هنوز حسابی ایجاد نشده است.</p>')
+        + '<p class="small">تغییر نقش در درخواست بعدی اعمال می‌شود. نقش حساب خودتان از همین نشست قابل تغییر نیست و سامانه همیشه دست‌کم یک مدیر سیستم نگه می‌دارد.</p></section>';
+}
+
 const deskHelpers = {esc, fa, date, badge, now, evidenceCards};
 let queueScroll = 0;
 
@@ -236,7 +251,8 @@ function render() {
     if (view === "inbox") ensureSelection();
     $("#menu-toggle").setAttribute("aria-expanded", menuOpen);
     $("#app-nav").dataset.open = menuOpen;
-    const allowedViews = roleViews[currentUser.role] || ["dashboard"];
+    const rolePages = roleViews[currentUser.role] || ["dashboard"];
+    const allowedViews = currentUser.loginMode === 'oidc' ? rolePages.filter(page => page !== 'users') : rolePages;
     document.querySelectorAll("#app-nav [data-nav]").forEach(button => {
         button.hidden = !allowedViews.includes(button.dataset.nav);
         const active = button.dataset.nav === view;
@@ -270,7 +286,8 @@ function applyFilters() {
 
 async function applyRoute() {
     const [requested, key] = location.hash.slice(1).split("/");
-    const allowedViews = roleViews[currentUser.role] || ["dashboard"];
+    const rolePages = roleViews[currentUser.role] || ["dashboard"];
+    const allowedViews = currentUser.loginMode === 'oidc' ? rolePages.filter(page => page !== 'users') : rolePages;
     view = Object.hasOwn(pages, requested) && allowedViews.includes(requested) ? requested : "dashboard";
     if (location.hash !== "#" + view && !location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#" + view);
     document.title = pages[view][0] + " | ردپا";
@@ -294,6 +311,13 @@ async function applyRoute() {
         try {
             evaluationRuns = await api("GET", "/evaluations");
             if (view === "evaluation") render();
+        } catch (error) {
+            toast(error.message);
+        }
+    } else if (view === "users") {
+        try {
+            userAccounts = await api("GET", "/admin/users");
+            if (view === "users") render();
         } catch (error) {
             toast(error.message);
         }
@@ -446,6 +470,12 @@ document.addEventListener('click', async e => {
             $('#knowledge-results').innerHTML = knowledgeRows();
             return;
         }
+        if (e.target.closest('[data-users-refresh]')) {
+            userAccounts = await api('GET', '/admin/users');
+            render();
+            toast('فهرست کاربران به‌روز شد.');
+            return;
+        }
         const row = e.target.closest("[data-ticket]");
         if (row) {
             const ticket = state.tickets.find(t => t.id === row.dataset.ticket);
@@ -539,6 +569,40 @@ document.addEventListener('input', e => {
     }
 });
 document.addEventListener('submit', async e => {
+    if (e.target.id === 'user-create-form') {
+        e.preventDefault();
+        const submit = e.target.querySelector('[type=submit]');
+        submit.disabled = true;
+        try {
+            const form = new FormData(e.target);
+            await api('POST', '/admin/users', {username: form.get('username'), password: form.get('password'), role: form.get('role')});
+            userAccounts = await api('GET', '/admin/users');
+            render();
+            toast('کاربر ساخته شد و نقش به او اختصاص یافت.');
+        } catch (err) {
+            toast(err.message);
+        } finally {
+            submit.disabled = false;
+        }
+        return;
+    }
+    if (e.target.matches('.user-role-form')) {
+        e.preventDefault();
+        const submit = e.target.querySelector('[type=submit]');
+        submit.disabled = true;
+        try {
+            const role = new FormData(e.target).get('role');
+            await api('PUT', '/admin/users/' + encodeURIComponent(e.target.dataset.username) + '/role', {role});
+            userAccounts = await api('GET', '/admin/users');
+            render();
+            toast('نقش کاربر به‌روز شد.');
+        } catch (err) {
+            toast(err.message);
+        } finally {
+            submit.disabled = false;
+        }
+        return;
+    }
     if (e.target.id !== 'settings-form') return;
     e.preventDefault();
     try {
@@ -580,6 +644,15 @@ async function pollState() {
     if (refreshing || $("#modal").open || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
     refreshing = true;
     try {
+        const session = await api("GET", "/session/status");
+        if (!session.signedIn) {
+            location.replace("/login.html" + location.hash);
+            return;
+        }
+        if (session.role !== currentUser.role || session.username !== currentUser.username) {
+            currentUser = session;
+            await applyRoute();
+        }
         const next = await api("GET", "/state");
         if (JSON.stringify([next.tickets, next.knowledge, next.settings, next.offset])
             !== JSON.stringify([state.tickets, state.knowledge, state.settings, state.offset])) {

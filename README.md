@@ -15,9 +15,9 @@ $env:RADPA_JIRA_PUBLISHER_PASSWORD = Read-Host 'Jira publisher password'
 .\mvnw.cmd spring-boot:run
 ```
 
-برای دمو چهار حساب ثابت وجود دارد: `sysadmin` برای مدیر سیستم، `operator` برای اپراتور، `reviewer` برای بازبین دانش و `publisher` برای ناشر Jira. رمز هر حساب را با متغیر محیطی هم‌نام نقش تنظیم کنید. همین متغیرها را در Run Configuration مربوط به IntelliJ هم قرار دهید. رمزهای بالا فقط نمونه‌اند و باید پیش از اجرا عوض شوند.
+برای شروع دمو، حساب‌های `sysadmin`، `operator`، `reviewer` و `publisher` با نقش‌های متناظر ساخته می‌شوند؛ فقط حساب‌هایی ساخته می‌شوند که رمز محیطی‌شان تنظیم شده باشد. این حساب‌ها فقط بار اول ایجاد می‌شوند و تغییرات بعدی در دیتابیس نگهداری می‌شوند. مدیر سیستم می‌تواند از **داشبورد ← مدیریت کاربران** حساب ورود محلی بسازد و نقش حساب‌ها را تغییر دهد. رمز حساب‌ها هش‌شده ذخیره می‌شود، حداقل ۱۲ نویسه دارد و حداکثر ۷۲ بایت UTF-8 می‌پذیرد. رمزهای نمونه را پیش از اجرا عوض کنید.
 
-حالت دمو از `local` استفاده می‌کند. در استقرار سازمانی `RADPA_AUTH_MODE=oidc` بگذارید و client ثبت‌شدهٔ `company` را با `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_COMPANY_CLIENT_ID`، `...CLIENT_SECRET`، `...SCOPE=openid,profile` و `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_COMPANY_ISSUER_URI` تنظیم کنید. claim گروه‌ها و نام گروه هر نقش از `RADPA_OIDC_GROUPS_CLAIM` و متغیرهای `RADPA_OIDC_GROUP_*` می‌آیند. هر کاربر سازمانی باید دقیقاً در یک گروه نقش ردپا باشد. IdP حساب‌ها و عضویت‌ها را مدیریت می‌کند و ردپا آن‌ها را به چهار نقش ثابت برنامه نگاشت می‌کند.
+حالت دمو از `local` استفاده می‌کند. در استقرار سازمانی `RADPA_AUTH_MODE=oidc` بگذارید و client ثبت‌شدهٔ `company` را با `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_COMPANY_CLIENT_ID`، `...CLIENT_SECRET`، `...SCOPE=openid,profile` و `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_COMPANY_ISSUER_URI` تنظیم کنید. claim گروه‌ها و نام گروه هر نقش از `RADPA_OIDC_GROUPS_CLAIM` و متغیرهای `RADPA_OIDC_GROUP_*` می‌آیند. هر کاربر سازمانی باید دقیقاً در یک گروه نقش ردپا باشد. IdP حساب‌ها و عضویت‌ها را مدیریت می‌کند و ردپا آن‌ها را به چهار نقش ثابت برنامه نگاشت می‌کند؛ در این حالت ساخت حساب و تغییر نقش از پنل هویت سازمان انجام می‌شود.
 
 میز کار در [آدرس محلی ردپا](http://127.0.0.1:8781/) باز می‌شود. اولین اجرا فقط دادهٔ ساختگی موجود در `seed.json` را وارد دیتابیس H2 همین پروژه می‌کند. فایل دیتابیس در `data/` ساخته می‌شود. پیش‌نمایشِ بررسی رابط را می‌توان با دیتابیس موقت اجرا کرد:
 

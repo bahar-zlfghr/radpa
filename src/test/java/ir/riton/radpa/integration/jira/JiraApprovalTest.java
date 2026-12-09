@@ -14,6 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.ai.OpenAiPreparedClient;
+import ir.riton.radpa.domain.RadpaRole;
+import ir.riton.radpa.domain.UserAccount;
+import ir.riton.radpa.persistence.UserAccountRepository;
 import ir.riton.radpa.web.ApiErrors;
 import ir.riton.radpa.web.JiraApprovalController;
 import ir.riton.radpa.web.LocalApiFilter;
@@ -28,6 +31,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.servlet.MockMvc;
@@ -54,9 +58,14 @@ class JiraApprovalTest {
     server = MockRestServiceServer.bindTo(builder).build();
     var ai = mock(OpenAiPreparedClient.class);
     when(ai.draftJiraReply(any())).thenReturn(new OpenAiPreparedClient.DraftResult(REPLY, false));
+    var users = mock(UserAccountRepository.class);
+    var passwords = mock(PasswordEncoder.class);
+    when(users.count()).thenReturn(1L);
+    when(users.findById("publisher")).thenReturn(java.util.Optional.of(
+        new UserAccount("publisher", "encoded-fixture", RadpaRole.JIRA_PUBLISHER, "test", 1)));
+    when(passwords.matches("integration-fixture", "encoded-fixture")).thenReturn(true);
     mvc = MockMvcBuilders.standaloneSetup(new JiraApprovalController(new JiraCloudClient(builder.build(), true), ai),
-            new SessionController("sysadmin", "", "operator", "", "reviewer", "",
-                "publisher", "integration-fixture", "local"))
+            new SessionController(users, passwords, "local"))
         .setControllerAdvice(new ApiErrors()).addFilters(new LocalApiFilter())
         .setMessageConverters(new MappingJackson2HttpMessageConverter(json)).build();
     session = signedInSession();

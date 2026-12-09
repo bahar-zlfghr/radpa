@@ -7,7 +7,7 @@ const queues = [
   ["resolved", "بسته‌شده", "check", "green"],
 ];
 
-export function renderDashboard(tickets, { esc, fa, badge, icon, role, knowledge = [] }) {
+export function renderDashboard(tickets, { esc, fa, badge, icon, role, localMode = true, knowledge = [] }) {
   if (role === "KNOWLEDGE_REVIEWER") {
     const pending = knowledge.filter(item => !item.verified && !item.originId).length;
     const verified = knowledge.filter(item => item.verified).length;
@@ -38,7 +38,7 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, role, knowledge
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.createdAt - a.createdAt);
   const first = actionable[0];
   return `
-      ${role === "SYSTEM_ADMIN" ? `<section class="panel"><div class="row-meta"><div><h2>مدیریت سامانه</h2><p>حساب فعلی دسترسی مدیریتی دارد.</p></div><button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button></div></section>` : ""}
+      ${role === "SYSTEM_ADMIN" ? `<section class="panel"><div class="row-meta"><div><h2>مدیریت سامانه</h2><p>حساب فعلی دسترسی مدیریتی دارد.</p></div><div class="actions">${localMode ? `<button type="button" class="secondary" data-nav="users">مدیریت کاربران ${icon("arrow")}</button>` : ""}<button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button></div></div></section>` : ""}
       <section class="dashboard-hero">
       <div>
         <h2>${first ? "رسیدگی را از صف اقدام شروع کنید" : "صف اقدام آمادهٔ بررسی است"}</h2>

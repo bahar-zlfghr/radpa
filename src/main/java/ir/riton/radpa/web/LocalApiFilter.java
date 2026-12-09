@@ -2,14 +2,20 @@ package ir.riton.radpa.web;
 
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
+import ir.riton.radpa.persistence.UserAccountRepository;
 import java.io.IOException;
 import java.util.Set;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Enforces the analyst session and the same-origin write contract for the local API. */
 @Component
 public class LocalApiFilter extends OncePerRequestFilter {
+  @Autowired private UserAccountRepository users;
+  @Value("${radpa.auth.mode:local}") private String authMode;
+
   @Override
   protected void doFilterInternal(
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
@@ -39,6 +45,17 @@ public class LocalApiFilter extends OncePerRequestFilter {
           return;
         }
         String role = (String) session.getAttribute(SessionController.ROLE);
+        if (users != null && !"oidc".equals(authMode)) {
+          String username = (String) session.getAttribute(SessionController.USERNAME);
+          var account = username == null ? null : users.findById(username).orElse(null);
+          if (account == null) {
+            session.invalidate();
+            reject(response, 401, "حساب کاربری دیگر فعال نیست؛ دوباره وارد شوید.");
+            return;
+          }
+          role = account.role.name();
+          session.setAttribute(SessionController.ROLE, role);
+        }
         if (!allowed(path, request.getMethod(), role)) {
           reject(response, 403, "برای این عملیات دسترسی ندارید.");
           return;
@@ -49,6 +66,7 @@ public class LocalApiFilter extends OncePerRequestFilter {
   }
 
   private static boolean allowed(String path, String method, String role) {
+    if (path.startsWith("/api/admin/")) return "SYSTEM_ADMIN".equals(role);
     if ("SYSTEM_ADMIN".equals(role)) return true;
     if (path.equals("/api/settings") || path.equals("/api/demo/reset")
         || path.equals("/api/demo/advance")) return false;
