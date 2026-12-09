@@ -38,6 +38,7 @@ spring:
       fail-on-unknown-properties: true
 radpa:
   auth:
+    mode: ${RADPA_AUTH_MODE:local}
     system-admin:
       username: ${RADPA_SYSTEM_ADMIN_USERNAME:sysadmin}
       password: ${RADPA_SYSTEM_ADMIN_PASSWORD:}
@@ -50,6 +51,13 @@ radpa:
     jira-publisher:
       username: ${RADPA_JIRA_PUBLISHER_USERNAME:publisher}
       password: ${RADPA_JIRA_PUBLISHER_PASSWORD:}
+    oidc:
+      groups-claim: ${RADPA_OIDC_GROUPS_CLAIM:groups}
+      groups:
+        system-admin: ${RADPA_OIDC_GROUP_SYSTEM_ADMIN:radpa-system-admin}
+        operator: ${RADPA_OIDC_GROUP_OPERATOR:radpa-operator}
+        knowledge-reviewer: ${RADPA_OIDC_GROUP_KNOWLEDGE_REVIEWER:radpa-knowledge-reviewer}
+        jira-publisher: ${RADPA_OIDC_GROUP_JIRA_PUBLISHER:radpa-jira-publisher}
   jira:
     history-file: ${RADPA_JIRA_HISTORY_FILE:../resources/Riton JIRA Support 1405.html}
     email: ${JIRA_EMAIL:}

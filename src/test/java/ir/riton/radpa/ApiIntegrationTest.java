@@ -89,7 +89,7 @@ class ApiIntegrationTest {
   @Test
   void reportsMissingPasswordBeforeLogin() throws Exception {
     var unconfigured = MockMvcBuilders.standaloneSetup(
-        new SessionController("sysadmin", "", "operator", "", "reviewer", "", "publisher", ""))
+        new SessionController("sysadmin", "", "operator", "", "reviewer", "", "publisher", "", "local"))
         .addFilters(apiFilter).build();
     unconfigured.perform(get("/api/session/status")).andExpect(status().isOk())
         .andExpect(jsonPath("$.configured").value(false)).andExpect(jsonPath("$.signedIn").value(false));

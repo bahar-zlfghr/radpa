@@ -6,6 +6,7 @@ const submit = form.querySelector('button[type="submit"]');
 const statusMessage = document.querySelector("#login-status");
 const setup = document.querySelector("#login-setup");
 const retry = document.querySelector("#login-retry");
+const ssoLogin = document.querySelector("#sso-login");
 
 function openWorkspace() {
   location.replace("/" + (location.hash || "#dashboard"));
@@ -21,8 +22,9 @@ async function checkSession() {
     const session = await response.json();
     if (session.signedIn) return openWorkspace();
     statusMessage.hidden = true;
-    setup.hidden = session.configured;
-    form.hidden = !session.configured;
+    setup.hidden = session.configured || session.loginMode === "oidc";
+    ssoLogin.hidden = session.loginMode !== "oidc";
+    form.hidden = session.loginMode === "oidc" || !session.configured;
   } catch {
     statusMessage.textContent = "وضعیت ورود از سرور ردپا دریافت نشد.";
     retry.hidden = false;

@@ -21,6 +21,7 @@ public class SessionController {
   static final String USERNAME = SessionController.class.getName() + ".USERNAME";
   static final String ROLE = SessionController.class.getName() + ".ROLE";
   private final Map<String, Account> accounts;
+  private final String authMode;
 
   public SessionController(
       @Value("${radpa.auth.system-admin.username:sysadmin}") String adminUsername,
@@ -30,7 +31,9 @@ public class SessionController {
       @Value("${radpa.auth.knowledge-reviewer.username:reviewer}") String reviewerUsername,
       @Value("${radpa.auth.knowledge-reviewer.password:}") String reviewerPassword,
       @Value("${radpa.auth.jira-publisher.username:publisher}") String publisherUsername,
-      @Value("${radpa.auth.jira-publisher.password:}") String publisherPassword) {
+      @Value("${radpa.auth.jira-publisher.password:}") String publisherPassword,
+      @Value("${radpa.auth.mode:local}") String authMode) {
+    this.authMode = authMode;
     accounts = Map.of(
         adminUsername, new Account("SYSTEM_ADMIN", passwordBytes(adminPassword)),
         operatorUsername, new Account("OPERATOR", passwordBytes(operatorPassword)),
@@ -42,14 +45,20 @@ public class SessionController {
   Map<String, Object> status(HttpServletRequest request) {
     HttpSession session = request.getSession(false);
     boolean signedIn = session != null && Boolean.TRUE.equals(session.getAttribute(SIGNED_IN));
-    return Map.of("configured", accounts.values().stream().anyMatch(a -> a.password.length > 0),
+    return Map.of("configured", "oidc".equals(authMode)
+            || accounts.values().stream().anyMatch(a -> a.password.length > 0),
         "signedIn", signedIn,
         "username", signedIn ? session.getAttribute(USERNAME) : "",
-        "role", signedIn ? session.getAttribute(ROLE) : "");
+        "role", signedIn ? session.getAttribute(ROLE) : "",
+        "loginMode", authMode);
   }
 
   @PostMapping("/login")
   ResponseEntity<Map<String, String>> login(@RequestBody Credentials credentials, HttpServletRequest request) {
+    if ("oidc".equals(authMode)) {
+      return ResponseEntity.status(HttpStatus.FORBIDDEN)
+          .body(Map.of("message", "برای ورود از حساب سازمانی استفاده کنید."));
+    }
     if (accounts.values().stream().noneMatch(a -> a.password.length > 0)) {
       return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
           .body(Map.of("message", "رمز ورود تنظیم نشده است. هنگام اجرای ردپا RADPA_LOGIN_PASSWORD را تنظیم کنید."));

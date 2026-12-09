@@ -6,12 +6,13 @@
     <section class="login-card" aria-labelledby="login-title">
         <img th:replace="~{fragments :: logo('login-logo')}">
         <h1 id="login-title">ورود به ردپا</h1>
-        <p>با حساب تحلیلگر وارد میز کار پشتیبانی شوید.</p>
+        <p>با حساب سازمانی یا حساب نمایشی وارد میز کار پشتیبانی شوید.</p>
         <p id="login-status" role="status">در حال بررسی وضعیت ورود…</p>
         <section id="login-setup" class="notice warning" aria-labelledby="login-setup-title" hidden>
-            <h2 id="login-setup-title">رمز ورود هنوز تنظیم نشده</h2>
-            <p>در تنظیمات اجرای ردپا، متغیر محیطی <code dir="ltr">RADPA_LOGIN_PASSWORD</code> را با رمز دلخواه تنظیم کنید. سپس برنامه را دوباره اجرا کنید. نام کاربری پیش‌فرض <bdi>analyst</bdi> است.</p>
+            <h2 id="login-setup-title">حساب دمو تنظیم نشده</h2>
+            <p>برای هر حساب دمو، رمز متغیر محیطی متناظر با نقش را در اجرای ردپا تنظیم کنید.</p>
         </section>
+        <a id="sso-login" class="primary sign-in" href="/oauth2/authorization/company" hidden>ورود با حساب سازمانی</a>
         <button id="login-retry" type="button" class="secondary" hidden>تلاش دوباره</button>
         <form id="login-form" method="post" hidden>
             <div class="field">

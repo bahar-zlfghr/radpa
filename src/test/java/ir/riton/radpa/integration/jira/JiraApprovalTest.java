@@ -56,7 +56,7 @@ class JiraApprovalTest {
     when(ai.draftJiraReply(any())).thenReturn(new OpenAiPreparedClient.DraftResult(REPLY, false));
     mvc = MockMvcBuilders.standaloneSetup(new JiraApprovalController(new JiraCloudClient(builder.build(), true), ai),
             new SessionController("sysadmin", "", "operator", "", "reviewer", "",
-                "publisher", "integration-fixture"))
+                "publisher", "integration-fixture", "local"))
         .setControllerAdvice(new ApiErrors()).addFilters(new LocalApiFilter())
         .setMessageConverters(new MappingJackson2HttpMessageConverter(json)).build();
     session = signedInSession();
