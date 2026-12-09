@@ -7,14 +7,39 @@ const queues = [
   ["resolved", "بسته‌شده", "check", "green"],
 ];
 
-export function renderDashboard(tickets, { esc, fa, badge, icon }) {
+export function renderDashboard(tickets, { esc, fa, badge, icon, role, knowledge = [] }) {
+  if (role === "KNOWLEDGE_REVIEWER") {
+    const pending = knowledge.filter(item => !item.verified && !item.originId).length;
+    const verified = knowledge.filter(item => item.verified).length;
+    return `
+      <section class="dashboard-hero"><div>
+        <h2>بازبینی دانش پشتیبانی</h2>
+        <p>${fa(pending)} سابقه برای بررسی و ${fa(verified)} دانش تأییدشده در دسترس است.</p>
+        <button type="button" class="hero-button" data-nav="knowledge">رفتن به دانش پشتیبانی ${icon("arrow")}</button>
+      </div><div class="hero-art" aria-hidden="true"><div class="hero-tile hero-tile-front">${icon("book")}<span>${icon("check")}</span></div></div></section>
+      <section class="dashboard-metrics" aria-label="خلاصهٔ دانش">
+        <article class="dashboard-metric"><span class="metric-icon gold">${icon("book")}</span><span class="metric-label">نیازمند بازبینی</span><strong>${fa(pending)}</strong></article>
+        <article class="dashboard-metric"><span class="metric-icon green">${icon("check")}</span><span class="metric-label">دانش تأییدشده</span><strong>${fa(verified)}</strong></article>
+        <button type="button" class="dashboard-metric" data-nav="evaluation"><span class="metric-icon blue">${icon("activity")}</span><span class="metric-label">ارزیابی دانش</span><strong>مشاهده</strong></button>
+      </section>`;
+  }
+  if (role === "JIRA_PUBLISHER") {
+    return `
+      <section class="dashboard-hero"><div>
+        <h2>بازبینی و انتشار در Jira</h2>
+        <p>پیش‌نمایش پاسخ را بررسی کنید و در صورت تأیید، آن را در تیکت مجاز منتشر کنید.</p>
+        <button type="button" class="hero-button" data-nav="jira">رفتن به بازبینی Jira ${icon("arrow")}</button>
+      </div><div class="hero-art" aria-hidden="true"><div class="hero-tile hero-tile-front">${icon("link")}<span>${icon("check")}</span></div></div></section>
+      <section class="panel"><h2>مسئولیت این نقش</h2><p>این حساب برای پیش‌نمایش و ثبت کامنت دستی Jira در نظر گرفته شده است.</p></section>`;
+  }
   const counts = Object.fromEntries(queues.map(([key]) =>
     [key, tickets.filter(ticket => dashboardQueue(ticket) === key).length]));
   const actionable = tickets.filter(ticket => dashboardQueue(ticket) === "attention")
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.createdAt - a.createdAt);
   const first = actionable[0];
   return `
-    <section class="dashboard-hero">
+      ${role === "SYSTEM_ADMIN" ? `<section class="panel"><div class="row-meta"><div><h2>مدیریت سامانه</h2><p>حساب فعلی دسترسی مدیریتی دارد.</p></div><button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button></div></section>` : ""}
+      <section class="dashboard-hero">
       <div>
         <h2>${first ? "رسیدگی را از صف اقدام شروع کنید" : "صف اقدام آمادهٔ بررسی است"}</h2>
         <p>${first ? `${fa(actionable.length)} تیکت برای بررسی و پیگیری در صف اقدام است.`

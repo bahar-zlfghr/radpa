@@ -32,7 +32,7 @@ const iconPaths = {
 };
 const icon = name => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'
     + (iconPaths[name] || '') + '</svg>';
-let state, serverSkew = 0, knowledgeQuery = '', knowledgeFilter = 'all', knowledgePage = 0, evaluationRuns = [];
+let state, currentUser, serverSkew = 0, knowledgeQuery = '', knowledgeFilter = 'all', knowledgePage = 0, evaluationRuns = [];
 
 async function api(method, path, body) {
     const multipart = body instanceof FormData;
@@ -99,7 +99,7 @@ const pages = {
 };
 
 const content = {
-    dashboard: () => renderDashboard(state.tickets, {...deskHelpers, icon}),
+    dashboard: () => renderDashboard(state.tickets, {...deskHelpers, icon, role: currentUser.role, knowledge: state.knowledge}),
     inbox: () => renderDesk(state.tickets, deskState(), deskHelpers),
     jira: () => jiraView(esc),
     knowledge: knowledgeView,
@@ -107,11 +107,20 @@ const content = {
     settings: settingsView,
 };
 
+const roleViews = {
+    SYSTEM_ADMIN: ["dashboard", "inbox", "knowledge", "evaluation", "jira", "settings"],
+    OPERATOR: ["dashboard", "inbox", "knowledge"],
+    KNOWLEDGE_REVIEWER: ["dashboard", "inbox", "knowledge", "evaluation"],
+    JIRA_PUBLISHER: ["dashboard", "inbox", "jira"],
+};
+
 function header() {
     const [title, description] = pages[view];
+    const roleNames = {SYSTEM_ADMIN: 'مدیر سیستم', OPERATOR: 'اپراتور', KNOWLEDGE_REVIEWER: 'بازبین دانش', JIRA_PUBLISHER: 'ناشر Jira'};
     const create = ["inbox", "dashboard"].includes(view) ? '<button class="secondary create-ticket" data-action="new">'
         + icon("plus") + 'ثبت تیکت نمونه</button>' : "";
-    return '<header class="topbar"><div><h1 tabindex="-1">' + title + '</h1><p>' + description + '</p></div>'
+    return '<header class="topbar"><div><h1 tabindex="-1">' + title + '</h1><p>' + description + '</p><small>'
+        + esc(roleNames[currentUser.role] || '') + ' · ' + esc(currentUser.username || '') + '</small></div>'
         + '<div class="actions">' + create + '<button type="button" class="secondary logout-button" data-action="logout" aria-label="خروج از ردپا">'
         + icon("logout") + '<span>خروج</span></button></div></header>';
 }
@@ -123,13 +132,16 @@ function evidenceCards(list) {
 }
 
 function knowledgeView() {
-    return '<section class="panel"><div class="row-meta"><div><h2>دانش و شواهد رسیدگی</h2><p>سابقه را پیدا کنید، شرایط کاربرد و شاهد هر اطلاعات ضروری را بررسی و سپس دانش را تأیید کنید. نام بازبین در این نمونه اظهاری است؛ احراز هویت سازمانی فعال نیست.</p></div><button class="secondary" data-action="import">ورود خروجی Jira</button></div><input hidden type="file" accept=".html,.htm" id="import-file"><label for="knowledge-search">جست‌وجو در همه سوابق</label><input id="knowledge-search" class="search" value="' + esc(knowledgeQuery) + '" placeholder="عنوان، شرح یا منبع…"><div class="filters">' + [['all', 'همه'], ['raw', 'سوابق نیازمند بازبینی'], ['verified', 'دانش تأییدشده']].map(([v, l]) => '<button data-knowledge-filter="' + v + '" class="' + (knowledgeFilter === v ? 'active' : '') + '">' + l + '</button>').join('') + '</div></section><div id="knowledge-results">' + knowledgeRows() + '</div>';
+    return '<section class="panel"><div class="row-meta"><div><h2>دانش و شواهد رسیدگی</h2><p>سوابق و شاهدهای ثبت‌شده برای الگوهای پشتیبانی.</p></div>'
+        + (['SYSTEM_ADMIN', 'OPERATOR', 'KNOWLEDGE_REVIEWER'].includes(currentUser.role) ? '<button class="secondary" data-action="import">ورود خروجی Jira</button>' : '')
+        + '</div><input hidden type="file" accept=".html,.htm" id="import-file"><label for="knowledge-search">جست‌وجو در همه سوابق</label><input id="knowledge-search" class="search" value="' + esc(knowledgeQuery) + '" placeholder="عنوان، شرح یا منبع…"><div class="filters">' + [['all', 'همه'], ['raw', 'سوابق نیازمند بازبینی'], ['verified', 'دانش تأییدشده']].map(([v, l]) => '<button data-knowledge-filter="' + v + '" class="' + (knowledgeFilter === v ? 'active' : '') + '">' + l + '</button>').join('') + '</div></section><div id="knowledge-results">' + knowledgeRows() + '</div>';
 }
 
 function knowledgeRows() {
     const list = state.knowledge.filter(k => (knowledgeFilter === 'all' || (knowledgeFilter === 'verified' ? k.verified : !k.verified)) && [k.title, k.problem, k.source].join(' ').includes(knowledgeQuery));
     const start = knowledgePage * 24;
-    return '<p>' + fa(list.length) + ' نتیجه · صفحه ' + fa(knowledgePage + 1) + '</p><div class="knowledge-grid">' + list.slice(start, start + 24).map(k => '<article class="panel"><span class="badge">' + (k.verified ? 'دانش تأییدشده' : 'سابقه خام یا خارج از تأیید') + '</span><h3>' + esc(k.title) + '</h3><p>' + esc((k.problem || '').slice(0, 200)) + '</p>' + (k.applicability ? '<p><strong>شرایط کاربرد:</strong> ' + esc(k.applicability) + '</p>' : '') + (k.reviewer ? '<small>بازبین: ' + esc(k.reviewer) + '</small>' : '') + '<details><summary>مشاهده منبع و شواهد</summary><p class="description">' + esc(k.sourceQuote || k.problem) + '</p>' + Object.entries(k.fieldEvidence || {}).map(([field, quote]) => '<p><strong>' + esc(fieldLabels[field]) + ':</strong> ' + esc(quote) + '</p>').join('') + '<small>' + esc(k.source) + '</small></details><div class="actions">' + (!k.originId ? '<button class="secondary" data-review="' + esc(k.id) + '">بازبینی و تأیید</button><button class="soft" data-evaluate-source="' + esc(k.id) + '">ساخت آزمون از شرح اولیه</button>' : '') + (k.verified ? '<button class="danger" data-revoke="' + esc(k.id) + '">خارج کردن از تأیید</button>' : '') + '</div></article>').join('') + '</div><div class="actions"><button class="secondary" data-knowledge-page="-1" ' + (knowledgePage === 0 ? 'disabled' : '') + '>قبلی</button><button class="secondary" data-knowledge-page="1" ' + (start + 24 >= list.length ? 'disabled' : '') + '>بعدی</button></div>';
+    const canReview = ['SYSTEM_ADMIN', 'KNOWLEDGE_REVIEWER'].includes(currentUser.role);
+    return '<p>' + fa(list.length) + ' نتیجه · صفحه ' + fa(knowledgePage + 1) + '</p><div class="knowledge-grid">' + list.slice(start, start + 24).map(k => '<article class="panel"><span class="badge">' + (k.verified ? 'دانش تأییدشده' : 'سابقه خام یا خارج از تأیید') + '</span><h3>' + esc(k.title) + '</h3><p>' + esc((k.problem || '').slice(0, 200)) + '</p>' + (k.applicability ? '<p><strong>شرایط کاربرد:</strong> ' + esc(k.applicability) + '</p>' : '') + (k.reviewer ? '<small>بازبین: ' + esc(k.reviewer) + '</small>' : '') + '<details><summary>مشاهده منبع و شواهد</summary><p class="description">' + esc(k.sourceQuote || k.problem) + '</p>' + Object.entries(k.fieldEvidence || {}).map(([field, quote]) => '<p><strong>' + esc(fieldLabels[field]) + ':</strong> ' + esc(quote) + '</p>').join('') + '<small>' + esc(k.source) + '</small></details><div class="actions">' + (canReview && !k.originId ? '<button class="secondary" data-review="' + esc(k.id) + '">بازبینی و تأیید</button><button class="soft" data-evaluate-source="' + esc(k.id) + '">ساخت آزمون از شرح اولیه</button>' : '') + (canReview && k.verified ? '<button class="danger" data-revoke="' + esc(k.id) + '">خارج کردن از تأیید</button>' : '') + '</div></article>').join('') + '</div><div class="actions"><button class="secondary" data-knowledge-page="-1" ' + (knowledgePage === 0 ? 'disabled' : '') + '>قبلی</button><button class="secondary" data-knowledge-page="1" ' + (start + 24 >= list.length ? 'disabled' : '') + '>بعدی</button></div>';
 }
 
 function reviewModal(k) {
@@ -224,7 +236,9 @@ function render() {
     if (view === "inbox") ensureSelection();
     $("#menu-toggle").setAttribute("aria-expanded", menuOpen);
     $("#app-nav").dataset.open = menuOpen;
+    const allowedViews = roleViews[currentUser.role] || ["dashboard"];
     document.querySelectorAll("#app-nav [data-nav]").forEach(button => {
+        button.hidden = !allowedViews.includes(button.dataset.nav);
         const active = button.dataset.nav === view;
         button.classList.toggle("active", active);
         if (active) button.setAttribute("aria-current", "page");
@@ -256,7 +270,9 @@ function applyFilters() {
 
 async function applyRoute() {
     const [requested, key] = location.hash.slice(1).split("/");
-    view = Object.hasOwn(pages, requested) ? requested : "dashboard";
+    const allowedViews = roleViews[currentUser.role] || ["dashboard"];
+    view = Object.hasOwn(pages, requested) && allowedViews.includes(requested) ? requested : "dashboard";
+    if (location.hash !== "#" + view && !location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#" + view);
     document.title = pages[view][0] + " | ردپا";
     if (view === "inbox") {
         const ticket = state.tickets.find(t => t.key === key);
@@ -577,6 +593,11 @@ async function pollState() {
 
 async function initialize() {
     try {
+        currentUser = await api('GET', '/session/status');
+        if (!currentUser.signedIn) {
+            location.replace("/login.html" + location.hash);
+            return;
+        }
         await refresh();
     } catch (error) {
         if (error.status !== 401) {
