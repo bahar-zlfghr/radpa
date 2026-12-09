@@ -28,6 +28,8 @@ class LocalApiFilterTest {
     assertThat(allowed("/api/integrations/jira/status", "GET", "JIRA_PUBLISHER")).isTrue();
     assertThat(allowed("/api/integrations/jira/preview", "POST", "JIRA_PUBLISHER")).isTrue();
     assertThat(allowed("/api/integrations/jira/publish", "POST", "JIRA_PUBLISHER")).isTrue();
+    assertThat(allowed("/api/integrations/jira/log-comment", "POST", "JIRA_PUBLISHER")).isTrue();
+    assertThat(allowed("/api/integrations/jira/log-comment", "GET", "JIRA_PUBLISHER")).isFalse();
     assertThat(allowed("/api/knowledge/k1/review", "POST", "JIRA_PUBLISHER")).isFalse();
     assertThat(allowed("/api/admin/users", "GET", "JIRA_PUBLISHER")).isFalse();
   }
