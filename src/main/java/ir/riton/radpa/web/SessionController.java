@@ -3,6 +3,7 @@ package ir.riton.radpa.web;
 import ir.riton.radpa.persistence.UserAccountRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -66,7 +67,7 @@ public class SessionController {
     }
     var account = credentials.username() == null ? null : users.findById(credentials.username()).orElse(null);
     String supplied = credentials.password();
-    if (supplied == null || supplied.length() > 1024 || account == null
+    if (supplied == null || supplied.getBytes(StandardCharsets.UTF_8).length > 72 || account == null
         || !passwords.matches(supplied, account.passwordHash)) {
       return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
           .body(Map.of("message", "نام کاربری یا رمز عبور درست نیست."));

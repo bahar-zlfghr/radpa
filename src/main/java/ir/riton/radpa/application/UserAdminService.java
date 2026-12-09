@@ -3,8 +3,10 @@ package ir.riton.radpa.application;
 import ir.riton.radpa.domain.RadpaRole;
 import ir.riton.radpa.domain.UserAccount;
 import ir.riton.radpa.persistence.UserAccountRepository;
-import java.util.List;
 import java.nio.charset.StandardCharsets;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -46,9 +48,14 @@ public class UserAdminService {
   @Transactional
   public void seedDemoUsers() {
     if (!localMode) return;
+    Set<String> configuredNames = new HashSet<>();
     for (DemoUser demo : demoUsers) {
-      if (demo.password == null || demo.password.isBlank() || demo.password.length() > 1024) continue;
+      if (demo.password == null || demo.password.isBlank()) continue;
+      if (demo.password.getBytes(StandardCharsets.UTF_8).length > 72)
+        throw new IllegalStateException("رمز حساب دمو بیش از ۷۲ بایت UTF-8 است.");
       validateUsername(demo.username);
+      if (!configuredNames.add(demo.username))
+        throw new IllegalStateException("نام حساب‌های دمو باید برای هر نقش یکتا باشد.");
       if (users.existsById(demo.username)) continue;
       long now = System.currentTimeMillis();
       users.save(new UserAccount(demo.username, passwords.encode(demo.password), demo.role,
@@ -76,8 +83,12 @@ public class UserAdminService {
     if (users.existsById(username))
       throw new ResponseStatusException(HttpStatus.CONFLICT, "این نام کاربری قبلاً ثبت شده است.");
     long now = System.currentTimeMillis();
-    return UserView.from(users.save(new UserAccount(
-        username, passwords.encode(password), role, actor, now)));
+    try {
+      return UserView.from(users.saveAndFlush(new UserAccount(
+          username, passwords.encode(password), role, actor, now)));
+    } catch (org.springframework.dao.DataIntegrityViolationException duplicate) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "این نام کاربری قبلاً ثبت شده است.");
+    }
   }
 
   @Transactional

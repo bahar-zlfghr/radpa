@@ -2,6 +2,7 @@ import {fieldLabels, phases} from './labels.mjs';
 import {jiraView, loadJiraStatus, runJiraAction} from "./jira.mjs";
 import {filterTickets, renderDesk, renderRows, renderTicket} from "./desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
+import {allowedViews, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
 
 const $ = selector => document.querySelector(selector);
 const htmlEntities = {
@@ -46,7 +47,7 @@ async function api(method, path, body) {
     const data = await response.json();
     if (!response.ok) {
         if (response.status === 401) location.replace("/login.html" + location.hash);
-        if (response.status === 409 && !path.startsWith('/integrations/')) {
+        if (response.status === 409 && !path.startsWith('/integrations/') && !path.startsWith('/admin/')) {
             await refresh();
             render();
         }
@@ -109,14 +110,6 @@ const content = {
     settings: settingsView,
     users: usersView,
 };
-
-const roleViews = {
-    SYSTEM_ADMIN: ["dashboard", "inbox", "knowledge", "evaluation", "jira", "settings", "users"],
-    OPERATOR: ["dashboard", "inbox", "knowledge"],
-    KNOWLEDGE_REVIEWER: ["dashboard", "inbox", "knowledge", "evaluation"],
-    JIRA_PUBLISHER: ["dashboard", "inbox", "jira"],
-};
-const roleNames = {SYSTEM_ADMIN: 'مدیر سیستم', OPERATOR: 'اپراتور', KNOWLEDGE_REVIEWER: 'بازبین دانش', JIRA_PUBLISHER: 'ناشر Jira'};
 
 function header() {
     const [title, description] = pages[view];
@@ -216,8 +209,8 @@ function usersView() {
     const roles = Object.entries(roleNames).map(([key, label]) => '<option value="' + key + '">' + label + '</option>').join('');
     return '<section class="panel"><h2>افزودن حساب ورود محلی</h2><p>برای هر نفر یک حساب بسازید و یکی از چهار نقش را اختصاص دهید. رمز عبور هنگام ذخیره هش می‌شود و در فهرست نمایش داده نمی‌شود.</p>'
         + '<form id="user-create-form"><div class="settings-line"><div class="field"><label for="user-username">نام کاربری</label><input id="user-username" name="username" required minlength="3" maxlength="160" pattern="[A-Za-z0-9._@-]+" autocomplete="off"></div>'
-        + '<div class="field"><label for="user-password">رمز عبور اولیه</label><input id="user-password" name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></div>'
-        + '<div class="field"><label for="user-role">نقش</label><select id="user-role" name="role" required>' + roles + '</select></div><button class="primary" type="submit">ساخت کاربر</button></div><p class="small">نام کاربری از حروف لاتین، عدد و . _ @ - تشکیل می‌شود. رمز اولیه باید دست‌کم ۱۲ نویسه داشته باشد.</p></form></section>'
+        + '<div class="field"><label for="user-password">رمز عبور اولیه</label><input id="user-password" name="password" type="password" required minlength="12" maxlength="72" autocomplete="new-password"></div>'
+        + '<div class="field"><label for="user-role">نقش</label><select id="user-role" name="role" required>' + roles + '</select></div><button class="primary" type="submit">ساخت کاربر</button></div><p class="small">نام کاربری از حروف لاتین، عدد و . _ @ - تشکیل می‌شود. رمز اولیه باید دست‌کم ۱۲ نویسه و حداکثر ۷۲ بایت در UTF-8 باشد.</p></form></section>'
         + '<section class="panel"><div class="row-meta"><div><h2>کاربران ثبت‌شده</h2><p>' + fa(userAccounts.length) + ' حساب محلی</p></div><button class="secondary" data-users-refresh>به‌روزرسانی</button></div>'
         + (userAccounts.length ? '<div class="users-list">' + userAccounts.map(user => '<article class="user-row"><div><h3>' + esc(user.username) + (user.username === currentUser.username ? ' <span class="badge">شما</span>' : '') + '</h3><p>ایجاد توسط ' + esc(user.createdBy) + ' · آخرین تغییر توسط ' + esc(user.updatedBy) + '</p></div>'
             + '<form class="user-role-form" data-username="' + esc(user.username) + '"><label>نقش<select name="role"' + (user.username === currentUser.username ? ' disabled' : '') + '>' + Object.entries(roleNames).map(([key, label]) => '<option value="' + key + '"' + (user.role === key ? ' selected' : '') + '>' + label + '</option>').join('') + '</select></label><button class="secondary" type="submit"' + (user.username === currentUser.username ? ' disabled title="نقش حساب فعال را نمی‌توان از همین حساب تغییر داد."' : '') + '>ذخیره نقش</button></form></article>').join('') + '</div>' : '<p class="empty">هنوز حسابی ایجاد نشده است.</p>')
@@ -251,10 +244,9 @@ function render() {
     if (view === "inbox") ensureSelection();
     $("#menu-toggle").setAttribute("aria-expanded", menuOpen);
     $("#app-nav").dataset.open = menuOpen;
-    const rolePages = roleViews[currentUser.role] || ["dashboard"];
-    const allowedViews = currentUser.loginMode === 'oidc' ? rolePages.filter(page => page !== 'users') : rolePages;
+    const views = allowedViews(currentUser.role, currentUser.loginMode);
     document.querySelectorAll("#app-nav [data-nav]").forEach(button => {
-        button.hidden = !allowedViews.includes(button.dataset.nav);
+        button.hidden = !views.includes(button.dataset.nav);
         const active = button.dataset.nav === view;
         button.classList.toggle("active", active);
         if (active) button.setAttribute("aria-current", "page");
@@ -286,9 +278,8 @@ function applyFilters() {
 
 async function applyRoute() {
     const [requested, key] = location.hash.slice(1).split("/");
-    const rolePages = roleViews[currentUser.role] || ["dashboard"];
-    const allowedViews = currentUser.loginMode === 'oidc' ? rolePages.filter(page => page !== 'users') : rolePages;
-    view = Object.hasOwn(pages, requested) && allowedViews.includes(requested) ? requested : "dashboard";
+    const views = allowedViews(currentUser.role, currentUser.loginMode);
+    view = Object.hasOwn(pages, requested) && views.includes(requested) ? requested : "dashboard";
     if (location.hash !== "#" + view && !location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#" + view);
     document.title = pages[view][0] + " | ردپا";
     if (view === "inbox") {
@@ -575,6 +566,9 @@ document.addEventListener('submit', async e => {
         submit.disabled = true;
         try {
             const form = new FormData(e.target);
+            if (!passwordWithinBcryptLimit(form.get('password'))) {
+                throw Error('رمز عبور نمی‌تواند بیش از ۷۲ بایت در UTF-8 باشد.');
+            }
             await api('POST', '/admin/users', {username: form.get('username'), password: form.get('password'), role: form.get('role')});
             userAccounts = await api('GET', '/admin/users');
             render();

@@ -29,6 +29,7 @@ import ir.riton.radpa.web.SessionController;
     properties = {
       "spring.datasource.url=jdbc:h2:mem:radpatest;DB_CLOSE_DELAY=-1",
       "radpa.scheduler-delay-ms=3600000",
+      "radpa.auth.system-admin.password=integration-admin",
       "radpa.auth.operator.password=integration-fixture"
     })
 @AutoConfigureMockMvc
@@ -41,6 +42,8 @@ class ApiIntegrationTest {
   @Autowired RadpaService service;
   @Autowired TicketRepository tickets;
   @Autowired KnowledgeRepository knowledge;
+  @Autowired UserAccountRepository users;
+  @Autowired PasswordEncoder passwords;
 
   @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
   ir.riton.radpa.application.JiraImporter importer;
@@ -55,11 +58,98 @@ class ApiIntegrationTest {
   }
 
   private MockHttpSession signIn() throws Exception {
+    return signInAs("operator", "integration-fixture");
+  }
+
+  private MockHttpSession signInAs(String username, String password) throws Exception {
     var result = guest.perform(post("/api/session/login").header("X-Radpa-Client", "mvp")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"username\":\"operator\",\"password\":\"integration-fixture\"}"))
+            .content(mapper.writeValueAsBytes(Map.of("username", username, "password", password))))
         .andExpect(status().isOk()).andReturn();
     return (MockHttpSession) result.getRequest().getSession(false);
+  }
+
+  @Test
+  void adminCreatesUsersAndRoleChangesTakeEffectForExistingSessions() throws Exception {
+    var admin = signInAs("sysadmin", "integration-admin");
+    var operator = signIn();
+    guest.perform(get("/api/admin/users").session(operator))
+        .andExpect(status().isForbidden());
+
+    var created = guest.perform(post("/api/admin/users").session(admin)
+            .header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"username\":\"managed-user\",\"password\":\"long-demo-secret\",\"role\":\"OPERATOR\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.username").value("managed-user"))
+        .andExpect(jsonPath("$.role").value("OPERATOR"))
+        .andExpect(jsonPath("$.createdBy").value("sysadmin"))
+        .andExpect(jsonPath("$.passwordHash").doesNotExist())
+        .andReturn();
+    assertThat(created.getResponse().getContentAsString()).doesNotContain("long-demo-secret");
+    var stored = users.findById("managed-user").orElseThrow();
+    assertThat(stored.passwordHash).isNotEqualTo("long-demo-secret");
+    assertThat(passwords.matches("long-demo-secret", stored.passwordHash)).isTrue();
+
+    var managedSession = signInAs("managed-user", "long-demo-secret");
+    guest.perform(put("/api/admin/users/managed-user/role").session(admin)
+            .header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"role\":\"KNOWLEDGE_REVIEWER\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.updatedBy").value("sysadmin"));
+    guest.perform(get("/api/session/status").session(managedSession))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.role").value("KNOWLEDGE_REVIEWER"));
+    guest.perform(get("/api/evaluations").session(managedSession))
+        .andExpect(status().isOk());
+
+    guest.perform(put("/api/admin/users/managed-user/role").session(admin)
+            .header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"role\":\"OPERATOR\"}"))
+        .andExpect(status().isOk());
+    guest.perform(put("/api/settings").session(managedSession)
+            .header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"waitMinutes\":30}"))
+        .andExpect(status().isForbidden());
+    guest.perform(get("/api/admin/users").session(operator))
+        .andExpect(status().isForbidden());
+    guest.perform(put("/api/admin/users/sysadmin/role").session(admin)
+            .header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"role\":\"OPERATOR\"}"))
+        .andExpect(status().isConflict());
+  }
+
+  @Test
+  void userAdminRejectsDuplicateNamesAndWeakPasswords() throws Exception {
+    var admin = signInAs("sysadmin", "integration-admin");
+    var request = "{\"username\":\"duplicate-user\",\"password\":\"long-demo-secret\",\"role\":\"OPERATOR\"}";
+    guest.perform(post("/api/admin/users").session(admin).header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON).content(request))
+        .andExpect(status().isOk());
+    guest.perform(post("/api/admin/users").session(admin).header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON).content(request))
+        .andExpect(status().isConflict());
+    guest.perform(post("/api/admin/users").session(admin).header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"username\":\"weak-user\",\"password\":\"short\",\"role\":\"OPERATOR\"}"))
+        .andExpect(status().isBadRequest());
+
+    String boundaryPassword = "a".repeat(72);
+    guest.perform(post("/api/admin/users").session(admin).header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsBytes(Map.of("username", "boundary-user",
+                "password", boundaryPassword, "role", "OPERATOR"))))
+        .andExpect(status().isOk());
+    signInAs("boundary-user", boundaryPassword);
+    guest.perform(post("/api/session/login").header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content(mapper.writeValueAsBytes(Map.of("username", "boundary-user",
+                "password", boundaryPassword + "x"))))
+        .andExpect(status().isUnauthorized());
   }
 
   @Test
@@ -141,7 +231,7 @@ class ApiIntegrationTest {
   void missingResourcesAndUnsupportedMethodsKeepCorrectStatus() throws Exception {
     mvc.perform(get("/missing-resource.svg")).andExpect(status().isNotFound());
     mvc.perform(put("/api/state").header("X-Radpa-Client", "mvp"))
-        .andExpect(status().isMethodNotAllowed());
+        .andExpect(status().isForbidden());
     mvc.perform(
             post("/api/knowledge/import")
                 .header("X-Radpa-Client", "mvp")
@@ -257,6 +347,7 @@ class ApiIntegrationTest {
         .andExpect(status().isBadRequest());
     mvc.perform(
             put("/api/settings")
+                .session(signInAs("sysadmin", "integration-admin"))
                 .header("X-Radpa-Client", "mvp")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(mapper.writeValueAsBytes(Map.of("waitMinutes", 0))))

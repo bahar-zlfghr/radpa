@@ -65,22 +65,33 @@ public class LocalApiFilter extends OncePerRequestFilter {
     chain.doFilter(request, response);
   }
 
-  private static boolean allowed(String path, String method, String role) {
+  static boolean allowed(String path, String method, String role) {
     if (path.startsWith("/api/admin/")) return "SYSTEM_ADMIN".equals(role);
     if ("SYSTEM_ADMIN".equals(role)) return true;
-    if (path.equals("/api/settings") || path.equals("/api/demo/reset")
-        || path.equals("/api/demo/advance")) return false;
     if (path.startsWith("/api/integrations/jira/")) {
-      return !Set.of("/api/integrations/jira/preview", "/api/integrations/jira/publish")
-          .contains(path) || "JIRA_PUBLISHER".equals(role);
+      if (path.equals("/api/integrations/jira/status")) return "GET".equals(method);
+      return "JIRA_PUBLISHER".equals(role)
+          && ((path.equals("/api/integrations/jira/preview") && "POST".equals(method))
+              || (path.equals("/api/integrations/jira/publish") && "POST".equals(method)));
     }
     if (path.matches("/api/knowledge/[^/]+/(review|revoke)"))
-      return "KNOWLEDGE_REVIEWER".equals(role);
-    if (path.equals("/api/evaluations") || path.startsWith("/api/evaluations/"))
-      return "KNOWLEDGE_REVIEWER".equals(role);
+      return "KNOWLEDGE_REVIEWER".equals(role) && "POST".equals(method);
+    if (path.equals("/api/evaluations"))
+      return "KNOWLEDGE_REVIEWER".equals(role)
+          && Set.of("GET", "POST").contains(method);
     if (path.equals("/api/knowledge/import"))
-      return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER").contains(role);
-    return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role);
+      return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER").contains(role)
+          && "POST".equals(method);
+    if (path.equals("/api/state"))
+      return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
+          && "GET".equals(method);
+    if (path.equals("/api/tickets"))
+      return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
+          && "POST".equals(method);
+    if (path.matches("/api/tickets/[^/]+/(analyze|start|handover|reply|resolve)"))
+      return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
+          && "POST".equals(method);
+    return false;
   }
 
   private static void reject(HttpServletResponse response, int status, String message)
