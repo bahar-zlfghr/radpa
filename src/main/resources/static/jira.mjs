@@ -5,6 +5,46 @@ let pending = false;
 let error = "";
 let demo = null;
 let demoPending = false;
+let logRun = {issueKey: "", pending: false};
+
+export async function publishJiraLog(issueKey, api, render) {
+    if (logRun.pending) return;
+    logRun = {issueKey, pending: true};
+    render();
+    try {
+        logRun.result = await api("POST", "/integrations/jira/log-comment", {issueKey});
+    } catch (failure) {
+        logRun.error = failure.message;
+    } finally {
+        logRun.pending = false;
+        render();
+    }
+}
+
+function jiraLogView(esc) {
+    const result = logRun.result;
+    return `
+    <section class="panel" aria-labelledby="jira-log-title">
+      <h2 id="jira-log-title">بررسی لاگ تیکت</h2>
+      <p>ردپا Request ID را از خط جداگانهٔ شرح تیکت می‌خواند و خلاصهٔ خطا را در کامنت داخلی همان تیکت ثبت می‌کند.</p>
+      <form id="jira-log-form" class="settings-line">
+        <div class="field">
+          <label for="jira-log-key">کلید تیکت جیرا</label>
+          <input id="jira-log-key" name="issueKey" dir="ltr" placeholder="RADPA-123"
+            maxlength="37" value="${esc(logRun.issueKey)}" required ${logRun.pending ? "disabled" : ""}>
+        </div>
+        <button class="primary" type="submit" ${logRun.pending ? "disabled" : ""}>
+          ${logRun.pending ? "در حال بررسی…" : "جست‌وجو و ثبت کامنت داخلی"}
+        </button>
+      </form>
+      ${logRun.error ? `<p class="notice warning" role="alert">${esc(logRun.error)}</p>` : ""}
+      ${result ? `
+        <p class="notice green" role="status">${result.alreadyPosted ? "کامنت داخلی از قبل موجود است." : "کامنت داخلی ثبت شد."}
+          <bdi>${esc(result.issueKey)}</bdi> · ${esc(result.commentId)}</p>
+        <pre class="jira-log-summary" dir="auto">${esc(result.comment)}</pre>
+      ` : ""}
+    </section>`;
+}
 
 export function jiraIssueHref(ticket, preferComment = false) {
     if (ticket.jiraUnavailable || !ticket.jiraIssueId || !/^RADPA-[1-9][0-9]{0,20}$/.test(ticket.key)) {
@@ -71,6 +111,7 @@ export function jiraView(esc) {
       </div>
     </section>` : "";
     return `
+    ${jiraLogView(esc)}
     <section class="panel" aria-labelledby="jira-demo-title">
       <h2 id="jira-demo-title">آزمون پاسخ OpenAI</h2>
       <p>سناریوی ساختگی «خطا هنگام ذخیرهٔ فاکتور فروش»، با شرح «خطا رخ می‌دهد.»</p>

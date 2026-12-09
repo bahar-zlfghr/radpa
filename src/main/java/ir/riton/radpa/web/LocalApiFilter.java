@@ -72,7 +72,8 @@ public class LocalApiFilter extends OncePerRequestFilter {
       if (path.equals("/api/integrations/jira/status")) return "GET".equals(method);
       return "JIRA_PUBLISHER".equals(role)
           && ((path.equals("/api/integrations/jira/preview") && "POST".equals(method))
-              || (path.equals("/api/integrations/jira/publish") && "POST".equals(method)));
+              || (path.equals("/api/integrations/jira/publish") && "POST".equals(method))
+              || (path.equals("/api/integrations/jira/log-comment") && "POST".equals(method)));
     }
     if (path.matches("/api/knowledge/[^/]+/(review|revoke)"))
       return "KNOWLEDGE_REVIEWER".equals(role) && "POST".equals(method);

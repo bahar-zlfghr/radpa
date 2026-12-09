@@ -58,7 +58,11 @@ radpa:
         operator: ${RADPA_OIDC_GROUP_OPERATOR:radpa-operator}
         knowledge-reviewer: ${RADPA_OIDC_GROUP_KNOWLEDGE_REVIEWER:radpa-knowledge-reviewer}
         jira-publisher: ${RADPA_OIDC_GROUP_JIRA_PUBLISHER:radpa-jira-publisher}
+  elastic:
+    url: ${RADPA_ELASTIC_URL:}
+    index: ${RADPA_ELASTIC_INDEX:radpa-demo-error-logs}
   jira:
+    servicedesk-url: ${RADPA_JSM_URL:}
     history-file: ${RADPA_JIRA_HISTORY_FILE:../resources/Riton JIRA Support 1405.html}
     email: ${JIRA_EMAIL:}
     api-token: ${JIRA_API_TOKEN:}

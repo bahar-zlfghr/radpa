@@ -1,5 +1,5 @@
 import {fieldLabels, phases} from './labels.mjs';
-import {jiraView, loadJiraStatus, runJiraAction} from "./jira.mjs";
+import {jiraView, loadJiraStatus, runJiraAction, publishJiraLog} from "./jira.mjs";
 import {filterTickets, renderDesk, renderRows, renderTicket} from "./desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
 import {allowedViews, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
@@ -94,7 +94,7 @@ const badge = t => '<span class="badge ' + t.phase + '">' + phases[t.phase] + '<
 const pages = {
     dashboard: ["داشبورد پشتیبانی", "وضعیت صف‌ها و کارهایی که به اقدام شما نیاز دارند."],
     inbox: ["میز تیکت‌ها", "تیکت را انتخاب کنید و از بخش «قدم بعدی» رسیدگی را ادامه دهید."],
-    jira: ["بازبینی دستی جیرا", "شاهد و پاسخ آمادهٔ ارسال برای RADPA-1 را بررسی کنید."],
+    jira: ["بازبینی دستی جیرا", "لاگ خطا را بررسی کنید یا پیش‌نویس پاسخ Jira را بازبینی کنید."],
     knowledge: ["دانش پشتیبانی", "سوابق و شرایط کاربردشان را پیدا و بازبینی کنید."],
     evaluation: ["ارزیابی ردپا", "پیشنهاد ردپا را با پاسخ مرجع تحلیلگر مقایسه کنید."],
     settings: ["تنظیمات ردپا", "تنظیمات محیط نمونه و مهلت پاسخ را مدیریت کنید."],
@@ -560,6 +560,12 @@ document.addEventListener('input', e => {
     }
 });
 document.addEventListener('submit', async e => {
+    if (e.target.id === 'jira-log-form') {
+        e.preventDefault();
+        const key = new FormData(e.target).get('issueKey').trim().toUpperCase();
+        await publishJiraLog(key, api, render);
+        return;
+    }
     if (e.target.id === 'user-create-form') {
         e.preventDefault();
         const submit = e.target.querySelector('[type=submit]');
