@@ -48,13 +48,12 @@ public class JiraHistory {
   }
 
   public Optional<Context> demoContext() {
-    return context(new JiraCloudClient.IntakeIssue("1", "RADPA-999", "خطا هنگام ذخیره فاکتور فروش",
-        "خطا رخ می‌دهد.", "new", "To Do", false, Set.of(), "", 0));
+    return context("خطا هنگام ذخیره فاکتور فروش", "خطا رخ می‌دهد.");
   }
 
-  Optional<Context> context(JiraCloudClient.IntakeIssue issue) {
+  Optional<Context> context(String title, String description) {
     var archive = index();
-    var query = terms(issue.title() + " " + issue.description());
+    var query = terms(title + " " + description);
     var ranked = archive.cases.stream().map(entry -> {
       var overlap = new HashSet<>(entry.terms);
       overlap.retainAll(query);
@@ -64,7 +63,7 @@ public class JiraHistory {
         .sorted(Comparator.comparingDouble(Match::score).reversed()).limit(5).toList();
     if (ranked.isEmpty()) return Optional.empty();
 
-    var draft = Ticket.create(issue.title(), issue.description(), "نامشخص", false, issue.createdAt());
+    var draft = Ticket.create(title, description, "نامشخص", false, 0);
     ExplicitFields.extract(draft);
     var support = new EnumMap<JiraQuestions, Integer>(JiraQuestions.class);
     for (Match match : ranked) {
@@ -75,7 +74,7 @@ public class JiraHistory {
     var signals = support.entrySet().stream()
         .sorted(Map.Entry.<JiraQuestions, Integer>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
         .map(item -> new Signal(item.getKey(), item.getValue())).toList();
-    String normalized = Workflow.normalize(issue.title() + " " + issue.description());
+    String normalized = Workflow.normalize(title + " " + description);
     var topics = Arrays.stream(Topic.values()).filter(topic -> topic.matches(normalized)).toList();
     long formal = ranked.stream().filter(match -> match.entry.polite).count();
     return Optional.of(new Context(topics, signals, ranked.size(), formal * 2 >= ranked.size()));

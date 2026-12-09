@@ -1,14 +1,156 @@
-let connection = null;
-let preview = null;
-let publication = null;
-let pending = false;
-let error = "";
-let demo = null;
-let demoPending = false;
+const root = "/integrations/jira";
+const refreshIntervalMs = 15000;
+let configured = false;
+let internalCommentsConfigured = false;
+let page, issue, error, pending;
+let cursors = [null];
+let requestId = 0;
+let nextRefreshAt = 0;
+let polling = false;
+
+export async function loadJiraStatus(api, render) {
+    const id = ++requestId;
+    configured = false;
+    internalCommentsConfigured = false;
+    page = issue = error = null;
+    cursors = [null];
+    pending = true;
+    render();
+    try {
+        const status = await api("GET", root + "/status");
+        if (id !== requestId) return;
+        configured = status.configured;
+        internalCommentsConfigured = status.internalCommentsConfigured;
+        if (configured) {
+            nextRefreshAt = Date.now() + refreshIntervalMs;
+            const first = await api("GET", root + "/issues");
+            if (id === requestId) page = first;
+        }
+    } catch (failure) {
+        if (id === requestId) error = failure.message;
+    } finally {
+        if (id === requestId) {
+            pending = false;
+            render();
+        }
+    }
+}
+
+
+export async function refreshJiraIssues(api, render) {
+    if (!configured || pending || polling || cursors.length > 1 || Date.now() < nextRefreshAt) return;
+    const id = requestId;
+    polling = true;
+    nextRefreshAt = Date.now() + refreshIntervalMs;
+    try {
+        const next = await api("GET", root + "/issues");
+        if (id !== requestId) return;
+        const changed = error || JSON.stringify(next) !== JSON.stringify(page);
+        page = next;
+        error = null;
+        if (changed) render();
+    } catch (failure) {
+        if (id === requestId && error !== failure.message) {
+            error = failure.message;
+            render();
+        }
+    } finally {
+        polling = false;
+    }
+}
+
+export async function runJiraAction(action, key, api, render) {
+    if (pending) return;
+    if (action === "refresh") return loadJiraStatus(api, render);
+    const id = ++requestId;
+    pending = true;
+    error = null;
+    issue = null;
+    render();
+    try {
+        if (action === "read") {
+            const detail = await api("GET", root + "/issues/" + encodeURIComponent(key));
+            if (id === requestId) issue = detail;
+        } else {
+            const nextCursors = action === "next" ? [...cursors, page.nextCursor] : cursors.slice(0, -1);
+            const cursor = nextCursors.at(-1);
+            const next = await api("GET", root + "/issues" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+            if (id === requestId) {
+                cursors = nextCursors;
+                page = next;
+            }
+        }
+    } catch (failure) {
+        if (id === requestId) error = failure.message;
+    } finally {
+        if (id === requestId) {
+            pending = false;
+            render();
+            if (issue) document.getElementById("jira-issue-title")?.focus();
+        }
+    }
+}
+
+function issueLink(value, esc) {
+    try {
+        const url = new URL(value);
+        if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) {
+            return `<a class="desk-primary-link" href="${esc(url.href)}" target="_blank" rel="noopener noreferrer">مشاهده در جیرا</a>`;
+        }
+    } catch {}
+    return "";
+}
+
+export function jiraView(esc, fa, date) {
+    const disabled = pending ? " disabled" : "";
+    return `
+    ${jiraLogView(esc)}
+    <div class="board jira-board">
+    <section class="ticket-list jira-list" aria-labelledby="jira-list-title" aria-busy="${Boolean(pending)}">
+      <div class="list-head">
+        <h2 id="jira-list-title">فهرست تیکت‌ها</h2>
+        <button type="button" class="secondary" data-jira-action="refresh"${disabled}>تازه‌سازی تیکت‌ها</button>
+      </div>
+      ${pending ? '<p class="notice" role="status">در حال خواندن از جیرا…</p>' : ""}
+      ${error ? `<p class="notice warning" role="alert">${esc(error)}</p>` : ""}
+      ${!configured && !error && !pending ? '<p class="notice">اتصال جیرا را در تنظیمات سرور ردپا وارد کنید.</p>' : ""}
+      ${page?.issues.map(row => `
+        <button type="button" class="ticket-row${issue?.summary.key === row.key ? " selected" : ""}"
+            data-jira-action="read" data-key="${esc(row.key)}" aria-pressed="${issue?.summary.key === row.key}"${disabled}>
+          <span class="row-meta"><bdi class="ticket-key">${esc(row.key)}</bdi><span class="badge">${esc(row.status)}</span></span>
+          <span class="row-title">${esc(row.title)}</span>
+        </button>`).join("") ?? ""}
+      ${page?.issues.length === 0 ? '<p class="empty">تیکتی در این صفحه پیدا نشد.</p>' : ""}
+      ${cursors.length > 1 || page?.nextCursor ? `<div class="actions jira-pagination">
+        <button type="button" class="secondary" data-jira-action="previous"${pending || cursors.length < 2 ? " disabled" : ""}>صفحهٔ قبل</button>
+        <button type="button" class="secondary" data-jira-action="next"${pending || !page?.nextCursor ? " disabled" : ""}>صفحهٔ بعد</button>
+      </div>` : ""}
+    </section>
+    ${issue ? `<section class="detail jira-detail" aria-labelledby="jira-issue-title">
+      <div class="detail-top">
+        <div class="detail-meta"><bdi class="ticket-key">${esc(issue.summary.key)}</bdi><span class="badge">${esc(issue.summary.status)}</span></div>
+        <h2 id="jira-issue-title" tabindex="-1">${esc(issue.summary.title)}</h2>
+        ${issueLink(issue.browseUrl, esc)}
+      </div>
+      <div class="detail-main">
+        <h3 class="section-title">شرح تیکت</h3>
+        <p class="description">${esc(issue.description) || "شرحی برای این تیکت ثبت نشده است."}</p>
+        <h3 class="section-title">کامنت‌ها</h3>
+        ${issue.totalComments > issue.comments.length ? `<p class="small">${fa(issue.comments.length)} کامنت از ${fa(issue.totalComments)} کامنت نمایش داده شده است.</p>` : ""}
+        ${!issue.commentsAvailable ? '<p class="notice warning" role="status">کامنت‌ها در دسترس نیستند. می‌توانید تیکت را در جیرا باز کنید.</p>' : issue.comments.map(comment => `<article class="comment">
+          <div class="row-meta"><bdi>${esc(comment.author)}</bdi>${comment.created && Number.isFinite(Date.parse(comment.created))
+              ? `<time datetime="${esc(comment.created)}">${esc(date(comment.created))}</time>` : ""}</div>
+          <p class="description">${esc(comment.body)}</p>
+        </article>`).join("") || '<p class="empty">کامنتی برای نمایش وجود ندارد.</p>'}
+      </div>
+    </section>` : ""}
+    </div>`;
+}
+
 let logRun = {issueKey: "", pending: false};
 
 export async function publishJiraLog(issueKey, api, render) {
-    if (logRun.pending) return;
+    if (!internalCommentsConfigured || logRun.pending) return;
     logRun = {issueKey, pending: true};
     render();
     try {
@@ -23,17 +165,19 @@ export async function publishJiraLog(issueKey, api, render) {
 
 function jiraLogView(esc) {
     const result = logRun.result;
+    const disabled = !internalCommentsConfigured || logRun.pending;
     return `
     <section class="panel" aria-labelledby="jira-log-title">
       <h2 id="jira-log-title">بررسی لاگ تیکت</h2>
       <p>ردپا Request ID را از خط جداگانهٔ شرح تیکت می‌خواند و خلاصهٔ خطا را در کامنت داخلی همان تیکت ثبت می‌کند.</p>
+      ${!internalCommentsConfigured ? '<p class="notice">برای ثبت کامنت داخلی، اتصال Jira Service Management و Elasticsearch را تنظیم کنید.</p>' : ""}
       <form id="jira-log-form" class="settings-line">
         <div class="field">
           <label for="jira-log-key">کلید تیکت جیرا</label>
           <input id="jira-log-key" name="issueKey" dir="ltr" placeholder="RADPA-123"
-            maxlength="37" value="${esc(logRun.issueKey)}" required ${logRun.pending ? "disabled" : ""}>
+            maxlength="37" value="${esc(logRun.issueKey)}" required ${disabled ? "disabled" : ""}>
         </div>
-        <button class="primary" type="submit" ${logRun.pending ? "disabled" : ""}>
+        <button class="primary" type="submit" ${disabled ? "disabled" : ""}>
           ${logRun.pending ? "در حال بررسی…" : "جست‌وجو و ثبت کامنت داخلی"}
         </button>
       </form>
@@ -44,126 +188,4 @@ function jiraLogView(esc) {
         <pre class="jira-log-summary" dir="auto">${esc(result.comment)}</pre>
       ` : ""}
     </section>`;
-}
-
-export function jiraIssueHref(ticket, preferComment = false) {
-    if (ticket.jiraUnavailable || !ticket.jiraIssueId || !/^RADPA-[1-9][0-9]{0,20}$/.test(ticket.key)) {
-        return "";
-    }
-    const url = "https://radpa-echo.atlassian.net/browse/" + ticket.key;
-    return preferComment && /^[0-9]{1,32}$/.test(ticket.jiraCommentId || "")
-        ? url + "?focusedCommentId=" + ticket.jiraCommentId : url;
-}
-
-export function jiraTicketLink(ticket, esc) {
-    const key = esc(ticket.key);
-    const issueUrl = jiraIssueHref(ticket);
-    if (!issueUrl) return '<span class="ticket-key">' + key + '</span>';
-    const comment = /^[0-9]{1,32}$/.test(ticket.jiraCommentId || "")
-        ? ' · <a href="' + jiraIssueHref(ticket, true)
-        + '" target="_blank" rel="noopener">کامنت ردپا در جیرا</a>'
-        : "";
-    return '<a class="ticket-key" href="' + issueUrl + '" target="_blank" rel="noopener">'
-        + key + '</a>' + comment;
-}
-
-export async function loadJiraStatus(api) {
-    try {
-        connection = await api("GET", "/integrations/jira/status");
-        error = "";
-    } catch (failure) {
-        error = failure.message;
-    }
-}
-
-export function jiraView(esc) {
-    const refresh = connection?.configured
-        ? '<button class="primary" data-jira-action="preview"' + (pending ? " disabled" : "") + '>خواندن RADPA-1</button>'
-        : '<p class="notice">ایمیل و توکن حساب جیرا را در محیط اجرای ردپا تنظیم کنید.</p>';
-    const ticket = preview ? `
-    <section class="detail" aria-labelledby="jira-ticket-title">
-      <div class="detail-top">
-        <div class="detail-meta">
-          <a class="ticket-key" href="${esc(preview.issueUrl)}" target="_blank" rel="noopener">${esc(preview.issueKey)}</a>
-          <span class="badge">${esc(preview.status)}</span>
-        </div>
-        <h2 id="jira-ticket-title">${esc(preview.title)}</h2>
-      </div>
-      <div class="detail-main">
-        ${preview.comment && preview.evidence ? `
-          <section class="evidence-box" aria-labelledby="jira-evidence-title">
-            <div class="row-meta">
-              <h3 id="jira-evidence-title">شاهد سؤال</h3>
-              <a class="ticket-key" href="${esc(preview.evidence.issueUrl)}" target="_blank" rel="noopener">${esc(preview.evidence.issueKey)}</a>
-            </div>
-            <h4>${esc(preview.evidence.title)}</h4>
-            <p>${esc(preview.evidence.reason)}</p>
-          </section>
-          <h3 class="section-title">پیش‌نمایش کامنت</h3>
-          <div class="comment bot"><p>${esc(preview.comment)}</p></div>
-          ${publication ? `<p class="notice green" role="status">
-            ${publication.alreadyPosted ? "این کامنت قبلاً ثبت شده است." : "کامنت در جیرا ثبت شد."}
-            <a href="${esc(publication.commentUrl)}" target="_blank" rel="noopener">مشاهدهٔ کامنت</a>
-          </p>` : `<div class="comment-actions">
-            <button class="primary" data-jira-action="publish"${pending ? " disabled" : ""}>تأیید و ثبت کامنت در جیرا</button>
-          </div>`}
-        ` : `<p class="notice warning" role="status">${esc(preview.blockedReason || "برای دریافت شاهد، ردپا را دوباره اجرا کنید.")}</p>`}
-      </div>
-    </section>` : "";
-    return `
-    ${jiraLogView(esc)}
-    <section class="panel" aria-labelledby="jira-demo-title">
-      <h2 id="jira-demo-title">آزمون پاسخ OpenAI</h2>
-      <p>سناریوی ساختگی «خطا هنگام ذخیرهٔ فاکتور فروش»، با شرح «خطا رخ می‌دهد.»</p>
-      <button class="primary" data-jira-action="demo"${demoPending ? " disabled" : ""}>${demoPending ? "در حال تحلیل…" : "تولید پیش‌نویس از سوابق"}</button>
-      ${demo ? `<div class="notice" role="status">سوابق خوانده‌شده: ${esc(demo.indexedTickets)} · سوابق مشابه: ${esc(demo.relatedCases)}</div>
-        <p>${esc(demo.draft || demo.message)}</p>` : ""}
-    </section>
-    <section class="panel" aria-labelledby="jira-connection-title">
-      <h2 id="jira-connection-title">بازبینی کامنت RADPA-1</h2>
-      <p>برای تیکت‌های دریافت‌شده از جیرا، در میز کار منبع «جیرا» را انتخاب کنید.</p>
-      <div class="actions">${refresh}</div>
-      ${pending ? '<p class="small" role="status">در حال ارتباط با جیرا…</p>' : ""}
-      ${error ? `<p class="notice warning" role="alert">${esc(error)}</p>` : ""}
-    </section>
-    ${ticket}`;
-}
-
-export async function runJiraAction(action, api, render) {
-    if (action === "demo") {
-        if (demoPending) return;
-        demoPending = true;
-        demo = null;
-        render();
-        try {
-            demo = await api("POST", "/ai/demo");
-        } catch (failure) {
-            demo = {indexedTickets: "—", relatedCases: "—", message: failure.message};
-        } finally {
-            demoPending = false;
-            render();
-        }
-        return;
-    }
-    if (pending) return;
-    pending = true;
-    error = "";
-    if (action === "preview") {
-        preview = null;
-        publication = null;
-    }
-    render();
-    try {
-        if (action === "preview") {
-            preview = await api("POST", "/integrations/jira/preview");
-        } else if (action === "publish" && preview?.evidence && preview.previewId && !publication) {
-            publication = await api("POST", "/integrations/jira/publish", {previewId: preview.previewId});
-        }
-    } catch (failure) {
-        error = failure.message;
-        if (failure.status === 409) preview = null;
-    } finally {
-        pending = false;
-        render();
-    }
 }

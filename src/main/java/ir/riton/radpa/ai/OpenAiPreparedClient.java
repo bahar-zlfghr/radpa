@@ -12,7 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-/** Live Jira triage receives only derived patterns from the local history. */
+/** The synthetic draft demo receives derived patterns from the local history. */
 @Component
 public class OpenAiPreparedClient {
   private static final Logger log = LoggerFactory.getLogger(OpenAiPreparedClient.class);

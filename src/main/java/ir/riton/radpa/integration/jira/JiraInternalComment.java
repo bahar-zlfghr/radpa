@@ -35,6 +35,10 @@ public final class JiraInternalComment {
     this.logs = logs;
   }
 
+  public boolean configured() {
+    return jira != null && logs.configured();
+  }
+
   public synchronized Result publish(String key) {
     if (key == null || !key.matches("[A-Z][A-Z0-9]{1,19}-[1-9][0-9]{0,15}")) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "کلید تیکت جیرا معتبر نیست.");

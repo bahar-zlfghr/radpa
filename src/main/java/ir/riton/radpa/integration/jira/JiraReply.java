@@ -4,7 +4,7 @@ import ir.riton.radpa.domain.Workflow;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
-/** A short Persian clarification that can be stored or sent to a synthetic Jira issue. */
+/** A validated Persian clarification for a synthetic issue. */
 public record JiraReply(String text) {
   private static final Pattern CHARACTERS =
       Pattern.compile("[\\p{IsArabic}\\u064b-\\u065f \\u200c\\u200d.،؛؟!«»()\\-]+");
@@ -20,7 +20,4 @@ public record JiraReply(String text) {
     }
   }
 
-  public String comment() {
-    return JiraQuestions.comment(text);
-  }
 }

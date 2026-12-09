@@ -18,11 +18,16 @@ spring:
       pool:
         size: 2
   datasource:
-    url: ${RADPA_DB_URL:jdbc:h2:file:./data/radpa;DB_CLOSE_ON_EXIT=FALSE}
-    username: sa
-    password: ""
+    url: ${RADPA_DB_URL:jdbc:sqlite:./radpa.sqlite}
+    driver-class-name: org.sqlite.JDBC
+    hikari:
+      # Serialize local transactions because SQLite has no row-level write locks.
+      maximum-pool-size: 1
+  flyway:
+    locations: classpath:db/sqlite
   jpa:
     open-in-view: false
+    database-platform: org.hibernate.community.dialect.SQLiteDialect
     properties:
       hibernate:
         jdbc.batch_size: 50
@@ -63,14 +68,19 @@ radpa:
     index: ${RADPA_ELASTIC_INDEX:radpa-demo-error-logs}
   jira:
     servicedesk-url: ${RADPA_JSM_URL:}
-    history-file: ${RADPA_JIRA_HISTORY_FILE:../resources/Riton JIRA Support 1405.html}
+    history-file: ${RADPA_JIRA_HISTORY_FILE:}
     email: ${JIRA_EMAIL:}
     api-token: ${JIRA_API_TOKEN:}
-    poll-enabled: ${RADPA_JIRA_POLL_ENABLED:true}
-    poll-delay-ms: ${RADPA_JIRA_POLL_MS:10000}
-    auto-comment: ${RADPA_JIRA_AUTO_COMMENT:true}
+    provider: ${RADPA_JIRA_PROVIDER:atlassian}
+    base-url: ${RADPA_JIRA_BASE_URL:}
+    browse-url: ${RADPA_JIRA_BROWSE_URL:}
+    api-version: ${RADPA_JIRA_API_VERSION:3}
+    jql: ${RADPA_JIRA_JQL:}
+    auth-mode: ${RADPA_JIRA_AUTH_MODE:basic}
+    username: ${RADPA_JIRA_USERNAME:${JIRA_EMAIL:}}
+    token: ${JIRA_API_TOKEN:}
   openai:
-    enabled: ${RADPA_OPENAI_ENABLED:true}
+    enabled: ${RADPA_OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}
     model: ${OPENAI_MODEL:gpt-4o-mini}
   demo-enabled: true

@@ -69,20 +69,17 @@ public class LocalApiFilter extends OncePerRequestFilter {
     if (path.startsWith("/api/admin/")) return "SYSTEM_ADMIN".equals(role);
     if ("SYSTEM_ADMIN".equals(role)) return true;
     if (path.startsWith("/api/integrations/jira/")) {
-      if (path.equals("/api/integrations/jira/status")) return "GET".equals(method);
-      return "JIRA_PUBLISHER".equals(role)
-          && ((path.equals("/api/integrations/jira/preview") && "POST".equals(method))
-              || (path.equals("/api/integrations/jira/publish") && "POST".equals(method))
-              || (path.equals("/api/integrations/jira/log-comment") && "POST".equals(method)));
+      if (!"JIRA_PUBLISHER".equals(role)) return false;
+      if (path.equals("/api/integrations/jira/status") || path.matches("/api/integrations/jira/issues(?:/[^/]+)?")) {
+        return "GET".equals(method);
+      }
+      return path.equals("/api/integrations/jira/log-comment") && "POST".equals(method);
     }
     if (path.matches("/api/knowledge/[^/]+/(review|revoke)"))
       return "KNOWLEDGE_REVIEWER".equals(role) && "POST".equals(method);
     if (path.equals("/api/evaluations"))
       return "KNOWLEDGE_REVIEWER".equals(role)
           && Set.of("GET", "POST").contains(method);
-    if (path.equals("/api/knowledge/import"))
-      return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER").contains(role)
-          && "POST".equals(method);
     if (path.equals("/api/state"))
       return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
           && "GET".equals(method);

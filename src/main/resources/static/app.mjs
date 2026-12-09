@@ -1,5 +1,5 @@
 import {fieldLabels, phases} from './labels.mjs';
-import {jiraView, loadJiraStatus, runJiraAction, publishJiraLog} from "./jira.mjs";
+import {jiraView, loadJiraStatus, refreshJiraIssues, runJiraAction, publishJiraLog} from "./jira.mjs";
 import {filterTickets, renderDesk, renderRows, renderTicket} from "./desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
 import {allowedViews, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
@@ -65,7 +65,7 @@ async function refresh() {
     accept(await api('GET', '/state'));
 }
 
-let selected, view = "dashboard", filter = "all", query = "", source = "all";
+let selected, view = "dashboard", filter = "all", query = "";
 let detailTab = "overview", mobileDetail = false;
 let menuOpen = false;
 const now = () => Date.now() + serverSkew + state.offset;
@@ -94,7 +94,7 @@ const badge = t => '<span class="badge ' + t.phase + '">' + phases[t.phase] + '<
 const pages = {
     dashboard: ["داشبورد پشتیبانی", "وضعیت صف‌ها و کارهایی که به اقدام شما نیاز دارند."],
     inbox: ["میز تیکت‌ها", "تیکت را انتخاب کنید و از بخش «قدم بعدی» رسیدگی را ادامه دهید."],
-    jira: ["بازبینی دستی جیرا", "لاگ خطا را بررسی کنید یا پیش‌نویس پاسخ Jira را بازبینی کنید."],
+    jira: ["تیکت‌های جیرا", "شرح و مکاتبات تیکت را مستقیماً از جیرا ببینید."],
     knowledge: ["دانش پشتیبانی", "سوابق و شرایط کاربردشان را پیدا و بازبینی کنید."],
     evaluation: ["ارزیابی ردپا", "پیشنهاد ردپا را با پاسخ مرجع تحلیلگر مقایسه کنید."],
     settings: ["تنظیمات ردپا", "تنظیمات محیط نمونه و مهلت پاسخ را مدیریت کنید."],
@@ -104,7 +104,7 @@ const pages = {
 const content = {
     dashboard: () => renderDashboard(state.tickets, {...deskHelpers, icon, role: currentUser.role, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge}),
     inbox: () => renderDesk(state.tickets, deskState(), deskHelpers),
-    jira: () => jiraView(esc),
+    jira: () => jiraView(esc, fa, date),
     knowledge: knowledgeView,
     evaluation: evaluationView,
     settings: settingsView,
@@ -129,8 +129,7 @@ function evidenceCards(list) {
 
 function knowledgeView() {
     return '<section class="panel"><div class="row-meta"><div><h2>دانش و شواهد رسیدگی</h2><p>سوابق و شاهدهای ثبت‌شده برای الگوهای پشتیبانی.</p></div>'
-        + (['SYSTEM_ADMIN', 'OPERATOR', 'KNOWLEDGE_REVIEWER'].includes(currentUser.role) ? '<button class="secondary" data-action="import">ورود خروجی Jira</button>' : '')
-        + '</div><input hidden type="file" accept=".html,.htm" id="import-file"><label for="knowledge-search">جست‌وجو در همه سوابق</label><input id="knowledge-search" class="search" value="' + esc(knowledgeQuery) + '" placeholder="عنوان، شرح یا منبع…"><div class="filters">' + [['all', 'همه'], ['raw', 'سوابق نیازمند بازبینی'], ['verified', 'دانش تأییدشده']].map(([v, l]) => '<button data-knowledge-filter="' + v + '" class="' + (knowledgeFilter === v ? 'active' : '') + '">' + l + '</button>').join('') + '</div></section><div id="knowledge-results">' + knowledgeRows() + '</div>';
+        + '</div><label for="knowledge-search">جست‌وجو در همه سوابق</label><input id="knowledge-search" class="search" value="' + esc(knowledgeQuery) + '" placeholder="عنوان، شرح یا منبع…"><div class="filters">' + [['all', 'همه'], ['raw', 'سوابق نیازمند بازبینی'], ['verified', 'دانش تأییدشده']].map(([v, l]) => '<button data-knowledge-filter="' + v + '" class="' + (knowledgeFilter === v ? 'active' : '') + '">' + l + '</button>').join('') + '</div></section><div id="knowledge-results">' + knowledgeRows() + '</div>';
 }
 
 function knowledgeRows() {
@@ -202,7 +201,7 @@ function exportJson(value, name) {
 }
 
 function settingsView() {
-    return '<section class="panel"><h2>مهلت تکمیل اطلاعات</h2><p>پس از پایان این مهلت، تیکت ناقصِ در انتظار به صف پشتیبان تحویل می‌شود؛ مگر اینکه کارشناس رسیدگی را شروع کرده باشد.</p><form id="settings-form"><div class="settings-line"><div class="field"><label for="wait-minutes">مدت انتظار به دقیقه</label><input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="' + state.settings.waitMinutes + '"></div><button class="primary" type="submit">ذخیره تنظیمات</button></div></form><p class="small">در این نسخه: زمان تقویمی از اولین درخواست اطلاعات محاسبه می‌شود؛ پاسخ ناقص مهلت را تمدید نمی‌کند. مقدار جدید برای انتظارهای بعدی اعمال می‌شود.</p></section><section class="panel"><h2>زمان محیط نمونه</h2><p>برای مشاهده تحویل پس از پایان مهلت، زمان نمونه را جلو ببرید.</p><button class="secondary" data-action="advance">جلو بردن زمان به اندازه مهلت انتظار</button></section><section class="panel"><h2>داده‌ها و حدود نسخه</h2><p>منطق گردش کار و زمان‌بند با Java 21 و Spring Boot روی سرور محلی اجرا می‌شوند. داده‌ها در H2 نگهداری می‌شوند. آزمون مدل و بازبینی کامنت در بخش «بازبینی جیرا» است. داده‌های اولیه ساختگی‌اند و فایل سوابق به‌صورت محلی خوانده می‌شود.</p><div class="actions"><button class="secondary" data-action="export">دریافت پشتیبان JSON</button><button class="danger" data-action="reset">بازنشانی محیط نمونه</button></div><p class="small">بازنشانی، داده‌های همین برنامه را با نمونه اولیه جایگزین می‌کند؛ فایل اصلی شما تغییر نمی‌کند.</p></section>';
+    return '<section class="panel"><h2>مهلت تکمیل اطلاعات</h2><p>پس از پایان این مهلت، تیکت ناقصِ در انتظار به صف پشتیبان تحویل می‌شود؛ مگر اینکه کارشناس رسیدگی را شروع کرده باشد.</p><form id="settings-form"><div class="settings-line"><div class="field"><label for="wait-minutes">مدت انتظار به دقیقه</label><input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="' + state.settings.waitMinutes + '"></div><button class="primary" type="submit">ذخیره تنظیمات</button></div></form><p class="small">در این نسخه: زمان تقویمی از اولین درخواست اطلاعات محاسبه می‌شود؛ پاسخ ناقص مهلت را تمدید نمی‌کند. مقدار جدید برای انتظارهای بعدی اعمال می‌شود.</p></section><section class="panel"><h2>زمان محیط نمونه</h2><p>برای مشاهده تحویل پس از پایان مهلت، زمان نمونه را جلو ببرید.</p><button class="secondary" data-action="advance">جلو بردن زمان به اندازه مهلت انتظار</button></section><section class="panel"><h2>داده‌ها و حدود نسخه</h2><p>منطق گردش کار و زمان‌بند با Java 21 و Spring Boot روی سرور محلی اجرا می‌شوند. داده‌های محلی در SQLite نگهداری می‌شوند. تیکت‌های جیرا مستقیماً از Jira نمایش داده می‌شوند.</p><div class="actions"><button class="secondary" data-action="export">دریافت پشتیبان JSON</button><button class="danger" data-action="reset">بازنشانی محیط نمونه</button></div><p class="small">بازنشانی، داده‌های همین برنامه را با نمونه اولیه جایگزین می‌کند؛ فایل اصلی شما تغییر نمی‌کند.</p></section>';
 }
 
 function usersView() {
@@ -221,7 +220,7 @@ const deskHelpers = {esc, fa, date, badge, now, evidenceCards};
 let queueScroll = 0;
 
 function deskState() {
-    return {selected, filter, source, query, detailTab, mobileDetail};
+    return {selected, filter, query, detailTab, mobileDetail};
 }
 
 function ensureSelection() {
@@ -287,7 +286,7 @@ async function applyRoute() {
         mobileDetail = Boolean(ticket);
         if (ticket) {
             if (!filterTickets(state.tickets, deskState()).some(t => t.id === ticket.id)) {
-                filter = source = "all";
+                filter = "all";
                 query = "";
             }
             if (selected !== ticket.id) detailTab = "overview";
@@ -296,8 +295,7 @@ async function applyRoute() {
     }
     render();
     if (view === "jira") {
-        await loadJiraStatus(api);
-        if (view === "jira") render();
+        await loadJiraStatus(api, () => { if (view === "jira") render(); });
     } else if (view === "evaluation") {
         try {
             evaluationRuns = await api("GET", "/evaluations");
@@ -356,7 +354,7 @@ function newModal() {
             urgent: fd.has('urgent')
         });
         accept(result.state);
-        filter = source = "all";
+        filter = "all";
         query = "";
         detailTab = "overview";
         await go("inbox", state.tickets.find(t => t.id === result.id)?.key);
@@ -405,7 +403,7 @@ document.addEventListener('click', async e => {
             return;
         }
         if (e.target.closest("[data-desk-reset]")) {
-            filter = source = "all";
+            filter = "all";
             query = "";
             return applyFilters();
         }
@@ -417,14 +415,13 @@ document.addEventListener('click', async e => {
         const queue = e.target.closest("[data-queue]");
         if (queue) {
             filter = queue.dataset.queue;
-            source = "all";
             query = "";
             await go("inbox");
             $("#queue-title")?.focus();
             return;
         }
         const jiraAction = e.target.closest('[data-jira-action]');
-        if (jiraAction) return await runJiraAction(jiraAction.dataset.jiraAction, api, render);
+        if (jiraAction) return await runJiraAction(jiraAction.dataset.jiraAction, jiraAction.dataset.key, api, () => { if (view === "jira") render(); });
         const review = e.target.closest('[data-review]');
         if (review) return reviewModal(state.knowledge.find(k => k.id === review.dataset.review));
         const revoke = e.target.closest('[data-revoke]');
@@ -500,12 +497,11 @@ document.addEventListener('click', async e => {
         if (action === 'new') return newModal();
         if (action === 'reply') return replyModal(t);
         if (action === 'resolve') return resolveModal(t);
-        if (action === 'import') return $('#import-file').click();
         if (action === 'reset') {
-            modal('بازنشانی محیط نمونه', '<p>تمام تیکت‌ها و دانش واردشده در دیتابیس همین سرور با نمونه اولیه جایگزین می‌شوند. ابتدا در صورت نیاز پشتیبان JSON بگیرید.</p>', async () => {
+            modal('بازنشانی محیط نمونه', '<p>تمام تیکت‌ها و دانش محلی در دیتابیس همین سرور با نمونه اولیه جایگزین می‌شوند. ابتدا در صورت نیاز پشتیبان JSON بگیرید.</p>', async () => {
                 accept(await api('POST', '/demo/reset'));
                 selected = state.tickets[0]?.id;
-                filter = source = "all";
+                filter = "all";
                 query = "";
                 detailTab = "overview";
                 await go("inbox");
@@ -612,31 +608,13 @@ document.addEventListener('submit', async e => {
         toast(err.message);
     }
 });
-document.addEventListener('change', async e => {
-    if (e.target.id === "ticket-source") {
-        source = e.target.value;
-        return applyFilters();
-    }
+document.addEventListener('change', e => {
     if (e.target.name === 'requirements') {
         const related = document.querySelector('[data-evidence-field="' + e.target.value + '"]');
         if (related) {
             related.hidden = !e.target.checked;
             related.querySelector('textarea').required = e.target.checked;
         }
-    }
-    if (e.target.id !== 'import-file') return;
-    const file = e.target.files[0];
-    if (!file) return;
-    try {
-        toast('در حال ورود فایل به سرور محلی…');
-        const body = new FormData();
-        body.append('file', file);
-        const result = await api('POST', '/knowledge/import', body);
-        accept(result.state);
-        render();
-        toast(fa(result.count) + ' سابقه وارد شد؛ نتایج خام برای اقدام خودکار معتبر محسوب نمی‌شوند.');
-    } catch (err) {
-        toast(err.message);
     }
 });
 let refreshing = false;
@@ -652,6 +630,10 @@ async function pollState() {
         if (session.role !== currentUser.role || session.username !== currentUser.username) {
             currentUser = session;
             await applyRoute();
+        }
+        if (view === "jira") {
+            if (!document.hidden) await refreshJiraIssues(api, () => { if (view === "jira") render(); });
+            return;
         }
         const next = await api("GET", "/state");
         if (JSON.stringify([next.tickets, next.knowledge, next.settings, next.offset])

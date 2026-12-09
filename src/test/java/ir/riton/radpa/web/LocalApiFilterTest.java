@@ -10,7 +10,7 @@ class LocalApiFilterTest {
     assertThat(allowed("/api/state", "GET", "OPERATOR")).isTrue();
     assertThat(allowed("/api/tickets", "POST", "OPERATOR")).isTrue();
     assertThat(allowed("/api/evaluations", "GET", "OPERATOR")).isFalse();
-    assertThat(allowed("/api/integrations/jira/preview", "POST", "OPERATOR")).isFalse();
+    assertThat(allowed("/api/integrations/jira/issues", "GET", "OPERATOR")).isFalse();
     assertThat(allowed("/api/admin/users", "GET", "OPERATOR")).isFalse();
   }
 
@@ -19,15 +19,15 @@ class LocalApiFilterTest {
     assertThat(allowed("/api/knowledge/k1/review", "POST", "KNOWLEDGE_REVIEWER")).isTrue();
     assertThat(allowed("/api/knowledge/k1/revoke", "POST", "KNOWLEDGE_REVIEWER")).isTrue();
     assertThat(allowed("/api/evaluations", "POST", "KNOWLEDGE_REVIEWER")).isTrue();
-    assertThat(allowed("/api/integrations/jira/publish", "POST", "KNOWLEDGE_REVIEWER")).isFalse();
+    assertThat(allowed("/api/integrations/jira/log-comment", "POST", "KNOWLEDGE_REVIEWER")).isFalse();
     assertThat(allowed("/api/settings", "PUT", "KNOWLEDGE_REVIEWER")).isFalse();
   }
 
   @Test
   void jiraPublisherCanReviewJiraButCannotChangeKnowledgeOrAdminister() {
     assertThat(allowed("/api/integrations/jira/status", "GET", "JIRA_PUBLISHER")).isTrue();
-    assertThat(allowed("/api/integrations/jira/preview", "POST", "JIRA_PUBLISHER")).isTrue();
-    assertThat(allowed("/api/integrations/jira/publish", "POST", "JIRA_PUBLISHER")).isTrue();
+    assertThat(allowed("/api/integrations/jira/issues", "GET", "JIRA_PUBLISHER")).isTrue();
+    assertThat(allowed("/api/integrations/jira/issues/OPS-20", "GET", "JIRA_PUBLISHER")).isTrue();
     assertThat(allowed("/api/integrations/jira/log-comment", "POST", "JIRA_PUBLISHER")).isTrue();
     assertThat(allowed("/api/integrations/jira/log-comment", "GET", "JIRA_PUBLISHER")).isFalse();
     assertThat(allowed("/api/knowledge/k1/review", "POST", "JIRA_PUBLISHER")).isFalse();
@@ -37,7 +37,7 @@ class LocalApiFilterTest {
   @Test
   void rejectsWrongMethodsUnknownRoutesAndUnknownRolesByDefault() {
     assertThat(allowed("/api/state", "POST", "OPERATOR")).isFalse();
-    assertThat(allowed("/api/integrations/jira/publish", "GET", "JIRA_PUBLISHER")).isFalse();
+    assertThat(allowed("/api/integrations/jira/issues/OPS-20", "POST", "JIRA_PUBLISHER")).isFalse();
     assertThat(allowed("/api/future-admin-action", "POST", "OPERATOR")).isFalse();
     assertThat(allowed("/api/state", "GET", "UNKNOWN_ROLE")).isFalse();
   }

@@ -105,3 +105,11 @@
   .sidebar .nav .icon { display: none; }
   .desk-next :is(.primary, .desk-primary-link) { width: 100%; }
 }
+
+.jira-list { max-height: 72vh; overflow: auto; }
+.jira-list .notice { margin-inline: 12px; }
+.jira-pagination { padding: 12px; }
+.jira-detail .description, .jira-list .row-title { overflow-wrap: anywhere; }
+@media (max-width: 820px) {
+  .jira-list { max-height: 380px; }
+}

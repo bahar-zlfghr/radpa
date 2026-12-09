@@ -33,8 +33,7 @@ class JiraHistoryTest {
         .contains(JiraQuestions.STEP, JiraQuestions.OCCURRED_AT);
     assertThat(new ObjectMapper().writeValueAsString(match)).contains("INVOICE")
         .doesNotContain("private@example.org", "PRIVATE-77", "لطفا مراحل");
-    assertThat(history.context(new JiraCloudClient.IntakeIssue("2", "RADPA-2", "بارگذاری",
-        "خطا رخ می‌دهد.", "new", "To Do", false, Set.of(), "", 0))).isEmpty();
+    assertThat(history.context("بارگذاری", "")).isEmpty();
   }
 
   @Test

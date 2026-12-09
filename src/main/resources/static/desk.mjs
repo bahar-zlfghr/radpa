@@ -1,5 +1,4 @@
 import { fieldLabels, phases } from "./labels.mjs";
-import { jiraIssueHref, jiraTicketLink } from "./jira.mjs";
 
 const supportPhases = ["support", "ready", "handling"];
 const filters = [
@@ -33,10 +32,9 @@ export function dashboardQueue(ticket) {
   return "attention";
 }
 
-export function filterTickets(tickets, { filter, source, query }) {
+export function filterTickets(tickets, { filter, query }) {
   const terms = searchText(query).split(" ").filter(Boolean);
   return tickets.filter(ticket => {
-    if (source !== "all" && (source === "jira") !== Boolean(ticket.jiraIssueId)) return false;
     if (["attention", "waiting", "handling", "resolved"].includes(filter)) {
       if (dashboardQueue(ticket) !== filter) return false;
     } else if (filter === "support" ? !supportPhases.includes(ticket.phase)
@@ -62,12 +60,6 @@ export function renderDesk(tickets, desk, helpers) {
             <div class="filters" aria-label="فیلتر وضعیت">
               ${filters.map(([id, name]) => `<button type="button" data-filter="${id}" class="${desk.filter === id ? "active" : ""}" aria-pressed="${desk.filter === id}">${name}</button>`).join("")}
             </div>
-            <label class="source-filter">منبع
-              <select id="ticket-source">
-                ${[["all", "همه"], ["jira", "جیرا"], ["local", "محلی"]].map(([id, name]) =>
-                  `<option value="${id}"${desk.source === id ? " selected" : ""}>${name}</option>`).join("")}
-              </select>
-            </label>
           </div>
         </div>
         <div id="rows">${renderRows(visible, desk, helpers)}</div>
@@ -80,13 +72,13 @@ export function renderDesk(tickets, desk, helpers) {
 
 export function renderRows(tickets, desk, { esc, badge, date }) {
   if (!tickets.length) {
-    const filtered = desk.query || desk.filter !== "all" || desk.source !== "all";
+    const filtered = desk.query || desk.filter !== "all";
     return `<div class="empty desk-empty">${filtered ? "تیکتی با این مشخصات پیدا نشد." : "هنوز تیکتی در صف نیست."}
       ${filtered ? '<button type="button" class="secondary" data-desk-reset>پاک کردن فیلترها</button>' : ""}</div>`;
   }
   return tickets.map(ticket => {
     const active = desk.selected === ticket.id;
-    const origin = ticket.jiraIssueId ? "جیرا" : ticket.module === "نامشخص" ? "محلی" : ticket.module;
+    const origin = ticket.module === "نامشخص" ? "محلی" : ticket.module;
     return `
       <button type="button" class="ticket-row${active ? " selected" : ""}" data-ticket="${esc(ticket.id)}" aria-pressed="${active}">
         <span class="row-meta"><span class="ticket-key">${esc(ticket.key)}</span><span class="row-source">${esc(origin)}</span></span>
@@ -98,16 +90,9 @@ export function renderRows(tickets, desk, { esc, badge, date }) {
 }
 
 export function nextAction(ticket) {
-  if (ticket.jiraUnavailable) return ["دیگر در جیرا در دسترس نیست", "ارسال خودکار کامنت متوقف است. مکاتبات و رویدادهای این پرونده در ردپا در دسترس‌اند."];
   if (ticket.phase === "resolved") return ["پرونده بسته است", "جزئیات و رویدادهای این تیکت برای مرور در دسترس‌اند."];
   if (ticket.humanStarted || ticket.phase === "handling") return ["رسیدگی با پشتیبان است", "پس از بررسی، نتیجهٔ رسیدگی را ثبت کنید.", "resolve", "ثبت نتیجه"];
   if (ticket.urgent) return ["این تیکت فوری است", "رسیدگی را بدون انتظار برای تکمیل اطلاعات شروع کنید.", "start", "شروع رسیدگی"];
-  if (jiraIssueHref(ticket)) {
-    if (ticket.jiraCommentId) return ["کامنت در جیرا ثبت شد", "متن ارسال‌شده را در همان تیکت بررسی کنید.", "jira-link", "مشاهدهٔ کامنت"];
-    if (ticket.jiraCommentAttempted) return ["نتیجهٔ ثبت کامنت نامشخص است", "قبل از اقدام بعدی، مکاتبات تیکت را در جیرا بررسی کنید.", "jira-link", "مشاهدهٔ تیکت در جیرا"];
-    if (jiraDraft(ticket)) return ["پیش‌نویس کامنت آماده است", "سؤال پیشنهادی ردپا برای این تیکت را بررسی کنید.", "jira-draft", "دیدن پیش‌نویس"];
-    if (ticket.key === "RADPA-1") return ["کامنت نیاز به بازبینی دارد", "شاهد و متن پیشنهادی را پیش از ثبت در جیرا بررسی کنید.", "jira-review", "بازبینی در جیرا"];
-  }
   if (ticket.phase === "waiting") return ["منتظر پاسخ درخواست‌کننده", "وقتی پاسخ رسید، آن را در پرونده ثبت کنید.", "reply", "ثبت پاسخ تکمیلی"];
   if (ticket.phase === "ready") return ["پرونده برای تحویل آماده است", "اطلاعات لازم جمع شده و پرونده آمادهٔ بررسی پشتیبان است.", "handover", "تحویل به پشتیبان"];
   if (ticket.phase === "support") return ["تیکت در صف پشتیبان است", "پرونده را مرور کنید و رسیدگی را به عهده بگیرید.", "start", "شروع رسیدگی"];
@@ -116,15 +101,6 @@ export function nextAction(ticket) {
 
 function actionButton(action, label, style = "secondary") {
   return action ? `<button type="button" class="${style}" data-action="${action}">${label}</button>` : "";
-}
-
-function primaryAction(ticket, action, label) {
-  if (action === "jira-draft") return `<button type="button" class="primary" data-tab="suggestions">${label}</button>`;
-  if (action === "jira-review") return `<button type="button" class="primary" data-nav="jira">${label}</button>`;
-  if (action === "jira-link") {
-    return `<a class="desk-primary-link" href="${jiraIssueHref(ticket, true)}" target="_blank" rel="noopener">${label}</a>`;
-  }
-  return actionButton(action, label, "primary");
 }
 
 function secondaryActions(ticket, primary) {
@@ -137,19 +113,6 @@ function secondaryActions(ticket, primary) {
   return review + start;
 }
 
-function jiraStatus(ticket) {
-  if (!ticket.jiraIssueId) return "";
-  if (ticket.jiraUnavailable) return '<span class="badge waiting">جیرا در دسترس نیست</span>';
-  if (ticket.jiraCommentId) return '<span class="badge resolved">کامنت در جیرا ثبت شد</span>';
-  if (ticket.jiraCommentAttempted) return '<span class="badge waiting">نتیجهٔ ثبت نامشخص</span>';
-  if (jiraDraft(ticket)) return '<span class="badge waiting">پیش‌نویس جیرا</span>';
-  return "";
-}
-
-function jiraDraft(ticket) {
-  return ticket.suggestions.some(s => s.text.startsWith("پیگیری آزمایشی ردپا"));
-}
-
 export function renderTicket(ticket, detailTab, helpers) {
   if (!ticket) return '<div class="empty">برای دیدن جزئیات، یک تیکت از صف انتخاب کنید.</div>';
   const { esc, badge, now, fa } = helpers;
@@ -160,15 +123,14 @@ export function renderTicket(ticket, detailTab, helpers) {
   return `
     <div class="detail-top desk-ticket-header">
       <button class="desk-back" type="button" data-back-to-queue>بازگشت به صف تیکت‌ها</button>
-      <div class="detail-meta">${jiraTicketLink(ticket, esc)}${badge(ticket)}
-        ${ticket.jiraStatusName && !ticket.jiraUnavailable ? `<span class="badge">وضعیت جیرا · <bdi>${esc(ticket.jiraStatusName)}</bdi></span>` : ""}
-        ${ticket.urgent ? '<span class="urgent">فوری</span>' : ""}${jiraStatus(ticket)}</div>
+      <div class="detail-meta"><span class="ticket-key">${esc(ticket.key)}</span>${badge(ticket)}
+        ${ticket.urgent ? '<span class="urgent">فوری</span>' : ""}</div>
       <h2 tabindex="-1" id="active-ticket-title">${esc(ticket.title)}</h2>
     </div>
     <div class="detail-main desk-ticket-body">
-      <section class="desk-next${ticket.urgent || ticket.jiraUnavailable ? " desk-next-urgent" : ""}" aria-labelledby="next-step-title">
+      <section class="desk-next${ticket.urgent ? " desk-next-urgent" : ""}" aria-labelledby="next-step-title">
         <div><small class="next-kicker">قدم بعدی</small><h3 id="next-step-title">${title}</h3><p>${description}</p>${remaining}</div>
-        ${primaryAction(ticket, action, label)}
+        ${actionButton(action, label, "primary")}
       </section>
       <div class="actions desk-secondary-actions">
         ${secondaryActions(ticket, action)}

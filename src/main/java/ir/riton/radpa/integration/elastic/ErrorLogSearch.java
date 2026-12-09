@@ -28,6 +28,10 @@ public final class ErrorLogSearch {
     this.index = index;
   }
 
+  public boolean configured() {
+    return client != null;
+  }
+
   public String summarize(String requestId) {
     if (client == null) {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "نشانی Elasticsearch تنظیم نشده است.");

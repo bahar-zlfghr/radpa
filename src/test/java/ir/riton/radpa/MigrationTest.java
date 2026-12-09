@@ -58,6 +58,11 @@ class MigrationTest {
             .run(
                 "--spring.main.web-application-type=none",
                 "--spring.datasource.url=" + url,
+                "--spring.datasource.driver-class-name=org.h2.Driver",
+                "--spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+                "--spring.flyway.locations=classpath:db/migration",
+                "--spring.datasource.username=sa",
+                "--spring.datasource.hikari.maximum-pool-size=2",
                 "--radpa.scheduler-delay-ms=3600000")) {
       var state = context.getBean(RadpaService.class).snapshot();
       assertThat(state.knowledge()).hasSize(4);
@@ -78,5 +83,30 @@ class MigrationTest {
     }
     assertThat(Flyway.configure().dataSource(url, "sa", "").load().migrate().migrationsExecuted)
         .isZero();
+  }
+
+  @Test
+  void localStateSurvivesRestartInSqlite(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) {
+    var file = directory.resolve("radpa.sqlite");
+    var url = "jdbc:sqlite:" + file;
+    Flyway.configure().dataSource(url, null, null)
+        .locations("classpath:db/sqlite").target("1").load().migrate();
+    var args = new String[] {
+        "--spring.main.web-application-type=none",
+        "--spring.datasource.url=" + url,
+        "--radpa.scheduler-delay-ms=3600000"
+    };
+    String id;
+    try (var app = new SpringApplicationBuilder(RadpaApplication.class).run(args)) {
+      var service = app.getBean(RadpaService.class);
+      service.configure(17);
+      id = service.create("Local fixture", "A synthetic request", "Demo", false);
+    }
+    assertThat(file).isRegularFile();
+    try (var app = new SpringApplicationBuilder(RadpaApplication.class).run(args)) {
+      var state = app.getBean(RadpaService.class).snapshot();
+      assertThat(state.settings()).containsEntry("waitMinutes", 17);
+      assertThat(state.tickets()).anyMatch(ticket -> id.equals(ticket.id) && "A synthetic request".equals(ticket.description));
+    }
   }
 }

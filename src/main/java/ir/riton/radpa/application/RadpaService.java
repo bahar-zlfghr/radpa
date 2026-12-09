@@ -18,8 +18,6 @@ public class RadpaService {
   private final SettingsRepository settings;
   private final ObjectMapper mapper;
   private final ImportGuardRepository importGuard;
-  private final JiraImporter importer;
-  @jakarta.persistence.PersistenceContext private jakarta.persistence.EntityManager entityManager;
   private final Workflow workflow = new Workflow();
 
   public RadpaService(
@@ -27,14 +25,12 @@ public class RadpaService {
       KnowledgeRepository k,
       SettingsRepository s,
       ObjectMapper m,
-      ImportGuardRepository guard,
-      JiraImporter importer) {
+      ImportGuardRepository guard) {
     tickets = t;
     knowledge = k;
     settings = s;
     mapper = m;
     importGuard = guard;
-    this.importer = importer;
   }
 
   public record State(
@@ -185,21 +181,4 @@ public class RadpaService {
     }
   }
 
-  @Transactional
-  public int importHtml(String html) {
-    // Never hold RADPA_SETTINGS while parsing or persisting history.
-    importGuard.lockImport().orElseThrow();
-    var s = settings.findById(1).orElseThrow();
-    var records = importer.parseHtml(html, new HashSet<>(knowledge.findSourceKeys()), now(s));
-    int count = 0;
-    for (var record : records) {
-      entityManager.persist(record);
-      if (++count % 100 == 0) {
-        entityManager.flush();
-        entityManager.clear();
-      }
-    }
-    entityManager.flush();
-    return count;
-  }
 }

@@ -1,9 +1,12 @@
 /target/
 /data/
 .env
-.env.*
+.env.example
+!.env.example
 /.idea/
 /.preview/
 /.presentation-build/
 *.iml
 *.log
+
+/radpa.sqlite*

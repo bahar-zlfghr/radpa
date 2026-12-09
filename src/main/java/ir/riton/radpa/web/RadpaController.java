@@ -3,13 +3,10 @@ package ir.riton.radpa.web;
 import ir.riton.radpa.application.RadpaService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.*;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
@@ -47,7 +44,7 @@ public class RadpaController {
 
   @GetMapping("/health")
   public Map<String, Object> health() {
-    return Map.of("status", "UP", "java", Runtime.version().feature(), "storage", "JPA/H2");
+    return Map.of("status", "UP", "java", Runtime.version().feature(), "storage", "JPA/SQLite");
   }
 
   @PostMapping("/tickets")
@@ -93,18 +90,6 @@ public class RadpaController {
     requireDemo();
     service.reset();
     return service.snapshot();
-  }
-
-  @PostMapping(value = "/knowledge/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-  public Map<String, Object> importHtml(@RequestParam("file") MultipartFile file)
-      throws IOException {
-    if (file.isEmpty() || file.getSize() > 65_000_000)
-      throw new IllegalArgumentException("اندازه فایل نامعتبر است.");
-    var name = Objects.toString(file.getOriginalFilename(), "").toLowerCase(Locale.ROOT);
-    if (!name.endsWith(".html") && !name.endsWith(".htm"))
-      throw new IllegalArgumentException("فایل HTML خروجی Jira را انتخاب کنید.");
-    int count = service.importHtml(new String(file.getBytes(), StandardCharsets.UTF_8));
-    return Map.of("count", count, "state", service.snapshot());
   }
 
   private void requireDemo() {

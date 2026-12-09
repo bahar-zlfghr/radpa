@@ -11,7 +11,6 @@ public enum JiraQuestions {
   EXPECTED("expected", "مورد انتظار|چه.*انتظار|باید.*نمایش"),
   ACTUAL("actual", "پیام خطا|متن خطا|نتیجه|خروجی|چه خطایی|مشاهده می");
 
-  private static final String PREFIX = "پیگیری آزمایشی ردپا · ";
   final String field;
   private final Pattern pattern;
 
@@ -24,11 +23,5 @@ public enum JiraQuestions {
     return pattern.matcher(sentence).find();
   }
 
-  static String comment(String generatedText) {
-    return PREFIX + generatedText;
-  }
 
-  static boolean isAutomationComment(String text) {
-    return text.startsWith(PREFIX);
-  }
 }

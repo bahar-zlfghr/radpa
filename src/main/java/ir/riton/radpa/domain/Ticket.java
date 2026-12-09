@@ -16,26 +16,6 @@ public class Ticket {
   @Column(name = "ticket_key", nullable = false, unique = true, length = 64)
   public String key;
 
-  @Column(length = 32, unique = true)
-  public String jiraIssueId;
-
-  public Long jiraUpdatedAt;
-  public boolean jiraUnavailable;
-
-  @Column(length = 24)
-  public String jiraStatusCategory;
-
-  @Column(length = 100)
-  public String jiraStatusName;
-
-  @Column(length = 80)
-  public String jiraReviewedVersion;
-
-  public boolean jiraCommentAttempted;
-
-  @Column(length = 32)
-  public String jiraCommentId;
-
   @Column(nullable = false, length = 180)
   public String title;
 

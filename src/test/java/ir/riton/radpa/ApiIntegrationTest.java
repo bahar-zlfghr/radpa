@@ -16,7 +16,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
-import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
@@ -27,7 +26,7 @@ import ir.riton.radpa.web.SessionController;
 
 @SpringBootTest(
     properties = {
-      "spring.datasource.url=jdbc:h2:mem:radpatest;DB_CLOSE_DELAY=-1",
+      "spring.datasource.url=jdbc:sqlite::memory:",
       "radpa.scheduler-delay-ms=3600000",
       "radpa.auth.system-admin.password=integration-admin",
       "radpa.auth.operator.password=integration-fixture"
@@ -45,8 +44,6 @@ class ApiIntegrationTest {
   @Autowired UserAccountRepository users;
   @Autowired PasswordEncoder passwords;
 
-  @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
-  ir.riton.radpa.application.JiraImporter importer;
 
   @BeforeEach
   void reset() throws Exception {
@@ -236,7 +233,7 @@ class ApiIntegrationTest {
             post("/api/knowledge/import")
                 .header("X-Radpa-Client", "mvp")
                 .contentType(MediaType.MULTIPART_FORM_DATA))
-        .andExpect(status().isBadRequest());
+        .andExpect(status().isForbidden());
   }
 
   @Test
@@ -303,37 +300,6 @@ class ApiIntegrationTest {
   }
 
   @Test
-  void importsRawHtmlDeduplicatesAndNeverMarksItVerified() throws Exception {
-    var html =
-        "<table><tr><td><h3 class='formtitle'>[TEST-1] مشکل اعلان"
-            + " نمونه</h3></td></tr></table><table><tr><td id='descriptionArea'>اعلان نمونه ارسال"
-            + " نمی شود.</td></tr></table><table><tr><td id='comment-body-1'>در حال بررسی"
-            + " است.</td></tr></table><hr class='fullcontent'>";
-    for (int i = 1; i >= 0; i--) {
-      mvc.perform(
-              multipart("/api/knowledge/import")
-                  .file(
-                      new MockMultipartFile(
-                          "file",
-                          "jira.html",
-                          "text/html",
-                          html.getBytes(java.nio.charset.StandardCharsets.UTF_8)))
-                  .header("X-Radpa-Client", "mvp"))
-          .andExpect(status().isOk())
-          .andExpect(jsonPath("$.count").value(i));
-    }
-    var raw =
-        knowledge.findAll().stream()
-            .filter(k -> "TEST-1".equals(k.sourceKey))
-            .findFirst()
-            .orElseThrow();
-    assertThat(raw.verified).isFalse();
-    assertThat(raw.requirements).isEmpty();
-    assertThat(raw.title).isEqualTo("مشکل اعلان نمونه");
-    assertThat(raw.problem).contains("ارسال");
-  }
-
-  @Test
   void validatesInputsAndRequiresLocalClientHeader() throws Exception {
     mvc.perform(post("/api/tickets").contentType(MediaType.APPLICATION_JSON).content("{}"))
         .andExpect(status().isForbidden());
@@ -396,66 +362,4 @@ class ApiIntegrationTest {
     assertThat(tickets.findById(t.id).orElseThrow().phase).isEqualTo(t.phase);
   }
 
-  @Test
-  void slowHistoryParsingDoesNotBlockDeadlinesOrTicketHandling() throws Exception {
-    var t = sample();
-    act(t, "analyze", Map.of());
-    var due = tickets.findById(t.id).orElseThrow();
-    due.deadline = System.currentTimeMillis() - 1000;
-    tickets.saveAndFlush(due);
-    var parsing = new CountDownLatch(1);
-    var release = new CountDownLatch(1);
-    org.mockito.Mockito.doAnswer(
-            invocation -> {
-              parsing.countDown();
-              if (!release.await(20, TimeUnit.SECONDS))
-                throw new AssertionError("Import test was not released");
-              return invocation.callRealMethod();
-            })
-        .when(importer)
-        .parseHtml(
-            org.mockito.ArgumentMatchers.anyString(),
-            org.mockito.ArgumentMatchers.anySet(),
-            org.mockito.ArgumentMatchers.anyLong());
-    try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
-      var importing =
-          pool.submit(
-              () ->
-                  service.importHtml(
-                      "<table><tr><td><h3 class='formtitle'>[LOCK-1] نمونه"
-                          + " قفل</h3></td></tr></table>"));
-      try {
-        assertThat(parsing.await(5, TimeUnit.SECONDS)).isTrue();
-        assertThat(pool.submit(() -> service.expireDue()).get(1, TimeUnit.SECONDS)).isEqualTo(1);
-        var latest = tickets.findById(t.id).orElseThrow();
-        pool.submit(
-                () -> {
-                  service.command(
-                      t.id, latest.version, "start", null, null, null, null, List.of(), "support");
-                  return true;
-                })
-            .get(1, TimeUnit.SECONDS);
-        assertThat(tickets.findById(t.id).orElseThrow().phase).isEqualTo("handling");
-      } finally {
-        release.countDown();
-      }
-      assertThat(importing.get(10, TimeUnit.SECONDS)).isEqualTo(1);
-    }
-  }
-
-  @Test
-  @org.junit.jupiter.api.condition.EnabledIfSystemProperty(
-      named = "radpa.history-file",
-      matches = ".+")
-  void fullHistoryFileImportsAndIsIdempotent() throws Exception {
-    var html =
-        java.nio.file.Files.readString(
-            java.nio.file.Path.of(System.getProperty("radpa.history-file")));
-    int count = service.importHtml(html);
-    assertThat(count).isGreaterThan(100);
-    assertThat(service.importHtml(html)).isZero();
-    assertThat(knowledge.count()).isEqualTo(count + 2);
-    assertThat(knowledge.findAll().stream().filter(k -> k.sourceKey != null))
-        .allMatch(k -> !k.verified && k.requirements.isEmpty());
-  }
 }
