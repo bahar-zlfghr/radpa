@@ -1,0 +1,55 @@
+server:
+  address: 127.0.0.1
+  port: ${RADPA_PORT:8781}
+  error:
+    include-message: never
+  servlet:
+    session:
+      timeout: 45m
+      tracking-modes: cookie
+      cookie:
+        http-only: true
+        same-site: strict
+spring:
+  application:
+    name: radpa
+  task:
+    scheduling:
+      pool:
+        size: 2
+  datasource:
+    url: ${RADPA_DB_URL:jdbc:h2:file:./data/radpa;DB_CLOSE_ON_EXIT=FALSE}
+    username: sa
+    password: ""
+  jpa:
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc.batch_size: 50
+        order_inserts: true
+    hibernate:
+      ddl-auto: validate
+  servlet:
+    multipart:
+      max-file-size: 65MB
+      max-request-size: 66MB
+  jackson:
+    deserialization:
+      fail-on-unknown-properties: true
+radpa:
+  auth:
+    username: ${RADPA_LOGIN_USERNAME:analyst}
+    password: ${RADPA_LOGIN_PASSWORD:}
+  jira:
+    history-file: ${RADPA_JIRA_HISTORY_FILE:../resources/Riton JIRA Support 1405.html}
+    email: ${JIRA_EMAIL:}
+    api-token: ${JIRA_API_TOKEN:}
+    poll-enabled: ${RADPA_JIRA_POLL_ENABLED:true}
+    poll-delay-ms: ${RADPA_JIRA_POLL_MS:10000}
+    auto-comment: ${RADPA_JIRA_AUTO_COMMENT:true}
+  openai:
+    enabled: ${RADPA_OPENAI_ENABLED:true}
+    api-key: ${OPENAI_API_KEY:}
+    model: ${OPENAI_MODEL:gpt-4o-mini}
+  demo-enabled: true
+  scheduler-delay-ms: 5000

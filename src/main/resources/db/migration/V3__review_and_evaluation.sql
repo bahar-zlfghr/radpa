@@ -1,0 +1,13 @@
+alter table knowledge add column version bigint not null default 0;
+alter table knowledge add column origin_id varchar(36);
+alter table knowledge add column reviewer varchar(200);
+alter table knowledge add column reviewed_at bigint;
+alter table knowledge add column applicability varchar(2000);
+alter table knowledge add column match_terms json;
+alter table knowledge add column field_evidence json;
+update knowledge set match_terms='[]', field_evidence='{}';
+create table evaluations(id varchar(36) primary key,label varchar(200) not null,created_at bigint not null,knowledge_fingerprint varchar(64) not null,report json not null);
+alter table knowledge add column synthetic boolean not null default false;
+update knowledge set synthetic=true where id in ('sample-issuance','sample-report');
+update knowledge set match_terms='["پیش‌نویس"]' where id='sample-issuance';
+update knowledge set match_terms='["کارمزد"]' where id='sample-report';

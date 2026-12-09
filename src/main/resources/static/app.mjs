@@ -1,0 +1,599 @@
+import {fieldLabels, phases} from './labels.mjs';
+import {jiraView, loadJiraStatus, runJiraAction} from "./jira.mjs";
+import {filterTickets, renderDesk, renderRows, renderTicket} from "./desk.mjs";
+import {renderDashboard} from "./dashboard.mjs";
+
+const $ = selector => document.querySelector(selector);
+const htmlEntities = {
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+};
+const esc = value => String(value ?? '').replace(/[&<>"']/g, character => htmlEntities[character]);
+const fa = value => String(value).replace(/\d/g, digit => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]);
+
+const iconPaths = {
+    inbox: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 13h5l2 3h4l2-3h5"/>',
+    dashboard: '<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+    link: '<path d="M10 7l2-2a4 4 0 016 6l-2 2m-2 4l-2 2a4 4 0 01-6-6l2-2m1 4l6-6"/>',
+    activity: '<path d="M3 12h4l3-6 4 12 3-6h4"/>',
+    clock: '<circle cx="12" cy="12" r="8"/><path d="M12 7v5l3 2"/>',
+    alert: '<circle cx="12" cy="12" r="8"/><path d="M12 7v6m0 2v2"/>',
+    arrow: '<path d="M20 12H5m6-6-6 6 6 6"/>',
+    menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    logout: '<path d="M12 4H5v16h7m0-8h8m-4-4 4 4-4 4"/>',
+    book: '<path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1v15"/>',
+    settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="white"/><circle cx="15" cy="17" r="3" fill="white"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    upload: '<path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/>',
+    check: '<path d="m5 12 4 4L19 6"/>'
+};
+const icon = name => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'
+    + (iconPaths[name] || '') + '</svg>';
+let state, serverSkew = 0, knowledgeQuery = '', knowledgeFilter = 'all', knowledgePage = 0, evaluationRuns = [];
+
+async function api(method, path, body) {
+    const multipart = body instanceof FormData;
+    const response = await fetch('/api' + path, {
+        method,
+        headers: {'X-Radpa-Client': 'mvp', ...(!multipart && body !== undefined ? {'Content-Type': 'application/json'} : {})},
+        body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
+        cache: 'no-store'
+    });
+    const data = await response.json();
+    if (!response.ok) {
+        if (response.status === 401) location.replace("/login.html" + location.hash);
+        if (response.status === 409 && !path.startsWith('/integrations/')) {
+            await refresh();
+            render();
+        }
+        throw Object.assign(Error(data.message || 'ارتباط با سرور برقرار نشد.'), {status: response.status});
+    }
+    return data;
+}
+
+function accept(data) {
+    state = data;
+    serverSkew = data.serverTime - Date.now();
+}
+
+async function refresh() {
+    accept(await api('GET', '/state'));
+}
+
+let selected, view = "dashboard", filter = "all", query = "", source = "all";
+let detailTab = "overview", mobileDetail = false;
+let menuOpen = false;
+const now = () => Date.now() + serverSkew + state.offset;
+let toastTimer;
+
+function toast(s) {
+    $('#toast').textContent = s;
+    $('#toast').className = 'show';
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $('#toast').className = '', 4000);
+}
+
+async function command(t, action, body = {}) {
+    accept(await api('POST', '/tickets/' + encodeURIComponent(t.id) + '/' + action, {version: t.version, ...body}));
+}
+
+const ticketDateFormatter = new Intl.DateTimeFormat('fa-IR', {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit'
+});
+const date = timestamp => ticketDateFormatter.format(new Date(timestamp));
+const badge = t => '<span class="badge ' + t.phase + '">' + phases[t.phase] + '</span>';
+
+const pages = {
+    dashboard: ["داشبورد پشتیبانی", "وضعیت صف‌ها و کارهایی که به اقدام شما نیاز دارند."],
+    inbox: ["میز تیکت‌ها", "تیکت را انتخاب کنید و از بخش «قدم بعدی» رسیدگی را ادامه دهید."],
+    jira: ["بازبینی دستی جیرا", "شاهد و پاسخ آمادهٔ ارسال برای RADPA-1 را بررسی کنید."],
+    knowledge: ["دانش پشتیبانی", "سوابق و شرایط کاربردشان را پیدا و بازبینی کنید."],
+    evaluation: ["ارزیابی ردپا", "پیشنهاد ردپا را با پاسخ مرجع تحلیلگر مقایسه کنید."],
+    settings: ["تنظیمات ردپا", "تنظیمات محیط نمونه و مهلت پاسخ را مدیریت کنید."],
+};
+
+const content = {
+    dashboard: () => renderDashboard(state.tickets, {...deskHelpers, icon}),
+    inbox: () => renderDesk(state.tickets, deskState(), deskHelpers),
+    jira: () => jiraView(esc),
+    knowledge: knowledgeView,
+    evaluation: evaluationView,
+    settings: settingsView,
+};
+
+function header() {
+    const [title, description] = pages[view];
+    const create = ["inbox", "dashboard"].includes(view) ? '<button class="secondary create-ticket" data-action="new">'
+        + icon("plus") + 'ثبت تیکت نمونه</button>' : "";
+    return '<header class="topbar"><div><h1 tabindex="-1">' + title + '</h1><p>' + description + '</p></div>'
+        + '<div class="actions">' + create + '<button type="button" class="secondary logout-button" data-action="logout" aria-label="خروج از ردپا">'
+        + icon("logout") + '<span>خروج</span></button></div></header>';
+}
+function evidenceCards(list) {
+    return list.map(e => {
+        const k = state.knowledge.find(k => k.id === e.id);
+        return '<article class="evidence-box"><div class="row-meta"><span class="badge">' + (e.verified ? 'سابقه دارای نتیجه ثبت‌شده' : 'نیازمند بررسی کارشناس') + '</span></div><h4>' + esc(e.title) + '</h4><small>' + esc(e.source) + '</small>' + (k?.applicability ? '<p><strong>شرایط کاربرد:</strong> ' + esc(k.applicability) + '</p>' : '') + '<blockquote>' + esc(e.quote) + '</blockquote>' + Object.entries(k?.fieldEvidence || {}).map(([field, quote]) => '<p><strong>شاهد ' + esc(fieldLabels[field]) + ':</strong> ' + esc(quote) + '</p>').join('') + (e.solution ? '<p class="description" style="margin-bottom:0">' + esc(e.solution) + '</p>' : '') + '</article>';
+    }).join('');
+}
+
+function knowledgeView() {
+    return '<section class="panel"><div class="row-meta"><div><h2>دانش و شواهد رسیدگی</h2><p>سابقه را پیدا کنید، شرایط کاربرد و شاهد هر اطلاعات ضروری را بررسی و سپس دانش را تأیید کنید. نام بازبین در این نمونه اظهاری است؛ احراز هویت سازمانی فعال نیست.</p></div><button class="secondary" data-action="import">ورود خروجی Jira</button></div><input hidden type="file" accept=".html,.htm" id="import-file"><label for="knowledge-search">جست‌وجو در همه سوابق</label><input id="knowledge-search" class="search" value="' + esc(knowledgeQuery) + '" placeholder="عنوان، شرح یا منبع…"><div class="filters">' + [['all', 'همه'], ['raw', 'سوابق نیازمند بازبینی'], ['verified', 'دانش تأییدشده']].map(([v, l]) => '<button data-knowledge-filter="' + v + '" class="' + (knowledgeFilter === v ? 'active' : '') + '">' + l + '</button>').join('') + '</div></section><div id="knowledge-results">' + knowledgeRows() + '</div>';
+}
+
+function knowledgeRows() {
+    const list = state.knowledge.filter(k => (knowledgeFilter === 'all' || (knowledgeFilter === 'verified' ? k.verified : !k.verified)) && [k.title, k.problem, k.source].join(' ').includes(knowledgeQuery));
+    const start = knowledgePage * 24;
+    return '<p>' + fa(list.length) + ' نتیجه · صفحه ' + fa(knowledgePage + 1) + '</p><div class="knowledge-grid">' + list.slice(start, start + 24).map(k => '<article class="panel"><span class="badge">' + (k.verified ? 'دانش تأییدشده' : 'سابقه خام یا خارج از تأیید') + '</span><h3>' + esc(k.title) + '</h3><p>' + esc((k.problem || '').slice(0, 200)) + '</p>' + (k.applicability ? '<p><strong>شرایط کاربرد:</strong> ' + esc(k.applicability) + '</p>' : '') + (k.reviewer ? '<small>بازبین: ' + esc(k.reviewer) + '</small>' : '') + '<details><summary>مشاهده منبع و شواهد</summary><p class="description">' + esc(k.sourceQuote || k.problem) + '</p>' + Object.entries(k.fieldEvidence || {}).map(([field, quote]) => '<p><strong>' + esc(fieldLabels[field]) + ':</strong> ' + esc(quote) + '</p>').join('') + '<small>' + esc(k.source) + '</small></details><div class="actions">' + (!k.originId ? '<button class="secondary" data-review="' + esc(k.id) + '">بازبینی و تأیید</button><button class="soft" data-evaluate-source="' + esc(k.id) + '">ساخت آزمون از شرح اولیه</button>' : '') + (k.verified ? '<button class="danger" data-revoke="' + esc(k.id) + '">خارج کردن از تأیید</button>' : '') + '</div></article>').join('') + '</div><div class="actions"><button class="secondary" data-knowledge-page="-1" ' + (knowledgePage === 0 ? 'disabled' : '') + '>قبلی</button><button class="secondary" data-knowledge-page="1" ' + (start + 24 >= list.length ? 'disabled' : '') + '>بعدی</button></div>';
+}
+
+function reviewModal(k) {
+    const source = [k.problem, k.sourceQuote].filter(Boolean).join('\n\n');
+    modal('بازبینی دانش', '<p class="notice">تأیید شما اجازه استفاده از این دانش برای درخواست خودکار اطلاعات است. برای هر مورد شاهد مستقیم ثبت کنید.</p><details open><summary>متن سابقه برای استناد</summary><p class="description source-preview">' + esc(source) + '</p></details>' + field('reviewer', 'نام بازبین') + field('title', 'عنوان الگوی منتخب', 'text', k.title) + '<div class="field"><label for="review-problem">شرح کوتاه الگو</label><textarea id="review-problem" name="problem" required maxlength="4000"></textarea></div>' + field('module', 'حوزه درخواست', 'text', k.module || 'نامشخص') + '<div class="field"><label for="review-applicability">شرایط کاربرد و محدودیت تجربه</label><textarea id="review-applicability" name="applicability" required maxlength="2000"></textarea></div>' + field('matchTerms', 'عبارت‌های لازم در تیکت جدید؛ با ویرگول جدا کنید') + '<p class="small">همه عبارت‌ها باید در متن تیکت جدید باشند؛ این شرط جای بررسی کیفیت سابقه را نمی‌گیرد.</p>' + Object.entries(fieldLabels).map(([key, label]) => '<label class="check"><input type="checkbox" name="requirements" value="' + key + '">' + label + '</label><div class="field" data-evidence-field="' + key + '" hidden><label for="evidence-' + key + '">شاهد مستقیم برای ' + label + '</label><textarea id="evidence-' + key + '" name="evidence-' + key + '" maxlength="2000"></textarea></div>').join('') + '<div class="field"><label for="review-quote">شاهد اصلی؛ عین متن سابقه</label><textarea id="review-quote" name="sourceQuote" required maxlength="6000"></textarea></div><div class="field"><label for="review-solution">راهکار ثبت‌شده؛ نقل مستقیم، در نبود آن خالی</label><textarea id="review-solution" name="solution" maxlength="6000"></textarea></div><label class="check"><input name="technical" type="checkbox">پیشنهاد بررسی فنی در این الگو</label>', async fd => {
+        const requirements = fd.getAll('requirements');
+        await api('POST', '/knowledge/' + k.id + '/review', {
+            version: k.version,
+            title: fd.get('title'),
+            problem: fd.get('problem'),
+            module: fd.get('module'),
+            reviewer: fd.get('reviewer'),
+            applicability: fd.get('applicability'),
+            matchTerms: String(fd.get('matchTerms')).split(/[,،\n]/).map(s => s.trim()).filter(Boolean),
+            requirements,
+            fieldEvidence: Object.fromEntries(requirements.map(key => [key, fd.get('evidence-' + key)])),
+            sourceQuote: fd.get('sourceQuote'),
+            solution: fd.get('solution'),
+            route: fd.has('technical') ? 'technical' : 'support'
+        });
+        await refresh();
+        toast('نسخه تأییدشده دانش ثبت شد؛ سابقه اصلی حفظ شد.');
+    });
+}
+
+function evaluationView() {
+    return '<section class="panel"><h2>ارزیابی روی موارد مستقل</h2><p>دامنه منتخب: گزارش خطا بدون نمونه رخداد و مشخصات کاربر درگیر. پاسخ مرجع را تو تعیین می‌کنی؛ موتور آن را هنگام تصمیم‌گیری نمی‌بیند. برای استفاده از یک سابقه واقعی، در دانش پشتیبانی «ساخت آزمون از شرح اولیه» را انتخاب کن.</p><div class="actions"><button class="primary" data-evaluate-new>ثبت مورد ارزیابی</button><button class="secondary" data-evaluation-refresh>خواندن گزارش‌ها</button></div><p class="small">آزمون فنی، کیفیت تصمیم در داده واقعی و کاهش زمان سه سنجش جدا هستند. هیچ نتیجه از پیش تأییدشده‌ای وجود ندارد.</p></section>' + evaluationRuns.map(r => {
+        const m = r.report.metrics;
+        return '<section class="panel"><h2>' + esc(r.label) + '</h2><p>' + date(r.createdAt) + ' · ' + fa(m.cases) + ' مورد</p><div class="stats">' + [['سؤال درست', m.correctQuestions], ['سؤال اضافی', m.unnecessaryQuestions], ['سؤال جاافتاده', m.missedQuestions], ['وضعیت درست', m.correctPhases]].map(([l, n]) => '<div class="stat"><span>' + l + '</span><strong>' + fa(n) + '</strong></div>').join('') + '</div><p>دقت پرسش‌ها: ' + (m.precision == null ? 'قابل محاسبه نیست' : fa(Math.round(m.precision * 100)) + '٪') + ' · پوشش پرسش‌های لازم: ' + (m.recall == null ? 'قابل محاسبه نیست' : fa(Math.round(m.recall * 100)) + '٪') + '</p>' + r.report.results.map(v => '<details><summary>' + esc(v.input.title) + '</summary><p>سؤال پیش‌بینی‌شده: ' + esc(v.predictedQuestions.map(k => fieldLabels[k]).join('، ') || 'بدون سؤال') + '</p><p>اضافی: ' + esc(v.extra.map(k => fieldLabels[k]).join('، ') || 'ندارد') + ' · جاافتاده: ' + esc(v.missed.map(k => fieldLabels[k]).join('، ') || 'ندارد') + '</p><p>وضعیت: ' + esc(phases[v.phase]) + ' · مرجع: ' + esc(phases[v.input.expectedPhase]) + '</p></details>').join('') + '<p class="small">' + esc(r.report.limitation) + '</p><button class="secondary" data-evaluation-export="' + r.id + '">دریافت گزارش JSON</button></section>';
+    }).join('');
+}
+
+function evaluationModal(k) {
+    modal('ثبت آزمون مستقل', field('label', 'عنوان ارزیابی', 'text', 'گزارش خطا · ارزیابی اولیه') + field('title', 'عنوان درخواست', 'text', k?.title || '') + '<div class="field"><label for="eval-description">شرح اولیه قابل مشاهده برای ردپا</label><textarea id="eval-description" name="description" required maxlength="6000">' + esc(k?.problem || '') + '</textarea></div>' + field('module', 'حوزه درخواست', 'text', k?.module || 'نامشخص') + '<label class="check"><input type="checkbox" name="urgent">تیکت فوری است</label><label class="check"><input type="checkbox" name="allowSynthetic">استفاده از دانش ساختگی؛ فقط برای آزمون نمایشی</label><details><summary>اطلاعاتی که از ابتدا در تیکت موجودند</summary>' + Object.entries(fieldLabels).map(([key, label]) => field(key, label)).join('') + '</details><h3>پاسخ مرجع پشتیبان</h3><p class="small">فقط اطلاعاتی را انتخاب کنید که ردپا باید درباره آن‌ها سؤال کند. برای تیکت فوری، سؤال نباید مانع رسیدگی شود.</p>' + Object.entries(fieldLabels).map(([key, label]) => '<label class="check"><input type="checkbox" name="expectedQuestions" value="' + key + '">' + label + '</label>').join('') + '<div class="field"><label for="eval-phase">وضعیت مورد انتظار</label><select id="eval-phase" name="expectedPhase"><option value="support">صف پشتیبان</option><option value="waiting">منتظر اطلاعات</option><option value="ready">پرونده آماده</option></select></div>' + (k ? '<p class="notice">این سابقه و دانش مشتق از آن از مجموعه بازیابی این آزمون حذف می‌شوند. شرح اولیه را بررسی و اطلاعات حاصل از رسیدگی را از ورودی حذف کنید.</p>' : '<p class="notice">این مورد باید مستقل از نمونه‌های آماده‌سازی دانش باشد؛ استقلال آن را شما بررسی می‌کنید.</p>'), async fd => {
+        await api('POST', '/evaluations', {
+            label: fd.get('label'),
+            cases: [{
+                title: fd.get('title'),
+                description: fd.get('description'),
+                module: fd.get('module'),
+                urgent: fd.has('urgent'),
+                allowSynthetic: fd.has('allowSynthetic'),
+                fields: Object.fromEntries(Object.keys(fieldLabels).map(key => [key, String(fd.get(key) || '')]).filter(([, v]) => v.trim())),
+                heldOutSourceId: k?.id || null,
+                expectedQuestions: fd.getAll('expectedQuestions'),
+                expectedPhase: fd.get('expectedPhase')
+            }]
+        });
+        evaluationRuns = await api('GET', '/evaluations');
+        view = 'evaluation';
+        toast('پیش‌بینی و مقایسه با مرجع ثبت شد.');
+    });
+}
+
+function exportJson(value, name) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], {type: 'application/json'}));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function settingsView() {
+    return '<section class="panel"><h2>مهلت تکمیل اطلاعات</h2><p>پس از پایان این مهلت، تیکت ناقصِ در انتظار به صف پشتیبان تحویل می‌شود؛ مگر اینکه کارشناس رسیدگی را شروع کرده باشد.</p><form id="settings-form"><div class="settings-line"><div class="field"><label for="wait-minutes">مدت انتظار به دقیقه</label><input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="' + state.settings.waitMinutes + '"></div><button class="primary" type="submit">ذخیره تنظیمات</button></div></form><p class="small">در این نسخه: زمان تقویمی از اولین درخواست اطلاعات محاسبه می‌شود؛ پاسخ ناقص مهلت را تمدید نمی‌کند. مقدار جدید برای انتظارهای بعدی اعمال می‌شود.</p></section><section class="panel"><h2>زمان محیط نمونه</h2><p>برای مشاهده تحویل پس از پایان مهلت، زمان نمونه را جلو ببرید.</p><button class="secondary" data-action="advance">جلو بردن زمان به اندازه مهلت انتظار</button></section><section class="panel"><h2>داده‌ها و حدود نسخه</h2><p>منطق گردش کار و زمان‌بند با Java 21 و Spring Boot روی سرور محلی اجرا می‌شوند. داده‌ها در H2 نگهداری می‌شوند. آزمون مدل و بازبینی کامنت در بخش «بازبینی جیرا» است. داده‌های اولیه ساختگی‌اند و فایل سوابق به‌صورت محلی خوانده می‌شود.</p><div class="actions"><button class="secondary" data-action="export">دریافت پشتیبان JSON</button><button class="danger" data-action="reset">بازنشانی محیط نمونه</button></div><p class="small">بازنشانی، داده‌های همین برنامه را با نمونه اولیه جایگزین می‌کند؛ فایل اصلی شما تغییر نمی‌کند.</p></section>';
+}
+
+const deskHelpers = {esc, fa, date, badge, now, evidenceCards};
+let queueScroll = 0;
+
+function deskState() {
+    return {selected, filter, source, query, detailTab, mobileDetail};
+}
+
+function ensureSelection() {
+    const visible = filterTickets(state.tickets, deskState());
+    if (!visible.some(t => t.id === selected)) {
+        selected = visible[0]?.id;
+        detailTab = "overview";
+        mobileDetail = false;
+    }
+    return visible;
+}
+
+function render() {
+    const y = window.scrollY;
+    const queue = $("#rows");
+    if (queue?.clientHeight) queueScroll = queue.scrollTop;
+    const focused = document.activeElement;
+    const attribute = ["data-ticket", "data-filter", "data-queue", "data-nav", "data-tab", "data-action"]
+        .find(name => focused?.hasAttribute(name));
+    if (view === "inbox") ensureSelection();
+    $("#menu-toggle").setAttribute("aria-expanded", menuOpen);
+    $("#app-nav").dataset.open = menuOpen;
+    document.querySelectorAll("#app-nav [data-nav]").forEach(button => {
+        const active = button.dataset.nav === view;
+        button.classList.toggle("active", active);
+        if (active) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+    });
+    $(".workspace-inner").innerHTML = header() + content[view]();
+    if ($("#rows")) $("#rows").scrollTop = queueScroll;
+    if (attribute && !$("#modal").open) {
+        $("#app").querySelector("[" + attribute + '="' + CSS.escape(focused.getAttribute(attribute)) + '"]')
+            ?.focus({preventScroll: true});
+    }
+    window.scrollTo(0, y);
+}
+
+function refreshSearchResults() {
+    const visible = ensureSelection();
+    $("#rows").innerHTML = renderRows(visible, deskState(), deskHelpers);
+    $("#rows").scrollTop = 0;
+    $("#visible-count").textContent = fa(visible.length) + " تیکت";
+    $("#detail").innerHTML = renderTicket(visible.find(t => t.id === selected), detailTab, deskHelpers);
+}
+
+function applyFilters() {
+    mobileDetail = false;
+    if (location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#inbox");
+    render();
+    if ($("#rows")) $("#rows").scrollTop = 0;
+}
+
+async function applyRoute() {
+    const [requested, key] = location.hash.slice(1).split("/");
+    view = Object.hasOwn(pages, requested) ? requested : "dashboard";
+    document.title = pages[view][0] + " | ردپا";
+    if (view === "inbox") {
+        const ticket = state.tickets.find(t => t.key === key);
+        mobileDetail = Boolean(ticket);
+        if (ticket) {
+            if (!filterTickets(state.tickets, deskState()).some(t => t.id === ticket.id)) {
+                filter = source = "all";
+                query = "";
+            }
+            if (selected !== ticket.id) detailTab = "overview";
+            selected = ticket.id;
+        }
+    }
+    render();
+    if (view === "jira") {
+        await loadJiraStatus(api);
+        if (view === "jira") render();
+    } else if (view === "evaluation") {
+        try {
+            evaluationRuns = await api("GET", "/evaluations");
+            if (view === "evaluation") render();
+        } catch (error) {
+            toast(error.message);
+        }
+    }
+}
+
+async function go(next, key = "") {
+    const hash = "#" + next + (key ? "/" + key : "");
+    if (location.hash !== hash) history.pushState(null, "", hash);
+    await applyRoute();
+}
+function modal(title, content, onSubmit) {
+    const d = $('#modal');
+    d.innerHTML = '<form id="modal-form"><div class="modal-head"><h2>' + title + '</h2><button class="close" type="button" data-close aria-label="بستن">×</button></div><div class="modal-body">' + content + '<div class="form-error" role="alert"></div><div class="modal-footer"><button type="button" class="secondary" data-close>انصراف</button><button class="primary" type="submit">ثبت</button></div></div></form>';
+    d.querySelectorAll('[data-close]').forEach(b => b.onclick = () => d.close());
+    let submitting = false;
+    $('#modal-form').onsubmit = async e => {
+        e.preventDefault();
+        if (submitting) return;
+        submitting = true;
+        const submit = e.target.querySelector('[type=submit]');
+        submit.disabled = true;
+        try {
+            await onSubmit(new FormData(e.target));
+            d.close();
+            render();
+        } catch (err) {
+            d.querySelector('.form-error').textContent = err.message;
+        } finally {
+            submitting = false;
+            submit.disabled = false;
+        }
+    };
+    d.showModal();
+}
+
+const field = (name, label, type = 'text', value = '') => '<div class="field"><label for="f-' + name + '">' + label + '</label><input id="f-' + name + '" name="' + name + '" type="' + type + '" value="' + esc(value) + '"' + (['title'].includes(name) ? ' required maxlength="180"' : '') + '></div>';
+
+function newModal() {
+    modal('ثبت تیکت نمونه', field('title', 'عنوان درخواست') + '<div class="field"><label for="f-description">شرح مسئله</label><textarea id="f-description" name="description" required maxlength="6000"></textarea></div><div class="field"><label for="f-module">حوزه درخواست</label><select id="f-module" name="module"><option>نامشخص</option><option>صدور</option><option>مالی</option></select></div><label class="check"><input type="checkbox" name="urgent">رسیدگی فوری است</label>', async fd => {
+        const result = await api('POST', '/tickets', {
+            title: fd.get('title'),
+            description: fd.get('description'),
+            module: fd.get('module'),
+            urgent: fd.has('urgent')
+        });
+        accept(result.state);
+        filter = source = "all";
+        query = "";
+        detailTab = "overview";
+        await go("inbox", state.tickets.find(t => t.id === result.id)?.key);
+        toast('تیکت ثبت و بررسی اولیه در سرور انجام شد.');
+    });
+}
+
+function replyModal(t) {
+    const keys = t.missing.length ? t.missing : Object.keys(fieldLabels);
+    modal('پاسخ درخواست‌کننده', '<p class="small">اطلاعات را با برچسب مشخص وارد کنید؛ مقدار از متن آزاد حدس زده نمی‌شود.</p><div class="form-grid">' + keys.map(k => field(k, fieldLabels[k])).join('') + '</div><div class="field"><label for="f-message">توضیح تکمیلی</label><textarea id="f-message" name="message" maxlength="6000"></textarea></div>', async fd => {
+        await command(t, 'reply', {
+            text: String(fd.get('message') || ''),
+            fields: Object.fromEntries(keys.map(k => [k, String(fd.get(k) || '').trim()]))
+        });
+        detailTab = 'comments';
+        toast('پاسخ در سرور ثبت شد.');
+    });
+}
+
+function resolveModal(t) {
+    modal('ثبت نتیجه رسیدگی', '<div class="field"><label for="f-cause">علت مشخص‌شده توسط کارشناس</label><textarea id="f-cause" name="cause" required maxlength="4000"></textarea></div><div class="field"><label for="f-solution">اقدام انجام‌شده و نتیجه</label><textarea id="f-solution" name="solution" required maxlength="6000"></textarea></div><p class="small">کدام اطلاعات در این رسیدگی لازم بود؟</p>' + Object.entries(fieldLabels).map(([k, l]) => '<label class="check"><input name="requirements" type="checkbox" value="' + k + '">' + l + '</label>').join('') + '<label class="check"><input name="technical" type="checkbox">این مورد نیازمند بررسی پشتیبانی فنی بود</label>', async fd => {
+        await command(t, 'resolve', {
+            cause: fd.get('cause'),
+            solution: fd.get('solution'),
+            requirements: fd.getAll('requirements'),
+            route: fd.has('technical') ? 'technical' : 'support'
+        });
+        toast('نتیجه ثبت و به دانش سرور اضافه شد.');
+    });
+}
+
+document.addEventListener('click', async e => {
+    try {
+        if (e.target.closest("#menu-toggle")) {
+            menuOpen = !menuOpen;
+            $("#menu-toggle").setAttribute("aria-expanded", menuOpen);
+            $("#app-nav").dataset.open = menuOpen;
+            return;
+        }
+        const nav = e.target.closest("[data-nav]");
+        if (nav) {
+            menuOpen = false;
+            await go(nav.dataset.nav);
+            window.scrollTo(0, 0);
+            $(".topbar h1")?.focus({preventScroll: true});
+            return;
+        }
+        if (e.target.closest("[data-desk-reset]")) {
+            filter = source = "all";
+            query = "";
+            return applyFilters();
+        }
+        if (e.target.closest("[data-back-to-queue]")) {
+            await go("inbox");
+            $("#rows .selected")?.focus();
+            return;
+        }
+        const queue = e.target.closest("[data-queue]");
+        if (queue) {
+            filter = queue.dataset.queue;
+            source = "all";
+            query = "";
+            await go("inbox");
+            $("#queue-title")?.focus();
+            return;
+        }
+        const jiraAction = e.target.closest('[data-jira-action]');
+        if (jiraAction) return await runJiraAction(jiraAction.dataset.jiraAction, api, render);
+        const review = e.target.closest('[data-review]');
+        if (review) return reviewModal(state.knowledge.find(k => k.id === review.dataset.review));
+        const revoke = e.target.closest('[data-revoke]');
+        if (revoke) {
+            const k = state.knowledge.find(k => k.id === revoke.dataset.revoke);
+            return modal('خارج کردن دانش از تأیید', '<p>این دانش در بررسی‌های بعدی مبنای سؤال خودکار نخواهد بود. سوابق قبلی حفظ می‌شوند.</p>', async () => {
+                await api('POST', '/knowledge/' + k.id + '/revoke', {version: k.version});
+                await refresh();
+            });
+        }
+        const evalSource = e.target.closest('[data-evaluate-source]');
+        if (evalSource) return evaluationModal(state.knowledge.find(k => k.id === evalSource.dataset.evaluateSource));
+        if (e.target.closest('[data-evaluate-new]')) return evaluationModal();
+        if (e.target.closest('[data-evaluation-refresh]')) {
+            evaluationRuns = await api('GET', '/evaluations');
+            render();
+            return;
+        }
+        const reportExport = e.target.closest('[data-evaluation-export]');
+        if (reportExport) {
+            exportJson(evaluationRuns.find(r => r.id === reportExport.dataset.evaluationExport), 'radpa-evaluation.json');
+            return;
+        }
+        const kfilter = e.target.closest('[data-knowledge-filter]');
+        if (kfilter) {
+            knowledgeFilter = kfilter.dataset.knowledgeFilter;
+            knowledgePage = 0;
+            render();
+            return;
+        }
+        const kpage = e.target.closest('[data-knowledge-page]');
+        if (kpage) {
+            knowledgePage += Number(kpage.dataset.knowledgePage);
+            $('#knowledge-results').innerHTML = knowledgeRows();
+            return;
+        }
+        const row = e.target.closest("[data-ticket]");
+        if (row) {
+            const ticket = state.tickets.find(t => t.id === row.dataset.ticket);
+            if (!ticket) return;
+            await go("inbox", ticket.key);
+            const heading = $("#active-ticket-title");
+            heading?.focus({preventScroll: true});
+            if (matchMedia("(max-width: 820px)").matches) $("#detail")?.scrollIntoView({block: "start"});
+            return;
+        }
+        const option = e.target.closest("[data-filter]");
+        if (option) {
+            filter = option.dataset.filter;
+            return applyFilters();
+        }
+        const tab = e.target.closest("[data-tab]");
+        if (tab) {
+            detailTab = tab.dataset.tab;
+            $("#detail").innerHTML = renderTicket(state.tickets.find(t => t.id === selected), detailTab, deskHelpers);
+            $('#detail .desk-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
+            return;
+        }
+        const button = e.target.closest('[data-action]'), action = button?.dataset.action;
+        if (!action) return;
+        if (action === 'logout') {
+            await api('POST', '/session/logout');
+            location.replace('/login.html');
+            return;
+        }
+        const t = state.tickets.find(t => t.id === selected);
+        if (action === 'new') return newModal();
+        if (action === 'reply') return replyModal(t);
+        if (action === 'resolve') return resolveModal(t);
+        if (action === 'import') return $('#import-file').click();
+        if (action === 'reset') {
+            modal('بازنشانی محیط نمونه', '<p>تمام تیکت‌ها و دانش واردشده در دیتابیس همین سرور با نمونه اولیه جایگزین می‌شوند. ابتدا در صورت نیاز پشتیبان JSON بگیرید.</p>', async () => {
+                accept(await api('POST', '/demo/reset'));
+                selected = state.tickets[0]?.id;
+                filter = source = "all";
+                query = "";
+                detailTab = "overview";
+                await go("inbox");
+                toast('محیط نمونه بازنشانی شد.');
+            });
+            return;
+        }
+        if (action === 'export') {
+            const blob = new Blob([JSON.stringify(state, null, 2)], {type: 'application/json'}),
+                url = URL.createObjectURL(blob), a = document.createElement('a');
+            a.href = url;
+            a.download = 'radpa-server-backup.json';
+            a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
+            return;
+        }
+        button.disabled = true;
+        try {
+            if (action === 'analyze') {
+                await command(t, 'analyze');
+                detailTab = t.humanStarted ? 'suggestions' : 'evidence';
+                toast('بررسی مستند در سرور انجام شد.');
+            }
+            if (action === 'start') {
+                await command(t, 'start');
+                detailTab = "overview";
+                toast('کنترل پرونده با کارشناس است.');
+            }
+            if (action === 'handover') await command(t, 'handover');
+            if (action === 'advance') {
+                accept(await api('POST', '/demo/advance'));
+                toast('زمان سرور نمونه جلو رفت.');
+            }
+            render();
+        } finally {
+            button.disabled = false;
+        }
+    } catch (err) {
+        toast(err.message);
+    }
+});
+document.addEventListener('input', e => {
+    if (e.target.id === 'knowledge-search') {
+        knowledgeQuery = e.target.value;
+        knowledgePage = 0;
+        $('#knowledge-results').innerHTML = knowledgeRows();
+    }
+    if (e.target.id === 'search') {
+        query = e.target.value;
+        if (location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#inbox");
+        refreshSearchResults();
+    }
+});
+document.addEventListener('submit', async e => {
+    if (e.target.id !== 'settings-form') return;
+    e.preventDefault();
+    try {
+        accept(await api('PUT', '/settings', {waitMinutes: Number(new FormData(e.target).get('waitMinutes'))}));
+        toast('مهلت در سرور ذخیره شد.');
+    } catch (err) {
+        toast(err.message);
+    }
+});
+document.addEventListener('change', async e => {
+    if (e.target.id === "ticket-source") {
+        source = e.target.value;
+        return applyFilters();
+    }
+    if (e.target.name === 'requirements') {
+        const related = document.querySelector('[data-evidence-field="' + e.target.value + '"]');
+        if (related) {
+            related.hidden = !e.target.checked;
+            related.querySelector('textarea').required = e.target.checked;
+        }
+    }
+    if (e.target.id !== 'import-file') return;
+    const file = e.target.files[0];
+    if (!file) return;
+    try {
+        toast('در حال ورود فایل به سرور محلی…');
+        const body = new FormData();
+        body.append('file', file);
+        const result = await api('POST', '/knowledge/import', body);
+        accept(result.state);
+        render();
+        toast(fa(result.count) + ' سابقه وارد شد؛ نتایج خام برای اقدام خودکار معتبر محسوب نمی‌شوند.');
+    } catch (err) {
+        toast(err.message);
+    }
+});
+let refreshing = false;
+async function pollState() {
+    if (refreshing || $("#modal").open || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    refreshing = true;
+    try {
+        const next = await api("GET", "/state");
+        if (JSON.stringify([next.tickets, next.knowledge, next.settings, next.offset])
+            !== JSON.stringify([state.tickets, state.knowledge, state.settings, state.offset])) {
+            accept(next);
+            render();
+        }
+    } catch {} finally {
+        refreshing = false;
+    }
+}
+
+async function initialize() {
+    try {
+        await refresh();
+    } catch (error) {
+        if (error.status !== 401) {
+            $('#app').innerHTML = '<main class="panel"><h1>ارتباط با ردپا برقرار نشد</h1><p>' + esc(error.message) + '</p><button id="retry" class="primary">تلاش دوباره</button></main>';
+            $('#retry').onclick = () => location.reload();
+        }
+        return;
+    }
+    selected = state.tickets[0]?.id;
+    document.querySelectorAll("[data-icon]").forEach(node => {
+        node.innerHTML = icon(node.dataset.icon);
+    });
+    $(".shell").hidden = false;
+    window.addEventListener("hashchange", () => { void applyRoute(); });
+    if (!location.hash) history.replaceState(null, "", "#dashboard");
+    await applyRoute();
+    setInterval(pollState, 5000);
+}
+
+await initialize();

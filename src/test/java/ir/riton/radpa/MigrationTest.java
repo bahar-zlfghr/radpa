@@ -1,0 +1,82 @@
+package ir.riton.radpa;
+
+import static org.assertj.core.api.Assertions.*;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import ir.riton.radpa.application.RadpaService;
+import java.sql.DriverManager;
+import java.util.List;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+
+class MigrationTest {
+  @Test
+  void repairsExistingV3JsonWithoutLosingHistoryOrReviewedData() throws Exception {
+    var url = "jdbc:h2:mem:upgradecheck;DB_CLOSE_DELAY=-1";
+    var mapper = new ObjectMapper();
+    Flyway.configure().dataSource(url, "sa", "").target("2").load().migrate();
+    try (var c = DriverManager.getConnection(url, "sa", "");
+        var s = c.createStatement()) {
+      s.executeUpdate("insert into radpa_settings values(1,30,0)");
+      for (var id : List.of("old-record", "sample-issuance", "sample-report")) {
+        try (var p =
+            c.prepareStatement(
+                "insert into"
+                    + " knowledge(id,title,problem,verified,requirements,created_at,source_key)"
+                    + " values(?,?,?,false,'[]' FORMAT JSON,1,?)")) {
+          p.setString(1, id);
+          p.setString(2, "old title");
+          p.setString(3, "old text");
+          p.setString(4, id);
+          p.executeUpdate();
+        }
+      }
+    }
+    Flyway.configure().dataSource(url, "sa", "").target("3").load().migrate();
+    try (var c = DriverManager.getConnection(url, "sa", "");
+        var s = c.createStatement()) {
+      try (var rs = s.executeQuery("select field_evidence from knowledge where id='old-record'")) {
+        assertThat(rs.next()).isTrue();
+        // Reproduces the user's failure: V3 stored a JSON string containing {}.
+        assertThat(mapper.readTree(rs.getString(1)).isTextual()).isTrue();
+      }
+      try (var p =
+          c.prepareStatement(
+              "insert into"
+                  + " knowledge(id,title,verified,requirements,created_at,field_evidence,match_terms)"
+                  + " values('reviewed','reviewed title',true,'[]' FORMAT JSON,2,? FORMAT JSON,?"
+                  + " FORMAT JSON)")) {
+        p.setString(1, mapper.writeValueAsString(java.util.Map.of("sample", "recorded quote")));
+        p.setString(2, mapper.writeValueAsString(List.of("existing term")));
+        p.executeUpdate();
+      }
+    }
+    // Real application startup runs V4, then snapshot reads every row through Hibernate.
+    try (var context =
+        new SpringApplicationBuilder(RadpaApplication.class)
+            .run(
+                "--spring.main.web-application-type=none",
+                "--spring.datasource.url=" + url,
+                "--radpa.scheduler-delay-ms=3600000")) {
+      var state = context.getBean(RadpaService.class).snapshot();
+      assertThat(state.knowledge()).hasSize(4);
+      var records =
+          state.knowledge().stream().collect(java.util.stream.Collectors.toMap(k -> k.id, k -> k));
+      var old = records.get("old-record");
+      assertThat(old.title).isEqualTo("old title");
+      assertThat(old.problem).isEqualTo("old text");
+      assertThat(old.version).isZero();
+      assertThat(old.synthetic).isFalse();
+      assertThat(old.originId).isNull();
+      assertThat(old.fieldEvidence).isEmpty();
+      assertThat(old.matchTerms).isEmpty();
+      assertThat(records.get("sample-issuance").matchTerms).containsExactly("پیش‌نویس");
+      assertThat(records.get("sample-report").matchTerms).containsExactly("کارمزد");
+      assertThat(records.get("reviewed").fieldEvidence).containsEntry("sample", "recorded quote");
+      assertThat(records.get("reviewed").matchTerms).containsExactly("existing term");
+    }
+    assertThat(Flyway.configure().dataSource(url, "sa", "").load().migrate().migrationsExecuted)
+        .isZero();
+  }
+}

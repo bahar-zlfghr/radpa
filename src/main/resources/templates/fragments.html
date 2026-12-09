@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="fa" dir="rtl" xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(pageTitle)">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="theme-color" content="#00687F">
+    <title th:text="${pageTitle}">ردپا</title>
+    <link rel="icon" type="image/svg+xml" th:href="@{/assets/riton.svg}">
+    <link rel="stylesheet" th:href="@{/styles.css}">
+    <link rel="stylesheet" th:href="@{/desk.css}">
+    <link rel="stylesheet" th:href="@{/workspace.css}">
+</head>
+<body>
+<img th:fragment="logo(cssClass)" th:class="${cssClass}" th:src="@{/assets/riton.svg}" alt="ریتون">
+<button th:fragment="nav(target, symbol, label)" type="button" th:attr="data-nav=${target}">
+    <span th:attr="data-icon=${symbol}" aria-hidden="true"></span><span th:text="${label}"></span>
+</button>
+</body>
+</html>

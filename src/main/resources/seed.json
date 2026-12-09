@@ -1,0 +1,166 @@
+{
+  "version": 1,
+  "tickets": [
+    {
+      "id": "4650e455-faee-48fb-82c8-addb9a6dc871",
+      "key": "DEMO-020741",
+      "title": "خطا هنگام ثبت پیش‌نویس بیمه‌نامه",
+      "description": "در مرحله ثبت پیش‌نویس صدور بیمه‌نامه با خطا مواجه می‌شوم.",
+      "module": "صدور",
+      "urgent": false,
+      "fields": {},
+      "phase": "new",
+      "queue": "inbox",
+      "humanStarted": false,
+      "comments": [],
+      "suggestions": [],
+      "events": [
+        {
+          "id": "14c8975a-5f68-41f9-b147-4aea65d7cef0",
+          "text": "تیکت ساختگی در محیط نمونه ثبت شد.",
+          "at": 1796373020741,
+          "kind": "internal"
+        }
+      ],
+      "evidence": [],
+      "missing": [],
+      "requested": [],
+      "waitingSince": null,
+      "deadline": null,
+      "createdAt": 1796373020741
+    },
+    {
+      "id": "0d549606-d73e-4820-a591-f5ae84d37627",
+      "key": "DEMO-020742",
+      "title": "مغایرت مبلغ کارمزد در گزارش",
+      "description": "مبلغ کارمزد گزارش با محاسبه مورد انتظار متفاوت است.",
+      "module": "مالی",
+      "urgent": false,
+      "fields": {
+        "expected": "نمونه ۸۰۰",
+        "actual": "نمونه ۱۰۰۰"
+      },
+      "phase": "new",
+      "queue": "inbox",
+      "humanStarted": false,
+      "comments": [],
+      "suggestions": [],
+      "events": [
+        {
+          "id": "484574af-528f-4747-a756-4c24c8e7d887",
+          "text": "تیکت ساختگی در محیط نمونه ثبت شد.",
+          "at": 1796373020741,
+          "kind": "internal"
+        }
+      ],
+      "evidence": [],
+      "missing": [],
+      "requested": [],
+      "waitingSince": null,
+      "deadline": null,
+      "createdAt": 1796373020742
+    },
+    {
+      "id": "297b5cfc-4b08-4848-9abc-1e7967586166",
+      "key": "DEMO-020743",
+      "title": "فوری؛ خطای ثبت پیش‌نویس صدور",
+      "description": "ثبت پیش‌نویس صدور بیمه‌نامه برای کاربر متوقف شده است.",
+      "module": "صدور",
+      "urgent": true,
+      "fields": {},
+      "phase": "support",
+      "queue": "support",
+      "humanStarted": false,
+      "comments": [],
+      "suggestions": [],
+      "events": [
+        {
+          "id": "62ae1c14-923a-4d78-ae67-37de3fc590d6",
+          "text": "تیکت ساختگی در محیط نمونه ثبت شد.",
+          "at": 1796373020741,
+          "kind": "internal"
+        }
+      ],
+      "evidence": [],
+      "missing": [],
+      "requested": [],
+      "waitingSince": null,
+      "deadline": null,
+      "createdAt": 1796373020743
+    },
+    {
+      "id": "6f3ca313-f2a3-4c1e-8d81-85220d059ed7",
+      "key": "DEMO-020744",
+      "title": "ناپدید شدن تنظیمات اعلان در پنل",
+      "description": "گزینه تنظیم اعلان را در پنل پیدا نمی‌کنم.",
+      "module": "نامشخص",
+      "urgent": false,
+      "fields": {},
+      "phase": "new",
+      "queue": "inbox",
+      "humanStarted": false,
+      "comments": [],
+      "suggestions": [],
+      "events": [
+        {
+          "id": "c86087c7-aa4a-4586-955a-7ae56d76c5fd",
+          "text": "تیکت ساختگی در محیط نمونه ثبت شد.",
+          "at": 1796373020741,
+          "kind": "internal"
+        }
+      ],
+      "evidence": [],
+      "missing": [],
+      "requested": [],
+      "waitingSince": null,
+      "deadline": null,
+      "createdAt": 1796373020744
+    }
+  ],
+  "knowledge": [
+    {
+      "id": "sample-issuance",
+      "title": "خطای ثبت پیش‌نویس صدور بیمه‌نامه",
+      "module": "صدور",
+      "problem": "ثبت پیش نویس صدور بیمه نامه با خطا متوقف می شود",
+      "requirements": [
+        "username",
+        "step"
+      ],
+      "cause": "مجوز دسترسی کاربر در مرحله ثبت پیش‌نویس",
+      "solution": "در نمونه آموزشی، مجوز ثبت پیش‌نویس توسط پشتیبان بررسی و اصلاح شد. کاربرد این اقدام در تیکت جدید باید توسط کارشناس بررسی شود.",
+      "route": "support",
+      "verified": true,
+      "source": "سابقه آموزشی نمونه ۰۱ · داده ساختگی",
+      "sourceQuote": "کارشناس نمونه: برای بررسی خطای ثبت پیش‌نویس، شناسه کاربری و مرحله بروز مشکل لازم بود؛ پس از دریافت اطلاعات، مجوز ثبت پیش‌نویس بررسی و اصلاح شد.",
+      "synthetic": true,
+      "matchTerms": [
+        "پیش‌نویس"
+      ]
+    },
+    {
+      "id": "sample-report",
+      "title": "مغایرت مبلغ کارمزد در گزارش",
+      "module": "مالی",
+      "problem": "مبلغ کارمزد در گزارش با نتیجه محاسبه متفاوت است",
+      "requirements": [
+        "expected",
+        "actual"
+      ],
+      "cause": "مغایرت نیازمند بررسی محاسبات",
+      "solution": "در سابقه آموزشی، پس از دریافت نتیجه مورد انتظار و مشاهده‌شده، پرونده برای بررسی فنی پیشنهاد شد. علت جدید بدون بررسی قابل نتیجه‌گیری نیست.",
+      "route": "technical",
+      "verified": true,
+      "source": "سابقه آموزشی نمونه ۰۲ · داده ساختگی",
+      "sourceQuote": "کارشناس نمونه: نتیجه مورد انتظار و نتیجه مشاهده‌شده را برای بررسی مغایرت دریافت کردیم؛ سپس بررسی فنی پیشنهاد شد.",
+      "synthetic": true,
+      "matchTerms": [
+        "کارمزد"
+      ]
+    }
+  ],
+  "settings": {
+    "waitMinutes": 30
+  },
+  "offset": 0
+}

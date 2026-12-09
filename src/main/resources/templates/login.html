@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fa" dir="rtl" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('ورود به ردپا')}"></head>
+<body class="login-page">
+<main class="login-shell">
+    <section class="login-card" aria-labelledby="login-title">
+        <img th:replace="~{fragments :: logo('login-logo')}">
+        <h1 id="login-title">ورود به ردپا</h1>
+        <p>با حساب تحلیلگر وارد میز کار پشتیبانی شوید.</p>
+        <p id="login-status" role="status">در حال بررسی وضعیت ورود…</p>
+        <section id="login-setup" class="notice warning" aria-labelledby="login-setup-title" hidden>
+            <h2 id="login-setup-title">رمز ورود هنوز تنظیم نشده</h2>
+            <p>در تنظیمات اجرای ردپا، متغیر محیطی <code dir="ltr">RADPA_LOGIN_PASSWORD</code> را با رمز دلخواه تنظیم کنید. سپس برنامه را دوباره اجرا کنید. نام کاربری پیش‌فرض <bdi>analyst</bdi> است.</p>
+        </section>
+        <button id="login-retry" type="button" class="secondary" hidden>تلاش دوباره</button>
+        <form id="login-form" method="post" hidden>
+            <div class="field">
+                <label for="username">نام کاربری</label>
+                <input id="username" name="username" dir="auto" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="160" required>
+            </div>
+            <div class="field">
+                <label for="password">رمز عبور</label>
+                <div class="password-field">
+                    <input id="password" dir="ltr" name="password" type="password" autocomplete="current-password" maxlength="1024" required>
+                    <button class="password-toggle" id="password-toggle" type="button" aria-controls="password" aria-pressed="false">نمایش رمز</button>
+                </div>
+            </div>
+            <p class="form-error" id="login-error" role="alert" hidden></p>
+            <button type="submit" class="primary sign-in">ورود به میز کار</button>
+        </form>
+    </section>
+    <aside class="login-aside" aria-label="ردپا">
+        <div class="login-product">
+            <strong>ردپا</strong>
+            <p>میز کار پشتیبانی ریتون</p>
+        </div>
+        <div class="login-illustration" aria-hidden="true">
+            <div class="login-orbit"></div>
+            <div class="login-illustration-sheet">
+                <div class="letterhead"><i></i><i></i></div>
+                <div class="sheet-row sheet-row-highlight"><i></i><span></span><b></b></div>
+                <div class="sheet-row"><i></i><span></span><b></b></div>
+                <div class="sheet-row"><i></i><span></span><b></b></div>
+            </div>
+            <div class="login-illustration-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg></div>
+        </div>
+    </aside>
+</main>
+<script type="module" th:src="@{/login.mjs}"></script>
+</body>
+</html>

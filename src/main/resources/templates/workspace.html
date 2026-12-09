@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fa" dir="rtl" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments :: head('ردپا | میز کار پشتیبانی')}"></head>
+<body>
+<div id="app">
+    <div class="shell" hidden>
+        <aside class="sidebar">
+            <div class="brand">
+                <span class="brand-symbol" data-icon="dashboard" aria-hidden="true"></span>
+                <div><div class="brand-name">ردپا</div><div class="brand-sub">میز کار پشتیبانی</div></div>
+            </div>
+            <button id="menu-toggle" class="secondary menu-toggle" type="button" aria-controls="app-nav" aria-expanded="false">
+                <span data-icon="menu" aria-hidden="true"></span> منو
+            </button>
+            <nav class="nav" id="app-nav" aria-label="بخش‌های برنامه" data-open="false">
+                <div class="nav-group" role="group" aria-label="فضای کار">
+                    <p>فضای کار</p>
+                    <button th:replace="~{fragments :: nav('dashboard','dashboard','داشبورد')}"></button>
+                    <button th:replace="~{fragments :: nav('inbox','inbox','میز تیکت‌ها')}"></button>
+                </div>
+                <div class="nav-group" role="group" aria-label="دانش و ارزیابی">
+                    <p>دانش و ارزیابی</p>
+                    <button th:replace="~{fragments :: nav('knowledge','book','دانش پشتیبانی')}"></button>
+                    <button th:replace="~{fragments :: nav('evaluation','activity','ارزیابی')}"></button>
+                </div>
+                <div class="nav-group" role="group" aria-label="مدیریت">
+                    <p>مدیریت</p>
+                    <button th:replace="~{fragments :: nav('jira','link','بازبینی جیرا')}"></button>
+                    <button th:replace="~{fragments :: nav('settings','settings','تنظیمات')}"></button>
+                </div>
+            </nav>
+            <div class="side-bottom"><img th:replace="~{fragments :: logo('riton')}"></div>
+        </aside>
+        <main class="workspace" id="workspace-main"><div class="workspace-inner"></div></main>
+    </div>
+</div>
+<dialog id="modal"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script type="module" th:src="@{/app.mjs}"></script>
+</body>
+</html>
