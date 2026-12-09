@@ -27,7 +27,7 @@ import ir.riton.radpa.web.SessionController;
     properties = {
       "spring.datasource.url=jdbc:h2:mem:radpatest;DB_CLOSE_DELAY=-1",
       "radpa.scheduler-delay-ms=3600000",
-      "radpa.auth.password=integration-fixture"
+      "radpa.auth.operator.password=integration-fixture"
     })
 @AutoConfigureMockMvc
 class ApiIntegrationTest {
@@ -55,7 +55,7 @@ class ApiIntegrationTest {
   private MockHttpSession signIn() throws Exception {
     var result = guest.perform(post("/api/session/login").header("X-Radpa-Client", "mvp")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"username\":\"analyst\",\"password\":\"integration-fixture\"}"))
+            .content("{\"username\":\"operator\",\"password\":\"integration-fixture\"}"))
         .andExpect(status().isOk()).andReturn();
     return (MockHttpSession) result.getRequest().getSession(false);
   }
@@ -69,12 +69,17 @@ class ApiIntegrationTest {
         .andExpect(status().isUnauthorized());
     guest.perform(post("/api/session/login").header("X-Radpa-Client", "mvp")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"username\":\"analyst\",\"password\":\"incorrect\"}"))
+            .content("{\"username\":\"operator\",\"password\":\"incorrect\"}"))
         .andExpect(status().isUnauthorized());
     var session = signIn();
     guest.perform(get("/api/session/status").session(session)).andExpect(status().isOk())
         .andExpect(jsonPath("$.signedIn").value(true));
     guest.perform(get("/api/state").session(session)).andExpect(status().isOk());
+    guest.perform(put("/api/settings").session(session).header("X-Radpa-Client", "mvp")
+            .contentType(MediaType.APPLICATION_JSON).content("{\"waitMinutes\":30}"))
+        .andExpect(status().isForbidden());
+    guest.perform(get("/api/session/status").session(session))
+        .andExpect(jsonPath("$.role").value("OPERATOR"));
     guest.perform(post("/api/session/logout").session(session).header("X-Radpa-Client", "mvp"))
         .andExpect(status().isOk());
     assertThat(session.isInvalid()).isTrue();
@@ -83,13 +88,14 @@ class ApiIntegrationTest {
 
   @Test
   void reportsMissingPasswordBeforeLogin() throws Exception {
-    var unconfigured = MockMvcBuilders.standaloneSetup(new SessionController("analyst", ""))
+    var unconfigured = MockMvcBuilders.standaloneSetup(
+        new SessionController("sysadmin", "", "operator", "", "reviewer", "", "publisher", ""))
         .addFilters(apiFilter).build();
     unconfigured.perform(get("/api/session/status")).andExpect(status().isOk())
         .andExpect(jsonPath("$.configured").value(false)).andExpect(jsonPath("$.signedIn").value(false));
     unconfigured.perform(post("/api/session/login").header("X-Radpa-Client", "mvp")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"username\":\"analyst\",\"password\":\"integration-fixture\"}"))
+            .content("{\"username\":\"operator\",\"password\":\"integration-fixture\"}"))
         .andExpect(status().isServiceUnavailable());
   }
 

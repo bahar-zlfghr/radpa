@@ -35,13 +35,40 @@ public class LocalApiFilter extends OncePerRequestFilter {
       if (!Set.of("/api/health", "/api/session/status", "/api/session/login", "/api/session/logout").contains(path)) {
         HttpSession session = request.getSession(false);
         if (session == null || !Boolean.TRUE.equals(session.getAttribute(SessionController.SIGNED_IN))) {
-          response.setStatus(401);
-          response.setContentType("application/json;charset=UTF-8");
-          response.getWriter().write("{\"message\":\"برای ادامه وارد ردپا شوید.\"}");
+          reject(response, 401, "برای ادامه وارد ردپا شوید.");
+          return;
+        }
+        String role = (String) session.getAttribute(SessionController.ROLE);
+        if (!allowed(path, request.getMethod(), role)) {
+          reject(response, 403, "برای این عملیات دسترسی ندارید.");
           return;
         }
       }
     }
     chain.doFilter(request, response);
+  }
+
+  private static boolean allowed(String path, String method, String role) {
+    if ("SYSTEM_ADMIN".equals(role)) return true;
+    if (path.equals("/api/settings") || path.equals("/api/demo/reset")
+        || path.equals("/api/demo/advance")) return false;
+    if (path.startsWith("/api/integrations/jira/")) {
+      return !Set.of("/api/integrations/jira/preview", "/api/integrations/jira/publish")
+          .contains(path) || "JIRA_PUBLISHER".equals(role);
+    }
+    if (path.matches("/api/knowledge/[^/]+/(review|revoke)"))
+      return "KNOWLEDGE_REVIEWER".equals(role);
+    if (path.equals("/api/evaluations") || path.startsWith("/api/evaluations/"))
+      return "KNOWLEDGE_REVIEWER".equals(role);
+    if (path.equals("/api/knowledge/import"))
+      return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER").contains(role);
+    return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role);
+  }
+
+  private static void reject(HttpServletResponse response, int status, String message)
+      throws IOException {
+    response.setStatus(status);
+    response.setContentType("application/json;charset=UTF-8");
+    response.getWriter().write("{\"message\":\"" + message + "\"}");
   }
 }

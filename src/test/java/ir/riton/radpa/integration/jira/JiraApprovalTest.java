@@ -55,7 +55,8 @@ class JiraApprovalTest {
     var ai = mock(OpenAiPreparedClient.class);
     when(ai.draftJiraReply(any())).thenReturn(new OpenAiPreparedClient.DraftResult(REPLY, false));
     mvc = MockMvcBuilders.standaloneSetup(new JiraApprovalController(new JiraCloudClient(builder.build(), true), ai),
-            new SessionController("analyst", "integration-fixture"))
+            new SessionController("sysadmin", "", "operator", "", "reviewer", "",
+                "publisher", "integration-fixture"))
         .setControllerAdvice(new ApiErrors()).addFilters(new LocalApiFilter())
         .setMessageConverters(new MappingJackson2HttpMessageConverter(json)).build();
     session = signedInSession();
@@ -162,7 +163,7 @@ class JiraApprovalTest {
   private MockHttpSession signedInSession() throws Exception {
     var result = mvc.perform(post("/api/session/login").header("X-Radpa-Client", "mvp")
             .contentType(MediaType.APPLICATION_JSON)
-            .content("{\"username\":\"analyst\",\"password\":\"integration-fixture\"}"))
+            .content("{\"username\":\"publisher\",\"password\":\"integration-fixture\"}"))
         .andExpect(status().isOk()).andReturn();
     return (MockHttpSession) result.getRequest().getSession(false);
   }

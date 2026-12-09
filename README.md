@@ -8,13 +8,14 @@
 
 ```powershell
 .\mvnw.cmd test
-$securePassword = Read-Host 'Radpa sign-in password' -AsSecureString
-$env:RADPA_LOGIN_PASSWORD = [System.Net.NetworkCredential]::new('', $securePassword).Password
-$securePassword.Dispose()
+$env:RADPA_SYSTEM_ADMIN_PASSWORD = Read-Host 'System admin password'
+$env:RADPA_OPERATOR_PASSWORD = Read-Host 'Operator password'
+$env:RADPA_KNOWLEDGE_REVIEWER_PASSWORD = Read-Host 'Knowledge reviewer password'
+$env:RADPA_JIRA_PUBLISHER_PASSWORD = Read-Host 'Jira publisher password'
 .\mvnw.cmd spring-boot:run
 ```
 
-در صفحهٔ ورود، نام کاربری پیش‌فرض `analyst` و همان رمزی را وارد کنید که موقع اجرا تعیین کردید. با `RADPA_LOGIN_USERNAME` می‌توانید نام کاربری را عوض کنید. برای اجرا از IntelliJ، رمز را در متغیر محیطی همان Run Configuration قرار دهید. این نسخه یک حساب محلی برای اجرای دمو دارد.
+برای دمو چهار حساب ثابت وجود دارد: `sysadmin` برای مدیر سیستم، `operator` برای اپراتور، `reviewer` برای بازبین دانش و `publisher` برای ناشر Jira. رمز هر حساب را با متغیر محیطی هم‌نام نقش تنظیم کنید. همین متغیرها را در Run Configuration مربوط به IntelliJ هم قرار دهید. رمزهای بالا فقط نمونه‌اند و باید پیش از اجرا عوض شوند.
 
 میز کار در [آدرس محلی ردپا](http://127.0.0.1:8781/) باز می‌شود. اولین اجرا فقط دادهٔ ساختگی موجود در `seed.json` را وارد دیتابیس H2 همین پروژه می‌کند. فایل دیتابیس در `data/` ساخته می‌شود. پیش‌نمایشِ بررسی رابط را می‌توان با دیتابیس موقت اجرا کرد:
 
@@ -47,7 +48,7 @@ $env:RADPA_DB_URL = 'jdbc:h2:mem:radpa-preview;DB_CLOSE_DELAY=-1'
 
 اگر برنامه را از IDE اجرا می‌کنید، `JIRA_EMAIL` و `JIRA_API_TOKEN` را در تنظیمات محیط اجرای همان برنامه تعریف کنید.
 
-اسکریپت راه‌اندازی اگر `RADPA_LOGIN_PASSWORD` از قبل تنظیم نشده باشد، رمز ورود محلی ردپا را هم با ورودی پنهان می‌گیرد.
+پیش از اجرای اسکریپت Jira، چهار متغیر رمز نقش‌ها را در محیط PowerShell تنظیم کنید.
 
 1. از نوار ناوبری **بازبینی جیرا** را انتخاب کنید و **خواندن RADPA-1** را بزنید. ردپا وضعیت، برچسب‌ها و محتوای بازبینی‌شدهٔ تیکت و سابقهٔ بسته‌شدهٔ **RADPA-3** را از جیرا بررسی می‌کند.
 2. بخش **شاهد سؤال** و متن **پیش‌نمایش کامنت** را بخوانید. اگر متن را تأیید می‌کنید، **تأیید و ثبت کامنت در جیرا** را بزنید. تغییر سابقه یا تیکت، بازبینی دوباره می‌خواهد.

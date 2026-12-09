@@ -15,17 +15,15 @@ if ($listeners | Where-Object Port -eq $Port) {
     throw "Port $Port is in use. Stop the existing process or run this script with -Port 8783."
 }
 
-$previousLoginPassword = $env:RADPA_LOGIN_PASSWORD
-$loginPassword = $previousLoginPassword
-if ([string]::IsNullOrWhiteSpace($loginPassword)) {
-    $secureLoginPassword = Read-Host 'Radpa sign-in password' -AsSecureString
-    try {
-        $loginPassword = [System.Net.NetworkCredential]::new('', $secureLoginPassword).Password
-    } finally {
-        $secureLoginPassword.Dispose()
-    }
-    if ([string]::IsNullOrWhiteSpace($loginPassword) -or $loginPassword.Length -gt 1024) {
-        throw 'Enter a Radpa sign-in password of at most 1024 characters.'
+$rolePasswordNames = @(
+    'RADPA_SYSTEM_ADMIN_PASSWORD',
+    'RADPA_OPERATOR_PASSWORD',
+    'RADPA_KNOWLEDGE_REVIEWER_PASSWORD',
+    'RADPA_JIRA_PUBLISHER_PASSWORD'
+)
+foreach ($name in $rolePasswordNames) {
+    if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) {
+        throw "Set $name before starting the Jira demo."
     }
 }
 
@@ -65,8 +63,7 @@ $previousAuto = $env:RADPA_JIRA_AUTO_COMMENT
 $env:JIRA_EMAIL = $email
 $env:JIRA_API_TOKEN = $token
 $env:RADPA_PORT = [string]$Port
-$env:RADPA_LOGIN_PASSWORD = $loginPassword
-Remove-Variable -Name token, loginPassword
+Remove-Variable -Name token
 if ($EnableAi -or $AutoComment) {
     $env:OPENAI_API_KEY = $aiKey
     $env:RADPA_OPENAI_ENABLED = 'true'
@@ -88,7 +85,6 @@ try {
     $env:JIRA_EMAIL = $previousEmail
     $env:JIRA_API_TOKEN = $previousToken
     $env:RADPA_PORT = $previousPort
-    $env:RADPA_LOGIN_PASSWORD = $previousLoginPassword
     $env:OPENAI_API_KEY = $previousAiKey
     $env:RADPA_OPENAI_ENABLED = $previousAiEnabled
     $env:RADPA_JIRA_AUTO_COMMENT = $previousAuto

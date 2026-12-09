@@ -3,6 +3,7 @@ package ir.riton.radpa.web;
 import ir.riton.radpa.application.*;
 import ir.riton.radpa.domain.*;
 import java.util.*;
+import jakarta.servlet.http.HttpSession;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -17,8 +18,12 @@ public class QualityController {
   }
 
   @PostMapping("/knowledge/{id}/review")
-  public Knowledge approve(@PathVariable String id, @RequestBody KnowledgeReviewService.Review r) {
-    return reviews.approve(id, r);
+  public Knowledge approve(@PathVariable String id, @RequestBody KnowledgeReviewService.Review r,
+      HttpSession session) {
+    var review = new KnowledgeReviewService.Review(r.version(), r.title(), r.problem(), r.module(),
+        (String) session.getAttribute(SessionController.USERNAME), r.applicability(), r.matchTerms(),
+        r.requirements(), r.fieldEvidence(), r.sourceQuote(), r.solution(), r.route());
+    return reviews.approve(id, review);
   }
 
   public record Revoke(long version) {}
