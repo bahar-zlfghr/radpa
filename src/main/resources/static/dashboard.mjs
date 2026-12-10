@@ -1,4 +1,4 @@
-import { dashboardQueue, nextAction } from "./desk.mjs";
+import { dashboardQueue, nextAction, ticketTitle } from "./desk.mjs";
 
 const queues = [
   ["attention", "نیازمند اقدام", "inbox", "teal"],
@@ -26,11 +26,11 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, role, localMode
   if (role === "JIRA_PUBLISHER") {
     return `
       <section class="dashboard-hero"><div>
-        <h2>بازبینی و انتشار در Jira</h2>
-        <p>پیش‌نمایش پاسخ را بررسی کنید و در صورت تأیید، آن را در تیکت مجاز منتشر کنید.</p>
-        <button type="button" class="hero-button" data-nav="jira">رفتن به بازبینی Jira ${icon("arrow")}</button>
+        <h2>ثبت خلاصهٔ لاگ در Jira</h2>
+        <p>تیکت را در میز باز کنید و از بخش «لاگ خطا» خلاصه را روی همان تیکت ثبت کنید.</p>
+        <button type="button" class="hero-button" data-nav="inbox">رفتن به میز تیکت‌ها ${icon("arrow")}</button>
       </div><div class="hero-art" aria-hidden="true"><div class="hero-tile hero-tile-front">${icon("link")}<span>${icon("check")}</span></div></div></section>
-      <section class="panel"><h2>مسئولیت این نقش</h2><p>این حساب برای پیش‌نمایش و ثبت کامنت دستی Jira در نظر گرفته شده است.</p></section>`;
+      `;
   }
   const counts = Object.fromEntries(queues.map(([key]) =>
     [key, tickets.filter(ticket => dashboardQueue(ticket) === key).length]));
@@ -69,7 +69,7 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, role, localMode
         ${actionable.length ? `<ul class="dashboard-list">${actionable.slice(0, 5).map(ticket => `
           <li><button type="button" data-ticket="${esc(ticket.id)}">
             <span class="dash-row-icon">${icon(ticket.urgent ? "alert" : "inbox")}</span>
-            <span class="dash-row-text"><strong>${esc(ticket.title)}</strong>
+            <span class="dash-row-text"><strong>${esc(ticketTitle(ticket))}</strong>
               <span><bdi>${esc(ticket.key)}</bdi> · ${esc(nextAction(ticket)[0])}</span></span>
             ${ticket.urgent ? '<span class="urgent">فوری</span>' : badge(ticket)}
           </button></li>`).join("")}</ul>` : '<p class="empty">فعلاً تیکتی در این صف نیست.</p>'}

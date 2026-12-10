@@ -13,5 +13,7 @@ public interface TicketRepository extends JpaRepository<Ticket, String> {
 
   List<Ticket> findAllByOrderByCreatedAtDesc();
 
+  Optional<Ticket> findByJiraIssueId(String jiraIssueId);
+
   List<Ticket> findByPhaseAndDeadlineLessThanEqual(String phase, long deadline);
 }

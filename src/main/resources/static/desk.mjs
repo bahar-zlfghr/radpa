@@ -1,20 +1,17 @@
 import { fieldLabels, phases } from "./labels.mjs";
 
 const supportPhases = ["support", "ready", "handling"];
-const filters = [
+export const filters = [
   ["all", "همه"],
   ["attention", "نیازمند اقدام"],
-  ["new", "بررسی اولیه"],
-  ["waiting", "منتظر پاسخ"],
-  ["support", "پشتیبانی"],
+  ["waiting", "منتظر اطلاعات"],
   ["handling", "در حال رسیدگی"],
-  ["resolved", "بسته‌شده"],
+  ["resolved", "پایان‌یافته"],
 ];
 const tabs = [
-  ["overview", "خلاصه"],
-  ["comments", "مکاتبات"],
-  ["evidence", "شواهد"],
-  ["suggestions", "پیشنهاد ردپا"],
+  ["overview", "شرح تیکت"],
+  ["comments", "پاسخ‌ها"],
+  ["analysis", "بررسی ردپا"],
   ["history", "رویدادها"],
 ];
 
@@ -32,6 +29,10 @@ export function dashboardQueue(ticket) {
   return "attention";
 }
 
+export function ticketTitle(ticket) {
+  return ticket.jiraTitle ?? ticket.title;
+}
+
 export function filterTickets(tickets, { filter, query }) {
   const terms = searchText(query).split(" ").filter(Boolean);
   return tickets.filter(ticket => {
@@ -39,14 +40,27 @@ export function filterTickets(tickets, { filter, query }) {
       if (dashboardQueue(ticket) !== filter) return false;
     } else if (filter === "support" ? !supportPhases.includes(ticket.phase)
         : filter !== "all" && filter !== ticket.phase) return false;
-    const text = searchText([ticket.key, ticket.title, ticket.description, ticket.module].join(" "));
+    const text = searchText([ticket.key, ticketTitle(ticket), ticket.description, ticket.module].join(" "));
     return terms.every(term => text.includes(term));
   });
 }
 
+export function deskSelection(tickets, desk, preserve = true) {
+  const visible = filterTickets(tickets, desk);
+  const selected = (preserve ? tickets : visible).find(ticket => ticket.id === desk.selected);
+  return {visible, ticket: selected ?? visible[0]};
+}
+
+export function renderDeskFilters(tickets, active, fa) {
+  const counts = {all: tickets.length, attention: 0, waiting: 0, handling: 0, resolved: 0};
+  for (const ticket of tickets) counts[dashboardQueue(ticket)]++;
+  return filters.map(([id, name]) => `<button type="button" data-filter="${id}" class="${active === id ? "active" : ""}"
+    aria-pressed="${active === id}">${name}<span class="queue-count">${fa(counts[id])}</span></button>`).join("");
+}
+
 export function renderDesk(tickets, desk, helpers) {
   const { esc, fa } = helpers;
-  const visible = filterTickets(tickets, desk);
+  const {visible, ticket} = deskSelection(tickets, desk);
   return `
     <div class="board desk-board${desk.mobileDetail ? " desk-show-detail" : ""}">
       <section class="ticket-list desk-queue" aria-labelledby="queue-title">
@@ -57,15 +71,15 @@ export function renderDesk(tickets, desk, helpers) {
             <input id="search" class="search" type="search" placeholder="جست‌وجوی عنوان یا شمارهٔ تیکت" value="${esc(desk.query)}">
           </div>
           <div class="queue-filters">
-            <div class="filters" aria-label="فیلتر وضعیت">
-              ${filters.map(([id, name]) => `<button type="button" data-filter="${id}" class="${desk.filter === id ? "active" : ""}" aria-pressed="${desk.filter === id}">${name}</button>`).join("")}
+            <div class="filters" id="desk-filters" aria-label="فیلتر وضعیت">
+              ${renderDeskFilters(tickets, desk.filter, fa)}
             </div>
           </div>
         </div>
         <div id="rows">${renderRows(visible, desk, helpers)}</div>
       </section>
       <section class="detail desk-detail" id="detail" aria-label="پروندهٔ تیکت">
-        ${renderTicket(visible.find(t => t.id === desk.selected), desk.detailTab, helpers)}
+        ${renderTicket(ticket, desk.detailTab, {...helpers, outsideFilter: ticket && !visible.includes(ticket)})}
       </section>
     </div>`;
 }
@@ -78,44 +92,67 @@ export function renderRows(tickets, desk, { esc, badge, date }) {
   }
   return tickets.map(ticket => {
     const active = desk.selected === ticket.id;
-    const origin = ticket.module === "نامشخص" ? "محلی" : ticket.module;
+    const origin = ticket.jira ? "Jira" : ticket.module === "نامشخص" ? "محلی" : ticket.module;
     return `
       <button type="button" class="ticket-row${active ? " selected" : ""}" data-ticket="${esc(ticket.id)}" aria-pressed="${active}">
         <span class="row-meta"><span class="ticket-key">${esc(ticket.key)}</span><span class="row-source">${esc(origin)}</span></span>
-        <span class="row-title">${esc(ticket.title)}</span>
+        <span class="row-title">${esc(ticketTitle(ticket))}</span>
         <span class="row-meta">${badge(ticket)}${ticket.urgent ? '<span class="urgent">فوری</span>' : `<time>${date(ticket.createdAt)}</time>`}</span>
-        <span class="row-next">${esc(nextAction(ticket)[0])}</span>
       </button>`;
   }).join("");
 }
 
 export function nextAction(ticket) {
-  if (ticket.phase === "resolved") return ["پرونده بسته است", "جزئیات و رویدادهای این تیکت برای مرور در دسترس‌اند."];
-  if (ticket.humanStarted || ticket.phase === "handling") return ["رسیدگی با پشتیبان است", "پس از بررسی، نتیجهٔ رسیدگی را ثبت کنید.", "resolve", "ثبت نتیجه"];
-  if (ticket.urgent) return ["این تیکت فوری است", "رسیدگی را بدون انتظار برای تکمیل اطلاعات شروع کنید.", "start", "شروع رسیدگی"];
+  const startLabel = ticket.jira ? "شروع رسیدگی در ردپا" : "شروع رسیدگی";
+  if (ticket.phase === "resolved") return ["نتیجهٔ رسیدگی ثبت شد", "علت و اقدام ثبت‌شده در بخش نتیجه در دسترس‌اند."];
+  if (ticket.humanStarted || ticket.phase === "handling") return ["در حال رسیدگی", "پیشنهاد ردپا را مرور کنید و پس از رسیدگی، علت و اقدام انجام‌شده را ثبت کنید.", "resolve", "ثبت نتیجه"];
+  if (ticket.urgent) return ["این تیکت فوری است", "رسیدگی را بدون انتظار برای تکمیل اطلاعات شروع کنید.", "start", startLabel];
+  if (ticket.phase === "waiting" && ticket.jira) return ["پیگیری اطلاعات تکمیلی", "سؤال پیشنهادی را در «پاسخ‌ها» ببینید و اگر هنوز ارسال نشده، آن را در جیرا ثبت کنید."];
   if (ticket.phase === "waiting") return ["منتظر پاسخ درخواست‌کننده", "وقتی پاسخ رسید، آن را در پرونده ثبت کنید.", "reply", "ثبت پاسخ تکمیلی"];
-  if (ticket.phase === "ready") return ["پرونده برای تحویل آماده است", "اطلاعات لازم جمع شده و پرونده آمادهٔ بررسی پشتیبان است.", "handover", "تحویل به پشتیبان"];
-  if (ticket.phase === "support") return ["تیکت در صف پشتیبان است", "پرونده را مرور کنید و رسیدگی را به عهده بگیرید.", "start", "شروع رسیدگی"];
+  if (ticket.phase === "ready") return ["آمادهٔ رسیدگی", "اطلاعات لازم تکمیل شده است. می‌توانید رسیدگی را شروع کنید یا پرونده را به صف پشتیبان بسپارید.", "start", startLabel];
+  if (ticket.phase === "support") return ["در صف پشتیبان", "شرح و بررسی ردپا را مرور کنید و رسیدگی را به عهده بگیرید.", "start", startLabel];
   return ["بررسی اولیه لازم است", "ردپا شرح تیکت را برای یافتن سابقهٔ مرتبط بررسی می‌کند.", "analyze", "بررسی با ردپا"];
 }
 
-function actionButton(action, label, style = "secondary") {
-  return action ? `<button type="button" class="${style}" data-action="${action}">${label}</button>` : "";
+function actionButton(action, label, style = "secondary", disabled = false) {
+  return action ? `<button type="button" class="${style}" data-action="${action}"${disabled ? " disabled" : ""}>${label}</button>` : "";
 }
 
-function secondaryActions(ticket, primary) {
+function secondaryActions(ticket, primary, busy) {
   if (ticket.phase === "resolved") return "";
   if (ticket.humanStarted || ticket.phase === "handling") {
-    return actionButton("analyze", "به‌روزرسانی پیشنهادها");
+    return actionButton("analyze", "به‌روزرسانی بررسی ردپا", "secondary", busy);
   }
-  const review = primary !== "analyze" ? actionButton("analyze", "بررسی دوباره") : "";
-  const start = primary !== "start" ? actionButton("start", "شروع رسیدگی انسانی") : "";
-  return review + start;
+  const review = primary !== "analyze" ? actionButton("analyze", "بررسی با ردپا", "secondary", busy) : "";
+  const handover = ticket.phase === "ready" ? actionButton("handover", "تحویل به صف پشتیبان", "secondary", busy) : "";
+  const start = primary !== "start" ? actionButton("start", ticket.jira ? "شروع رسیدگی در ردپا" : "شروع رسیدگی", "secondary", busy) : "";
+  return review + (handover || start);
+}
+
+export function deskWorkflow(ticket) {
+  const completed = ticket.phase === "resolved";
+  const handling = ticket.humanStarted || ticket.phase === "handling";
+  const waiting = ticket.phase === "waiting" && !handling;
+  const steps = [{id: "review", label: "دریافت و بررسی"}];
+  if (waiting || ticket.waitingSince != null || ticket.requested?.length)
+    steps.push({id: "waiting", label: ticket.followupClosed && ticket.missing?.length ? "تکمیل نشده" : "پیگیری اطلاعات"});
+  steps.push({id: "handling", label: "رسیدگی کارشناس"}, {id: "result", label: "ثبت نتیجه"});
+  const current = completed ? "result" : waiting ? "waiting" : handling || ticket.phase !== "new" ? "handling" : "review";
+  const index = steps.findIndex(step => step.id === current);
+  return steps.map((step, position) => ({...step,
+    state: position === index ? "current" : position < index ? "passed" : "upcoming"}));
 }
 
 export function renderTicket(ticket, detailTab, helpers) {
   if (!ticket) return '<div class="empty">برای دیدن جزئیات، یک تیکت از صف انتخاب کنید.</div>';
-  const { esc, badge, now, fa } = helpers;
+  const { esc, badge, now, fa, jiraDetail, jiraLogPanel, outsideFilter, busyTicket } = helpers;
+  const source = ticket.jira ? jiraDetail?.(ticket.id) : null;
+  const showLog = ticket.jira && Boolean(jiraLogPanel);
+  const detailTabs = [...tabs];
+  if (ticket.phase === "resolved") detailTabs.splice(3, 0, ["result", "نتیجه"]);
+  if (showLog) detailTabs.push(["logs", "لاگ خطا"]);
+  const activeTab = detailTabs.some(([id]) => id === detailTab) ? detailTab : "overview";
+  const busy = Boolean(busyTicket?.(ticket.id));
   const [title, description, action, label] = nextAction(ticket);
   const remaining = ticket.phase === "waiting" && ticket.deadline
     ? `<small class="deadline">${fa(Math.max(0, Math.ceil((ticket.deadline - now()) / 60000)))} دقیقه تا تحویل به پشتیبان</small>`
@@ -123,40 +160,66 @@ export function renderTicket(ticket, detailTab, helpers) {
   return `
     <div class="detail-top desk-ticket-header">
       <button class="desk-back" type="button" data-back-to-queue>بازگشت به صف تیکت‌ها</button>
-      <div class="detail-meta"><span class="ticket-key">${esc(ticket.key)}</span>${badge(ticket)}
+      <div class="detail-meta"><span class="ticket-key">${esc(ticket.key)}</span>
+        <span class="desk-status">ردپا ${badge(ticket)}</span>
+        ${source?.data ? `<span class="desk-status">Jira <span class="badge">${esc(source.data.summary.status)}</span></span>` : ""}
         ${ticket.urgent ? '<span class="urgent">فوری</span>' : ""}</div>
-      <h2 tabindex="-1" id="active-ticket-title">${esc(ticket.title)}</h2>
+      <h2 tabindex="-1" id="active-ticket-title">${esc(source?.data?.summary.title ?? ticketTitle(ticket))}</h2>
+      ${source?.data ? `<div class="actions">
+        <a href="${esc(source.data.browseUrl)}" target="_blank" rel="noopener noreferrer">باز کردن در جیرا</a>
+        <button type="button" class="secondary" data-jira-desk-retry>به‌روزرسانی از جیرا</button>
+      </div>` : ""}
     </div>
     <div class="detail-main desk-ticket-body">
-      <section class="desk-next${ticket.urgent ? " desk-next-urgent" : ""}" aria-labelledby="next-step-title">
-        <div><small class="next-kicker">قدم بعدی</small><h3 id="next-step-title">${title}</h3><p>${description}</p>${remaining}</div>
-        ${actionButton(action, label, "primary")}
+      ${outsideFilter ? '<p class="desk-outside-filter">این پرونده با فیلتر فعلی در صف نمایش داده نمی‌شود. <button type="button" data-desk-reset>نمایش همهٔ تیکت‌ها</button></p>' : ""}
+      <ol class="desk-workflow" aria-label="مراحل رسیدگی در ردپا">
+        ${deskWorkflow(ticket).map(step => `<li class="desk-step ${step.state}"${step.state === "current" ? ' aria-current="step"' : ""}>${step.label}</li>`).join("")}
+      </ol>
+      <section class="desk-next${ticket.urgent ? " desk-next-urgent" : ""}" aria-labelledby="next-step-title" aria-busy="${busy}">
+        <div><h3 tabindex="-1" id="next-step-title">${title}</h3><p>${description}</p>${remaining}
+          ${busy ? '<small class="next-kicker" role="status">در حال انجام…</small>' : ""}</div>
+        ${ticket.phase === "waiting" && ticket.jira
+          ? '<button type="button" class="primary" data-tab="comments" data-next-tab>دیدن پاسخ‌ها</button>'
+          : actionButton(action, label, "primary", busy)}
       </section>
       <div class="actions desk-secondary-actions">
-        ${secondaryActions(ticket, action)}
+        ${secondaryActions(ticket, action, busy)}
       </div>
-      <div class="tabs desk-tabs" role="group" aria-label="بخش‌های پرونده">
-        ${tabs.map(([id, name]) => `<button type="button" data-tab="${id}" class="${detailTab === id ? "active" : ""}" aria-pressed="${detailTab === id}">${name}</button>`).join("")}
+      <div class="tabs desk-tabs" role="group" aria-label="جزئیات پرونده">
+        ${detailTabs.map(([id, name]) => `<button type="button" data-tab="${id}" class="${activeTab === id ? "active" : ""}" aria-pressed="${activeTab === id}">${name}</button>`).join("")}
       </div>
-      <div id="desk-tab-content">${tabContent(ticket, detailTab, helpers)}</div>
+      <div id="desk-tab-content">${activeTab === "logs" ? jiraLogPanel(ticket.id, source?.data?.projectType) : tabContent(ticket, activeTab, helpers, source)}</div>
     </div>`;
 }
 
-function tabContent(ticket, tab, { esc, fa, date, evidenceCards }) {
+function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult }, source) {
+  const jiraMessage = source?.error
+    ? `<p class="notice">${esc(source.error)} <button type="button" class="secondary" data-jira-desk-retry>خواندن دوباره از جیرا</button></p>`
+    : '<p class="notice">در حال خواندن از جیرا…</p>';
   if (tab === "overview") {
     const fields = Object.entries(ticket.fields);
     return `<h3 class="section-title">شرح درخواست</h3>
-      <p class="description">${esc(ticket.description) || "برای این تیکت شرحی ثبت نشده است."}</p>
-      ${fields.length ? `<div class="missing">${fields.map(([id, value]) => `<span>${esc(fieldLabels[id])}: ${esc(value)}</span>`).join("")}</div>` : ""}
+      ${ticket.jira && !source?.data ? jiraMessage : `<p class="description">${esc(source?.data?.description ?? ticket.description) || "برای این تیکت شرحی ثبت نشده است."}</p>`}
+      ${fields.length ? `<h3 class="section-title">اطلاعات دریافت‌شده</h3><div class="missing">${fields.map(([id, value]) => `<span>${esc(fieldLabels[id])}: ${esc(value)}</span>`).join("")}</div>` : ""}`;
+  }
+  if (tab === "analysis") {
+    const suggestions = ticket.suggestions ?? [];
+    const evidence = suggestions.length ? suggestions.flatMap(s => s.evidence) : ticket.evidence;
+    return `<h3 class="section-title">نتیجهٔ بررسی ردپا</h3>
+      ${suggestions.length ? suggestions.map(s => `<p class="notice">${esc(s.text)}</p>`).join("")
+        : ticket.routeSuggestion ? `<p class="notice">${esc(ticket.routeSuggestion)}</p>`
+        : '<p class="empty">هنوز نتیجهٔ بررسی ثبت نشده است.</p>'}
       ${!ticket.humanStarted && ticket.missing.length ? `<h3 class="section-title">اطلاعات لازم برای بررسی</h3>
         <div class="missing">${ticket.missing.map(id => `<span>${esc(fieldLabels[id])}</span>`).join("")}</div>` : ""}
-      ${!ticket.humanStarted && ticket.routeSuggestion ? `<p class="notice">${esc(ticket.routeSuggestion)}</p>` : ""}`;
+      <h3 class="section-title">سوابق و شواهد</h3>
+      ${evidence.length ? evidenceCards(evidence) : '<p class="empty">شاهد مرتبطی برای نمایش وجود ندارد.</p>'}`;
   }
-  if (tab === "evidence") return ticket.evidence.length ? evidenceCards(ticket.evidence)
-    : '<div class="empty">هنوز شاهدی برای نمایش وجود ندارد.</div>';
-  if (tab === "suggestions") return ticket.suggestions.length
-    ? ticket.suggestions.map(s => `<div class="notice">${esc(s.text)}</div>${evidenceCards(s.evidence)}`).join("")
-    : '<div class="empty">هنوز پیشنهادی برای این تیکت ثبت نشده است.</div>';
+  if (tab === "result") {
+    const result = ticketResult?.(ticket.key);
+    return result ? `<h3 class="section-title">علت ثبت‌شده</h3><p class="description">${esc(result.cause)}</p>
+      <h3 class="section-title">اقدام انجام‌شده و نتیجه</h3><p class="description">${esc(result.solution)}</p>`
+      : '<p class="empty">جزئیات نتیجه برای نمایش در دسترس نیست.</p>';
+  }
   if (tab === "history") return `<div class="timeline">${[...ticket.events].reverse().map(e =>
     `<div class="event">${esc(e.text)}<time>${date(e.at)}${e.kind === "human" ? " · اقدام انسانی" : ""}</time></div>`).join("")}</div>`;
   const messages = ticket.comments.length ? ticket.comments.map(c => `
@@ -164,7 +227,15 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards }) {
       <div class="comment-head"><strong>${esc(c.author)}</strong><time>${date(c.at)}</time></div>
       <p>${esc(c.text)}</p>
       ${c.kind === "bot" ? `<small>${fa(c.evidenceIds.length)} شاهد</small>` : ""}
-    </article>`).join("") : '<div class="empty">هنوز مکاتبه‌ای در ردپا ثبت نشده است.</div>';
-  return messages + (ticket.phase === "resolved" ? ""
+    </article>`).join("") : "";
+  if (ticket.jira) {
+    const replies = source?.data?.replies.map(c => `<article class="comment user">
+      <div class="comment-head"><strong>${esc(c.author)}</strong><time>${date(c.created)}</time></div>
+      <p>${esc(c.body)}</p></article>`).join("");
+    return '<h3 class="section-title">پاسخ‌های درخواست‌کننده از جیرا</h3>'
+      + (source?.data ? replies || '<p class="empty">هنوز پاسخی از درخواست‌کننده ثبت نشده است.</p>' : jiraMessage)
+      + (messages ? '<h3 class="section-title">درخواست‌های پیشنهادی ردپا</h3>' + messages : '');
+  }
+  return (messages || '<div class="empty">هنوز مکاتبه‌ای در ردپا ثبت نشده است.</div>') + (ticket.phase === "resolved" ? ""
     : '<div class="comment-actions">' + actionButton("reply", "ثبت پاسخ درخواست‌کننده") + '</div>');
 }

@@ -1,14 +1,21 @@
 package ir.riton.radpa.integration.jira;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.*;
 
 import com.sun.net.httpserver.HttpServer;
+import ir.riton.radpa.application.JiraIntakeScheduler;
+import ir.riton.radpa.application.RadpaService;
 import ir.riton.radpa.integration.elastic.ErrorLogSearch;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
 
 class JiraInternalCommentTest {
   @Test
@@ -22,7 +29,7 @@ class JiraInternalCommentTest {
       String response;
       if (path.equals("/rest/servicedeskapi/request/RADPA-123") && method.equals("GET")) {
         response = """
-            {"issueKey":"RADPA-123","requestFieldValues":[{"fieldId":"description","value":"شرح مشکل\\nRequest ID: radpa-demo-42\\nاطلاعات بیشتر"}]}
+            {"issueKey":"RADPA-123","issueId":"10001","requestFieldValues":[{"fieldId":"description","value":"شرح مشکل\\nRequest ID: radpa-demo-42\\nاطلاعات بیشتر"}]}
             """;
       } else if (path.equals("/rest/servicedeskapi/request/RADPA-123/comment") && method.equals("GET")) {
         response = posted.get()
@@ -59,8 +66,13 @@ class JiraInternalCommentTest {
       var logs = new ErrorLogSearch(base, "radpa-demo-error-logs");
       var comments = new JiraInternalComment(base, "agent@example.test", "test-token", logs);
 
-      var created = comments.publish("RADPA-123");
-      var duplicate = comments.publish("RADPA-123");
+      assertThat(comments.configuredFor(base + "/")).isTrue();
+      assertThat(comments.configuredFor("https://another.example.test")).isFalse();
+      assertThatThrownBy(() -> comments.publish("RADPA-123", "99999"))
+          .isInstanceOf(ResponseStatusException.class);
+      assertThat(posts).hasValue(0);
+      var created = comments.publish("RADPA-123", "10001");
+      var duplicate = comments.publish("RADPA-123", "10001");
 
       assertThat(created.alreadyPosted()).isFalse();
       assertThat(created.commentId()).isEqualTo("991");
@@ -71,5 +83,36 @@ class JiraInternalCommentTest {
     } finally {
       server.stop(0);
     }
+  }
+
+  @Test
+  void onlyAutomaticModePublishesAnEligibleIntakeAndSkipsTheNextPoll() {
+    var service = mock(RadpaService.class);
+    var reader = mock(JiraIntakeReader.class);
+    var comments = mock(JiraInternalComment.class);
+    var summary = new JiraReader.Summary("RADPA-123", "Ticket", "To Do");
+    var base = "https://jira.example.test";
+    var issue = new JiraIntakeReader.IntakeIssue("10001", summary, "Request ID: radpa-demo-42",
+        "10003", false, List.of(), URI.create(base + "/browse/RADPA-123"), "service_desk");
+    when(reader.provider()).thenReturn("atlassian");
+    when(reader.configured()).thenReturn(true);
+    when(reader.list(null)).thenReturn(new JiraReader.Page(List.of(summary), null));
+    when(reader.readForIntake(summary.key())).thenReturn(issue);
+    when(comments.configuredFor(base)).thenReturn(true);
+    when(comments.publish(summary.key(), issue.id())).thenReturn(
+        new JiraInternalComment.Result(summary.key(), "radpa-demo-42", "991", "Summary", false));
+    when(service.jiraLogPending(issue.id())).thenReturn(true, false);
+
+    var manual = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(), comments, false, base);
+    manual.ready();
+    manual.poll();
+    verify(comments, never()).publish(summary.key(), issue.id());
+
+    var automatic = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(), comments, true, base);
+    automatic.ready();
+    automatic.poll();
+    automatic.poll();
+    verify(comments, times(1)).publish(summary.key(), issue.id());
+    verify(service).recordJiraLog(issue.id(), "991");
   }
 }

@@ -75,10 +75,10 @@
 
 | مسیر | پاسخ |
 |---|---|
-| `GET /api/integrations/jira/status` | `configured` از تنظیمات محلی خوانده می‌شود. |
+| `GET /api/integrations/jira/status` | وضعیت پیکربندی خواندن و ثبت لاگ و شیوهٔ ثبت. با `?verify=true` خواندن از Jira نیز بررسی می‌شود. |
 | `GET /api/integrations/jira/issues` | `issues` شامل `key`، `title` و `status` است. در صورت وجود صفحهٔ بعد، `nextCursor` را در پارامتر `cursor` بفرستید. |
 | `GET /api/integrations/jira/issues/{key}` | `summary`، شرح، کامنت‌ها، شمار و وضعیت دسترسی آن‌ها و `browseUrl`. |
 
 اتصال تنظیم‌نشده یا محدودیت نرخ Jira با 503 گزارش می‌شود. تیکت ناموجود با 404 و خطای ارتباط یا احراز هویت بالادستی با 502 گزارش می‌شود.
 
-ثبت دستی خلاصهٔ Elasticsearch از طریق `POST /api/integrations/jira/log-comment` با بدنهٔ `{"issueKey":"DEMO-42"}` و مجوز مدیر سیستم یا ناشر Jira انجام می‌شود. [راهنمای دمو](DEMO.md)
+ثبت دستی خلاصهٔ Elasticsearch از میز با `POST /api/tickets/{id}/jira-log`، شناسهٔ محلی پرونده و مجوز مدیر سیستم یا ناشر Jira انجام می‌شود. `POST /api/integrations/jira/log-comment` با بدنهٔ `{"issueKey":"DEMO-42"}` مسیر سازگاری برای کاربران قبلی API است. هر دو مسیر در حالت دستی فعال‌اند. [راهنمای دمو](DEMO.md)

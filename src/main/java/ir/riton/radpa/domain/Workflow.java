@@ -37,8 +37,9 @@ public class Workflow {
   }
 
   public List<Match> search(Ticket ticket, List<Knowledge> knowledge) {
-    var q = tokens(ticket.title + " " + ticket.description);
-    var normalized = normalize(ticket.title + " " + ticket.description);
+    var text = ticket.analysisTitle() + " " + ticket.analysisDescription();
+    var q = tokens(text);
+    var normalized = normalize(text);
     return knowledge.stream()
         .filter(
             k ->
@@ -69,7 +70,7 @@ public class Workflow {
     if (!k.verified || k.sourceQuote == null || k.sourceQuote.isBlank()) return false;
     if (k.matchTerms != null && !k.matchTerms.isEmpty()) return true;
     var title = tokens(k.title);
-    var query = tokens(ticket.title + " " + ticket.description);
+    var query = tokens(ticket.analysisTitle() + " " + ticket.analysisDescription());
     return !title.isEmpty()
         && ((double) title.stream().filter(query::contains).count() / title.size()) >= .65;
   }
@@ -277,8 +278,8 @@ public class Workflow {
       throw new IllegalArgumentException("نوع اطلاعات شناخته نشد.");
     var k = new Knowledge();
     k.id = Model.id();
-    k.title = t.title;
-    k.problem = t.description;
+    k.title = t.isJira() ? "نتیجه رسیدگی " + t.key : t.title;
+    k.problem = t.isJira() ? cause.trim() : t.description;
     k.module = t.module;
     k.cause = cause.trim();
     k.solution = solution.trim();

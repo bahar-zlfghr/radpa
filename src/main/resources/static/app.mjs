@@ -1,8 +1,8 @@
 import {fieldLabels, phases} from './labels.mjs';
-import {jiraView, loadJiraStatus, refreshJiraIssues, runJiraAction, publishJiraLog} from "./jira.mjs";
-import {filterTickets, renderDesk, renderRows, renderTicket} from "./desk.mjs";
+import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog} from "./jira.mjs";
+import {deskSelection, filterTickets, renderDesk, renderDeskFilters, renderRows, renderTicket} from "./desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
-import {allowedViews, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
+import {allowedViews, canPublishJiraLogs, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
 
 const $ = selector => document.querySelector(selector);
 const htmlEntities = {
@@ -79,7 +79,14 @@ function toast(s) {
 }
 
 async function command(t, action, body = {}) {
-    accept(await api('POST', '/tickets/' + encodeURIComponent(t.id) + '/' + action, {version: t.version, ...body}));
+    if (pendingTicketCommands.has(t.id)) return;
+    pendingTicketCommands.add(t.id);
+    if (view === "inbox" && !$("#modal").open) render();
+    try {
+        accept(await api('POST', '/tickets/' + encodeURIComponent(t.id) + '/' + action, {version: t.version, ...body}));
+    } finally {
+        pendingTicketCommands.delete(t.id);
+    }
 }
 
 const ticketDateFormatter = new Intl.DateTimeFormat('fa-IR', {
@@ -93,8 +100,7 @@ const badge = t => '<span class="badge ' + t.phase + '">' + phases[t.phase] + '<
 
 const pages = {
     dashboard: ["داشبورد پشتیبانی", "وضعیت صف‌ها و کارهایی که به اقدام شما نیاز دارند."],
-    inbox: ["میز تیکت‌ها", "تیکت را انتخاب کنید و از بخش «قدم بعدی» رسیدگی را ادامه دهید."],
-    jira: ["تیکت‌های جیرا", "شرح و مکاتبات تیکت را مستقیماً از جیرا ببینید."],
+    inbox: ["میز تیکت‌ها", "تیکت را از صف انتخاب کنید و مرحلهٔ فعلی و اقدام بعدی را در پرونده ببینید."],
     knowledge: ["دانش پشتیبانی", "سوابق و شرایط کاربردشان را پیدا و بازبینی کنید."],
     evaluation: ["ارزیابی ردپا", "پیشنهاد ردپا را با پاسخ مرجع تحلیلگر مقایسه کنید."],
     settings: ["تنظیمات ردپا", "تنظیمات محیط نمونه و مهلت پاسخ را مدیریت کنید."],
@@ -102,9 +108,8 @@ const pages = {
 };
 
 const content = {
-    dashboard: () => renderDashboard(state.tickets, {...deskHelpers, icon, role: currentUser.role, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge}),
-    inbox: () => renderDesk(state.tickets, deskState(), deskHelpers),
-    jira: () => jiraView(esc, fa, date),
+    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon, role: currentUser.role, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge}),
+    inbox: () => renderDesk(deskTickets(), deskState(), deskHelpers),
     knowledge: knowledgeView,
     evaluation: evaluationView,
     settings: settingsView,
@@ -113,7 +118,7 @@ const content = {
 
 function header() {
     const [title, description] = pages[view];
-    const create = ["inbox", "dashboard"].includes(view) ? '<button class="secondary create-ticket" data-action="new">'
+    const create = !state.jiraDesk && ["inbox", "dashboard"].includes(view) ? '<button class="secondary create-ticket" data-action="new">'
         + icon("plus") + 'ثبت تیکت نمونه</button>' : "";
     return '<header class="topbar"><div><h1 tabindex="-1">' + title + '</h1><p>' + description + '</p><small>'
         + esc(roleNames[currentUser.role] || '') + ' · ' + esc(currentUser.username || '') + '</small></div>'
@@ -201,7 +206,8 @@ function exportJson(value, name) {
 }
 
 function settingsView() {
-    return '<section class="panel"><h2>مهلت تکمیل اطلاعات</h2><p>پس از پایان این مهلت، تیکت ناقصِ در انتظار به صف پشتیبان تحویل می‌شود؛ مگر اینکه کارشناس رسیدگی را شروع کرده باشد.</p><form id="settings-form"><div class="settings-line"><div class="field"><label for="wait-minutes">مدت انتظار به دقیقه</label><input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="' + state.settings.waitMinutes + '"></div><button class="primary" type="submit">ذخیره تنظیمات</button></div></form><p class="small">در این نسخه: زمان تقویمی از اولین درخواست اطلاعات محاسبه می‌شود؛ پاسخ ناقص مهلت را تمدید نمی‌کند. مقدار جدید برای انتظارهای بعدی اعمال می‌شود.</p></section><section class="panel"><h2>زمان محیط نمونه</h2><p>برای مشاهده تحویل پس از پایان مهلت، زمان نمونه را جلو ببرید.</p><button class="secondary" data-action="advance">جلو بردن زمان به اندازه مهلت انتظار</button></section><section class="panel"><h2>داده‌ها و حدود نسخه</h2><p>منطق گردش کار و زمان‌بند با Java 21 و Spring Boot روی سرور محلی اجرا می‌شوند. داده‌های محلی در SQLite نگهداری می‌شوند. تیکت‌های جیرا مستقیماً از Jira نمایش داده می‌شوند.</p><div class="actions"><button class="secondary" data-action="export">دریافت پشتیبان JSON</button><button class="danger" data-action="reset">بازنشانی محیط نمونه</button></div><p class="small">بازنشانی، داده‌های همین برنامه را با نمونه اولیه جایگزین می‌کند؛ فایل اصلی شما تغییر نمی‌کند.</p></section>';
+    return jiraSettingsView(jiraStatus, state.jiraDesk, esc)
+        + '<section class="panel"><h2>مهلت تکمیل اطلاعات</h2><p>پس از پایان این مهلت، تیکت ناقصِ در انتظار به صف پشتیبان تحویل می‌شود؛ مگر اینکه کارشناس رسیدگی را شروع کرده باشد.</p><form id="settings-form"><div class="settings-line"><div class="field"><label for="wait-minutes">مدت انتظار به دقیقه</label><input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="' + state.settings.waitMinutes + '"></div><button class="primary" type="submit">ذخیره تنظیمات</button></div></form><p class="small">در این نسخه: زمان تقویمی از اولین درخواست اطلاعات محاسبه می‌شود؛ پاسخ ناقص مهلت را تمدید نمی‌کند. مقدار جدید برای انتظارهای بعدی اعمال می‌شود.</p></section><section class="panel"><h2>زمان محیط نمونه</h2><p>برای مشاهده تحویل پس از پایان مهلت، زمان نمونه را جلو ببرید.</p><button class="secondary" data-action="advance">جلو بردن زمان به اندازه مهلت انتظار</button></section><section class="panel"><h2>داده‌ها و حدود نسخه</h2><p>منطق گردش کار و زمان‌بند با Java 21 و Spring Boot روی سرور محلی اجرا می‌شوند. داده‌های محلی در SQLite نگهداری می‌شوند. تیکت‌های جیرا مستقیماً از Jira نمایش داده می‌شوند.</p><div class="actions"><button class="secondary" data-action="export">دریافت پشتیبان JSON</button><button class="danger" data-action="reset">بازنشانی محیط نمونه</button></div><p class="small">بازنشانی، داده‌های همین برنامه را با نمونه اولیه جایگزین می‌کند؛ فایل اصلی شما تغییر نمی‌کند.</p></section>';
 }
 
 function usersView() {
@@ -216,21 +222,85 @@ function usersView() {
         + '<p class="small">تغییر نقش در درخواست بعدی اعمال می‌شود. نقش حساب خودتان از همین نشست قابل تغییر نیست و سامانه همیشه دست‌کم یک مدیر سیستم نگه می‌دارد.</p></section>';
 }
 
-const deskHelpers = {esc, fa, date, badge, now, evidenceCards};
+let activeJiraSource;
+const jiraStatus = {};
+const jiraLogRuns = new Map();
+const pendingTicketCommands = new Set();
+const deskHelpers = {esc, fa, date, badge, now, evidenceCards,
+    jiraDetail: id => activeJiraSource?.id === id ? activeJiraSource : null,
+    busyTicket: id => pendingTicketCommands.has(id),
+    ticketResult: key => state.knowledge.find(record => record.source === key + " · نتیجه ثبت‌شده کارشناس"),
+    get jiraLogPanel() {
+        return canPublishJiraLogs(currentUser.role) ? (id, projectType) =>
+            jiraLogView(jiraLogRuns.get(id) ?? {}, jiraStatus.data, projectType, esc) : null;
+    }};
 let queueScroll = 0;
+
+async function updateJiraStatus(verify = false) {
+    if (jiraStatus.pending) return;
+    jiraStatus.pending = true;
+    jiraStatus.error = null;
+    try {
+        jiraStatus.data = await loadJiraStatus(api, verify);
+    } catch (error) {
+        jiraStatus.error = error.message;
+    } finally {
+        jiraStatus.pending = false;
+        if (view === "settings" || view === "inbox") render();
+    }
+}
+
+function deskTickets() {
+    return state.jiraDesk ? state.tickets.filter(ticket => ticket.jira) : state.tickets;
+}
+
+async function loadDeskJira(force = false) {
+    const ticket = deskTickets().find(t => t.id === selected);
+    if (view !== "inbox" || !ticket?.jira) {
+        activeJiraSource = null;
+        return;
+    }
+    if (!force && activeJiraSource?.id === ticket.id && activeJiraSource.version === ticket.version) return;
+    const source = {id: ticket.id, version: ticket.version};
+    activeJiraSource = source;
+    try {
+        source.data = await api("GET", "/tickets/" + encodeURIComponent(ticket.id) + "/jira");
+    } catch (error) {
+        source.error = error.message;
+    }
+    if (view !== "inbox" || activeJiraSource !== source || selected !== ticket.id) return;
+    renderOpenTicket();
+}
 
 function deskState() {
     return {selected, filter, query, detailTab, mobileDetail};
 }
 
-function ensureSelection() {
-    const visible = filterTickets(state.tickets, deskState());
-    if (!visible.some(t => t.id === selected)) {
-        selected = visible[0]?.id;
-        detailTab = "overview";
+function openTicketTab(ticket) {
+    return ticket?.phase === "resolved" ? "result" : "overview";
+}
+
+function ensureSelection(preserve = true) {
+    const {visible, ticket} = deskSelection(deskTickets(), deskState(), preserve);
+    if (ticket?.id !== selected) {
+        selected = ticket?.id;
+        detailTab = openTicketTab(ticket);
         mobileDetail = false;
     }
     return visible;
+}
+
+function renderOpenTicket() {
+    const detail = $("#detail");
+    const {visible, ticket} = deskSelection(deskTickets(), deskState());
+    const focus = document.activeElement;
+    const attribute = detail.contains(focus) && ["data-tab", "data-action"].find(name => focus.hasAttribute(name));
+    const heading = detail.contains(focus) && focus.id;
+    detail.innerHTML = renderTicket(ticket, detailTab,
+        {...deskHelpers, outsideFilter: ticket && !visible.includes(ticket)});
+    if (heading) document.getElementById(heading)?.focus({preventScroll: true});
+    if (attribute) detail.querySelector("[" + attribute + '="' + CSS.escape(focus.getAttribute(attribute)) + '"]')
+        ?.focus({preventScroll: true});
 }
 
 function render() {
@@ -258,44 +328,51 @@ function render() {
             ?.focus({preventScroll: true});
     }
     window.scrollTo(0, y);
+    void loadDeskJira();
 }
 
-function refreshSearchResults() {
-    const visible = ensureSelection();
-    $("#rows").innerHTML = renderRows(visible, deskState(), deskHelpers);
-    $("#rows").scrollTop = 0;
+function refreshSearchResults(preserve = false) {
+    const visible = ensureSelection(preserve);
+    const rows = $("#rows");
+    const scroll = preserve ? rows.scrollTop : 0;
+    rows.innerHTML = renderRows(visible, deskState(), deskHelpers);
+    rows.scrollTop = scroll;
+    $("#desk-filters").innerHTML = renderDeskFilters(deskTickets(), filter, fa);
     $("#visible-count").textContent = fa(visible.length) + " تیکت";
-    $("#detail").innerHTML = renderTicket(visible.find(t => t.id === selected), detailTab, deskHelpers);
+    renderOpenTicket();
+    void loadDeskJira();
 }
 
 function applyFilters() {
     mobileDetail = false;
     if (location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#inbox");
+    ensureSelection(false);
     render();
     if ($("#rows")) $("#rows").scrollTop = 0;
 }
 
 async function applyRoute() {
-    const [requested, key] = location.hash.slice(1).split("/");
+    let [requested, key] = location.hash.slice(1).split("/");
     const views = allowedViews(currentUser.role, currentUser.loginMode);
+    if (requested === "jira") requested = views.includes("settings") ? "settings" : "inbox";
     view = Object.hasOwn(pages, requested) && views.includes(requested) ? requested : "dashboard";
     if (location.hash !== "#" + view && !location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#" + view);
     document.title = pages[view][0] + " | ردپا";
     if (view === "inbox") {
-        const ticket = state.tickets.find(t => t.key === key);
+        const ticket = deskTickets().find(t => t.key === key);
         mobileDetail = Boolean(ticket);
         if (ticket) {
-            if (!filterTickets(state.tickets, deskState()).some(t => t.id === ticket.id)) {
+            if (!filterTickets(deskTickets(), deskState()).some(t => t.id === ticket.id)) {
                 filter = "all";
                 query = "";
             }
-            if (selected !== ticket.id) detailTab = "overview";
+            if (selected !== ticket.id) detailTab = openTicketTab(ticket);
             selected = ticket.id;
         }
     }
     render();
-    if (view === "jira") {
-        await loadJiraStatus(api, () => { if (view === "jira") render(); });
+    if (view === "settings" || view === "inbox" && canPublishJiraLogs(currentUser.role) && !jiraStatus.data) {
+        await updateJiraStatus();
     } else if (view === "evaluation") {
         try {
             evaluationRuns = await api("GET", "/evaluations");
@@ -382,6 +459,7 @@ function resolveModal(t) {
             requirements: fd.getAll('requirements'),
             route: fd.has('technical') ? 'technical' : 'support'
         });
+        if (selected === t.id) detailTab = 'result';
         toast('نتیجه ثبت و به دانش سرور اضافه شد.');
     });
 }
@@ -416,12 +494,11 @@ document.addEventListener('click', async e => {
         if (queue) {
             filter = queue.dataset.queue;
             query = "";
+            ensureSelection(false);
             await go("inbox");
             $("#queue-title")?.focus();
             return;
         }
-        const jiraAction = e.target.closest('[data-jira-action]');
-        if (jiraAction) return await runJiraAction(jiraAction.dataset.jiraAction, jiraAction.dataset.key, api, () => { if (view === "jira") render(); });
         const review = e.target.closest('[data-review]');
         if (review) return reviewModal(state.knowledge.find(k => k.id === review.dataset.review));
         const revoke = e.target.closest('[data-revoke]');
@@ -474,6 +551,10 @@ document.addEventListener('click', async e => {
             if (matchMedia("(max-width: 820px)").matches) $("#detail")?.scrollIntoView({block: "start"});
             return;
         }
+        if (e.target.closest("[data-jira-desk-retry]")) {
+            await loadDeskJira(true);
+            return;
+        }
         const option = e.target.closest("[data-filter]");
         if (option) {
             filter = option.dataset.filter;
@@ -482,7 +563,7 @@ document.addEventListener('click', async e => {
         const tab = e.target.closest("[data-tab]");
         if (tab) {
             detailTab = tab.dataset.tab;
-            $("#detail").innerHTML = renderTicket(state.tickets.find(t => t.id === selected), detailTab, deskHelpers);
+            renderOpenTicket();
             $('#detail .desk-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
             return;
         }
@@ -494,6 +575,26 @@ document.addEventListener('click', async e => {
             return;
         }
         const t = state.tickets.find(t => t.id === selected);
+        if (action === 'jira-status-check') {
+            button.disabled = true;
+            await updateJiraStatus(true);
+            return;
+        }
+        if (action === 'jira-log-publish') {
+            if (!t?.jira || !canPublishJiraLogs(currentUser.role) || jiraLogRuns.get(t.id)?.pending) return;
+            const run = {pending: true};
+            jiraLogRuns.set(t.id, run);
+            render();
+            try {
+                run.result = await publishJiraLog(t.id, api);
+            } catch (error) {
+                run.error = error.message;
+            } finally {
+                run.pending = false;
+                if (view === "inbox" && selected === t.id) render();
+            }
+            return;
+        }
         if (action === 'new') return newModal();
         if (action === 'reply') return replyModal(t);
         if (action === 'resolve') return resolveModal(t);
@@ -510,7 +611,8 @@ document.addEventListener('click', async e => {
             return;
         }
         if (action === 'export') {
-            const blob = new Blob([JSON.stringify(state, null, 2)], {type: 'application/json'}),
+            const tickets = state.tickets.map(({jiraTitle, ...ticket}) => ticket);
+            const blob = new Blob([JSON.stringify({...state, tickets}, null, 2)], {type: 'application/json'}),
                 url = URL.createObjectURL(blob), a = document.createElement('a');
             a.href = url;
             a.download = 'radpa-server-backup.json';
@@ -518,24 +620,37 @@ document.addEventListener('click', async e => {
             setTimeout(() => URL.revokeObjectURL(url), 2000);
             return;
         }
+        const ticketAction = ["analyze", "start", "handover"].includes(action);
+        if (ticketAction && (!t || pendingTicketCommands.has(t.id))) return;
         button.disabled = true;
         try {
             if (action === 'analyze') {
                 await command(t, 'analyze');
-                detailTab = t.humanStarted ? 'suggestions' : 'evidence';
+                if (selected === t.id) detailTab = 'analysis';
                 toast('بررسی مستند در سرور انجام شد.');
             }
             if (action === 'start') {
                 await command(t, 'start');
-                detailTab = "overview";
+                if (selected === t.id) detailTab = "analysis";
                 toast('کنترل پرونده با کارشناس است.');
             }
-            if (action === 'handover') await command(t, 'handover');
+            if (action === 'handover') {
+                await command(t, 'handover');
+                toast('پرونده به صف پشتیبان تحویل شد.');
+            }
             if (action === 'advance') {
                 accept(await api('POST', '/demo/advance'));
                 toast('زمان سرور نمونه جلو رفت.');
             }
             render();
+            if (ticketAction && view === "inbox" && selected === t.id) {
+                const heading = detailTab === "analysis" ? $("#desk-tab-content h3") : $("#next-step-title");
+                heading?.setAttribute("tabindex", "-1");
+                heading?.focus({preventScroll: true});
+            }
+        } catch (error) {
+            if (ticketAction && view === "inbox") render();
+            throw error;
         } finally {
             button.disabled = false;
         }
@@ -556,12 +671,6 @@ document.addEventListener('input', e => {
     }
 });
 document.addEventListener('submit', async e => {
-    if (e.target.id === 'jira-log-form') {
-        e.preventDefault();
-        const key = new FormData(e.target).get('issueKey').trim().toUpperCase();
-        await publishJiraLog(key, api, render);
-        return;
-    }
     if (e.target.id === 'user-create-form') {
         e.preventDefault();
         const submit = e.target.querySelector('[type=submit]');
@@ -619,7 +728,9 @@ document.addEventListener('change', e => {
 });
 let refreshing = false;
 async function pollState() {
-    if (refreshing || $("#modal").open || ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+    const editingOtherField = ["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)
+        && document.activeElement.id !== "search";
+    if (refreshing || pendingTicketCommands.size || $("#modal").open || editingOtherField) return;
     refreshing = true;
     try {
         const session = await api("GET", "/session/status");
@@ -631,15 +742,14 @@ async function pollState() {
             currentUser = session;
             await applyRoute();
         }
-        if (view === "jira") {
-            if (!document.hidden) await refreshJiraIssues(api, () => { if (view === "jira") render(); });
-            return;
-        }
+        const before = state;
         const next = await api("GET", "/state");
+        if (state !== before || pendingTicketCommands.size) return;
         if (JSON.stringify([next.tickets, next.knowledge, next.settings, next.offset])
             !== JSON.stringify([state.tickets, state.knowledge, state.settings, state.offset])) {
             accept(next);
-            render();
+            if (view === "inbox" && document.activeElement.id === "search") refreshSearchResults(true);
+            else render();
         }
     } catch {} finally {
         refreshing = false;
@@ -661,7 +771,9 @@ async function initialize() {
         }
         return;
     }
-    selected = state.tickets[0]?.id;
+    const first = deskTickets()[0];
+    selected = first?.id;
+    detailTab = openTicketTab(first);
     document.querySelectorAll("[data-icon]").forEach(node => {
         node.innerHTML = icon(node.dataset.icon);
     });

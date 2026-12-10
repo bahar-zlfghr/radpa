@@ -3,6 +3,7 @@ package ir.riton.radpa.integration.jira;
 import com.fasterxml.jackson.databind.JsonNode;
 import ir.riton.radpa.integration.elastic.ErrorLogSearch;
 import java.net.http.HttpClient;
+import java.net.URI;
 import java.time.Duration;
 import java.util.LinkedHashSet;
 import java.util.Map;
@@ -22,6 +23,7 @@ public final class JiraInternalComment {
       "(?im)^[ \\t]*request[ _-]?id[ \\t]*[:=][ \\t]*([A-Za-z0-9._-]{1,128})[ \\t]*$");
   private final RestClient jira;
   private final ErrorLogSearch logs;
+  private final String baseUrl;
 
   public JiraInternalComment(@Value("${radpa.jira.servicedesk-url}") String url,
       @Value("${radpa.jira.email}") String username, @Value("${radpa.jira.api-token}") String token,
@@ -29,6 +31,7 @@ public final class JiraInternalComment {
     var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5)).build());
     factory.setReadTimeout(Duration.ofSeconds(12));
+    this.baseUrl = url;
     this.jira = url.isBlank() || username.isBlank() || token.isBlank() ? null
         : RestClient.builder().baseUrl(url).requestFactory(factory)
             .defaultHeaders(headers -> headers.setBasicAuth(username.strip(), token.strip())).build();
@@ -39,7 +42,18 @@ public final class JiraInternalComment {
     return jira != null && logs.configured();
   }
 
-  public synchronized Result publish(String key) {
+  public boolean configuredFor(String readerUrl) {
+    if (!configured() || readerUrl.isBlank()) return false;
+    var reader = URI.create(readerUrl.strip().replaceAll("/+$", ""));
+    var service = URI.create(baseUrl.strip().replaceAll("/+$", ""));
+    return reader.equals(service);
+  }
+
+  public Result publish(String key) {
+    return publish(key, null);
+  }
+
+  public synchronized Result publish(String key, String expectedIssueId) {
     if (key == null || !key.matches("[A-Z][A-Z0-9]{1,19}-[1-9][0-9]{0,15}")) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "کلید تیکت جیرا معتبر نیست.");
     }
@@ -48,7 +62,8 @@ public final class JiraInternalComment {
     }
     try {
       var request = jira.get().uri(REQUEST, key).retrieve().body(JsonNode.class);
-      if (request == null || !key.equals(request.path("issueKey").asText())) {
+      if (request == null || !key.equals(request.path("issueKey").asText())
+          || expectedIssueId != null && !expectedIssueId.equals(request.path("issueId").asText())) {
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "هویت تیکت در پاسخ جیرا تأیید نشد.");
       }
       String requestId = extractRequestId(request);
@@ -96,6 +111,10 @@ public final class JiraInternalComment {
           "در شرح تیکت باید دقیقاً یک Request ID در خط جداگانه مشخص شود.");
     }
     return ids.iterator().next();
+  }
+
+  public static boolean hasRequestId(String description) {
+    return REQUEST_ID.matcher(description).results().map(match -> match.group(1)).distinct().count() == 1;
   }
 
   private static boolean isInternal(JsonNode comment) {
