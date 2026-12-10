@@ -290,25 +290,76 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
   public record ReviewIssue(IntakeIssue issue, List<String> comments) {}
 
   public ReviewIssue reviewIssue(String key) {
-    var result = readIssue(key, "summary,status,description,project");
+    var result = readIssue(key, "summary,status,description,project,reporter");
     var fields = result.path("fields");
     var summary = summary(result);
     String id = result.path("id").asText();
     String projectType = fields.path("project").path("projectTypeKey").asText();
     if (id.isBlank() || !key.equals(summary.key())) throw upstreamFailure();
     List<String> comments = new ArrayList<>();
+    List<CustomerReply> replies = new ArrayList<>();
+    var reporter = actorId(fields.path("reporter"));
     if ("service_desk".equals(projectType)) {
       visitRequestComments(key, entries -> {
-        for (var entry : entries) comments.add(text(entry.path("body")));
+        for (var entry : entries) {
+          String body = text(entry.path("body"));
+          comments.add(body);
+          var author = entry.path("author");
+          var replyId = entry.path("id").asText();
+          if (!reporter.isBlank() && reporter.equals(actorId(author)) && entry.path("public").asBoolean()
+              && !replyId.isBlank() && !body.isBlank()) {
+            replies.add(new CustomerReply(replyId, author.path("displayName").asText(), body,
+                commentTime(entry.path("created").path("iso8601").asText())));
+          }
+        }
         return false;
       });
     } else {
       forEachPage(endpoint("issue", key, "comment"), "comments",
           entry -> comments.add(text(entry.path("body"))));
     }
+    var status = fields.path("status");
     return new ReviewIssue(new IntakeIssue(id, summary, text(fields.path("description")),
-        fields.path("status").path("id").asText(), false, List.of(), browseUrl(key), projectType),
+        status.path("id").asText(), "done".equals(status.path("statusCategory").path("key").asText()),
+        replies.stream().sorted(Comparator.comparing(CustomerReply::created)).toList(), browseUrl(key), projectType),
         List.copyOf(comments));
+  }
+
+  public JsonNode customerMessageIssue(String key, String issueId) {
+    var issue = readIssue(key, "status,project");
+    if (!issueId.equals(issue.path("id").asText())
+        || !"service_desk".equals(issue.path("fields").path("project").path("projectTypeKey").asText()))
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraReview("sourceMismatch"));
+    return issue.path("fields").path("status");
+  }
+
+  public boolean publishCustomerMessage(String key, String body) {
+    var posted = client.post().uri(reviewCommentsEndpoint(key).build().toUri())
+        .contentType(MediaType.APPLICATION_JSON).body(Map.of("public", true, "body", body))
+        .retrieve().body(JsonNode.class);
+    return posted != null && posted.path("public").asBoolean() && !posted.path("id").asText().isBlank();
+  }
+
+  public void transitionCustomerMessage(String key, String issueId, String target) {
+    var status = customerMessageIssue(key, issueId);
+    if (matchesStatus(status, target)) return;
+    if (closedCustomerMessageIssue(status)) throw upstreamFailure();
+    var transitions = array(get(endpoint("issue", key, "transitions").build().toUri()), "transitions");
+    var available = StreamSupport.stream(transitions.spliterator(), false)
+        .filter(row -> matchesStatus(row.path("to"), target))
+        .map(row -> row.path("id").asText()).filter(id -> !id.isBlank()).toList();
+    if (available.size() != 1) throw upstreamFailure();
+    client.post().uri(endpoint("issue", key, "transitions").build().toUri())
+        .contentType(MediaType.APPLICATION_JSON).body(Map.of("transition", Map.of("id", available.getFirst())))
+        .retrieve().toBodilessEntity();
+  }
+
+  public static boolean closedCustomerMessageIssue(JsonNode status) {
+    return "done".equals(status.path("statusCategory").path("key").asText());
+  }
+
+  private static boolean matchesStatus(JsonNode status, String target) {
+    return target.equals(status.path("id").asText()) || target.equalsIgnoreCase(status.path("name").asText());
   }
 
   public List<String> reviewCandidates(String key, List<String> statuses, List<String> terms) {

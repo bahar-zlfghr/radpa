@@ -94,6 +94,16 @@ function toast(text, tone = "info") {
     setTimeout(() => item.remove(), notificationDuration);
 }
 
+function notifyCustomerMessage(customer) {
+    const feedback = {
+        REJECTED: ["messageRejected", "error"],
+        POSTING: ["messagePosting", "warning"],
+        SENT: ["messageSent", "warning"],
+        COMPLETE: ["messageComplete", "info"]
+    }[customer?.status];
+    if (feedback) toast(reviewMessage(feedback[0]), feedback[1]);
+}
+
 async function command(t, action, body = {}, {resumeReview = false} = {}) {
     if (pendingTicketCommands.has(t.id)) return;
     pendingTicketCommands.add(t.id);
@@ -108,8 +118,10 @@ async function command(t, action, body = {}, {resumeReview = false} = {}) {
                             "/tickets/" + encodeURIComponent(t.id) + "/jira-review", {version: t.version});
                         accept(next);
                         jiraReviewRuns.set(t.id, result);
+                        jiraCustomerMessages.set(t.id, result.customerMessage);
                         toast(result.published ? reviewMessage("analyzed") : reviewMessage("publishFailed"),
                             result.published ? "info" : "warning");
+                        if (result.customerMessage?.status !== "COMPLETE") notifyCustomerMessage(result.customerMessage);
                         return "jira-review";
                     } catch (error) {
                         if (error.status !== 428) throw error;
@@ -315,10 +327,15 @@ let activeJiraSource;
 const jiraStatus = {};
 const jiraLogRuns = new Map();
 const jiraReviewRuns = new Map();
+const jiraCustomerMessages = new Map();
+let jiraMessageSettings;
+const customerMessagePath = id => "/tickets/" + encodeURIComponent(id) + "/jira-review/customer-message";
 const pendingTicketCommands = new Set();
 const deskHelpers = {esc, fa, date, badge, now, evidenceCards, jiraMessage,
     jiraDetail: id => activeJiraSource?.id === id ? activeJiraSource : null,
     jiraReview: id => jiraReviewRuns.get(id),
+    jiraCustomerMessage: id => jiraCustomerMessages.get(id),
+    jiraMessageSettings: () => jiraMessageSettings,
     reviewMessage,
     busyTicket: id => pendingTicketCommands.has(id),
     get canWriteTicket() { return hasPermission(currentUser, 'TICKETS_WRITE'); },
@@ -807,6 +824,23 @@ document.addEventListener('click', async e => {
             detailTab = tab.dataset.tab;
             renderOpenTicket();
             $('#detail .desk-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
+            const ticket = state.tickets.find(row => row.id === selected);
+            const projectType = activeJiraSource?.id === ticket?.id && activeJiraSource?.data?.projectType;
+            if (detailTab === "analysis" && ticket?.jira && deskHelpers.canReviewJira
+                && (!projectType || projectType === "service_desk")
+                && !jiraCustomerMessages.has(ticket.id)) {
+                const session = await api("GET", "/jira-review/session");
+                if (session.configured && session.connected) {
+                    const {message: customer} = await api("GET", customerMessagePath(ticket.id)).catch(error => {
+                        if (error.status === 404) return {message: null};
+                        throw error;
+                    });
+                    if (!jiraCustomerMessages.has(ticket.id)) {
+                        jiraCustomerMessages.set(ticket.id, customer);
+                        if (selected === ticket.id && detailTab === "analysis") renderOpenTicket();
+                    }
+                }
+            }
             return;
         }
         const button = e.target.closest('[data-action]'), action = button?.dataset.action;
@@ -817,6 +851,16 @@ document.addEventListener('click', async e => {
             return;
         }
         const t = state.tickets.find(t => t.id === selected);
+        if (action === "load-jira-message-settings") {
+            button.disabled = true;
+            try {
+                jiraMessageSettings = await api("GET", "/jira-review/message-settings");
+                if (view === "inbox" && detailTab === "analysis") renderOpenTicket();
+            } finally {
+                button.disabled = false;
+            }
+            return;
+        }
         if (action === 'jira-status-check') {
             button.disabled = true;
             await updateJiraStatus(true);
@@ -908,6 +952,12 @@ document.addEventListener('keydown', e => {
     if (e.key === " " || e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") loadOptionsOnInteraction(e);
 });
 document.addEventListener('input', e => {
+    const customerForm = e.target.closest(".jira-customer-message-form[data-token]");
+    if (customerForm && e.target.name === "body") {
+        const customer = jiraCustomerMessages.get(customerForm.dataset.ticketId);
+        if (customer?.token === customerForm.dataset.token) customer.body = e.target.value;
+        return;
+    }
     if (e.target.form?.id === 'jira-search-form') {
         jiraDraft[e.target.name] = e.target.value;
         return;
@@ -924,6 +974,37 @@ document.addEventListener('input', e => {
     }
 });
 document.addEventListener('submit', async e => {
+    if (e.target.matches(".jira-customer-message-form, #jira-message-settings-form")) {
+        e.preventDefault();
+        const element = e.target;
+        const submit = element.querySelector("[type=submit]");
+        if (submit.disabled) return;
+        submit.disabled = true;
+        const form = new FormData(element);
+        try {
+            if (element.id === "jira-message-settings-form") {
+                const settings = Object.fromEntries(["acknowledgement", "clarification"].map(kind => [kind, {
+                    mode: form.get(kind + "Mode"), template: form.get(kind + "Template")
+                }]));
+                jiraMessageSettings = await api("PUT", "/jira-review/message-settings", settings);
+                toast(reviewMessage("messageSettingsSaved"));
+            } else {
+                const {ticketId, token} = element.dataset;
+                const {message: customer} = await api("POST", customerMessagePath(ticketId), {
+                    token, body: form.get("body"), retryTransition: element.hasAttribute("data-retry-transition")
+                });
+                if (customer?.token) customer.body = form.get("body");
+                jiraCustomerMessages.set(ticketId, customer);
+                notifyCustomerMessage(customer);
+            }
+            if (element.isConnected) renderOpenTicket();
+        } catch (error) {
+            toast(error.message, "error");
+        } finally {
+            submit.disabled = false;
+        }
+        return;
+    }
     if (e.target.id === 'role-create-form' || e.target.matches('.role-edit-form')) {
         e.preventDefault();
         const submit = e.target.querySelector('[type=submit]');
@@ -1031,6 +1112,8 @@ async function pollState() {
             || JSON.stringify(session.roles) !== JSON.stringify(currentUser.roles)
             || JSON.stringify(session.permissions) !== JSON.stringify(currentUser.permissions)) {
             jiraReviewRuns.clear();
+            jiraCustomerMessages.clear();
+            jiraMessageSettings = undefined;
             currentUser = session;
             await applyRoute();
         }

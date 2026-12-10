@@ -102,13 +102,17 @@ $env:RADPA_DB_URL = 'jdbc:sqlite:./target/radpa-preview.sqlite'
 
 ### بررسی تیکت‌های مشابه در Jira Cloud
 
-برای فعال شدن این بخش از «بررسی با ردپا»، یک برنامهٔ OAuth 2.0 (3LO) در Atlassian برای همان سایت Jira تنظیم کنید. callback ثبت‌شده باید نشانی ردپا با مسیر `/jira-review/callback` باشد. برای استقرار از HTTPS استفاده کنید و برای اجرای محلی می‌توانید callback روی `http://localhost` یا `http://127.0.0.1` ثبت کنید. دسترسی‌های برنامه `read:jira-work`، `read:servicedesk-request` و `write:servicedesk-request` هستند.
+برای فعال شدن این بخش از «بررسی با ردپا»، یک برنامهٔ OAuth 2.0 (3LO) در Atlassian برای همان سایت Jira تنظیم کنید. callback ثبت‌شده باید نشانی ردپا با مسیر `/jira-review/callback` باشد. برای استقرار از HTTPS استفاده کنید و برای اجرای محلی می‌توانید callback روی `http://localhost` یا `http://127.0.0.1` ثبت کنید. دسترسی‌های برنامه `read:jira-work`، `write:jira-work`، `read:servicedesk-request` و `write:servicedesk-request` هستند. پس از افزودن دسترسی نوشتن Jira، دوباره حساب کارشناس را متصل کنید.
 
 | متغیر | کاربرد |
 |---|---|
 | `RADPA_JIRA_REVIEW_CLIENT_ID` و `RADPA_JIRA_REVIEW_CLIENT_SECRET` | شناسه و کلید برنامهٔ OAuth در محیط اجرای سرور |
 | `RADPA_JIRA_REVIEW_CALLBACK` و `RADPA_JIRA_REVIEW_CLOUD_ID` | نشانی کامل callback و شناسهٔ Cloud سایت `RADPA_JIRA_BASE_URL` |
 | `RADPA_JIRA_REVIEW_STATUSES` | نام‌ها یا شناسه‌های متناظر وضعیت‌های «تحویل به مشتری» و «بسته شده» با جداکنندهٔ ویرگول |
+| `RADPA_JIRA_REVIEW_ACKNOWLEDGEMENT_STATUS` | نام یا شناسهٔ وضعیت مقصد بعد از پیام «در دست بررسی» |
+| `RADPA_JIRA_REVIEW_CLARIFICATION_STATUS` | نام یا شناسهٔ وضعیت مقصد بعد از پیام «درخواست تکمیل اطلاعات» |
+
+هر کارشناس می‌تواند قالب و روش ارسال دو پیام را از بخش تحلیل پرونده تنظیم کند. پیش‌فرض «با تأیید کارشناس» است. ارسال خودکار با اجرای بررسی ردپا شروع می‌شود. در صورت خطای تغییر وضعیت، از دکمهٔ «تلاش مجدد برای تغییر وضعیت» استفاده کنید.
 | `RADPA_OPENAI_ENABLED` و `OPENAI_API_KEY` | فعال کردن تحلیل و تنظیم کلید مدل. شرح و کامنت‌های قابل مشاهده برای بررسی به مدل فرستاده می‌شوند. |
 
 اولین بار کارشناس حساب Jira خود را متصل می‌کند. ردپا با مجوز همان حساب در پروژه‌ها جست‌وجو می‌کند، پیش‌نویس پیگیری و حداکثر سه مشابه را پیشنهاد می‌دهد و یافته‌ها را در درخواست Jira Service Management به‌صورت کامنت داخلی ثبت می‌کند. در تیکت‌های Jira خارج از Service Management، نتیجه در میز نمایش داده می‌شود و رابط وضعیت ثبت کامنت داخلی را اعلام می‌کند. دریافت خودکار تیکت‌ها همچنان از اتصال فعلی تنظیم‌شده استفاده می‌کند.

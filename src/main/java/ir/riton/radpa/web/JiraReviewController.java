@@ -3,6 +3,10 @@ package ir.riton.radpa.web;
 import static ir.riton.radpa.i18n.ScenarioMessages.jiraReview;
 
 import ir.riton.radpa.application.JiraTicketReview;
+import ir.riton.radpa.application.JiraCustomerMessages;
+import ir.riton.radpa.application.JiraCustomerMessages.Draft;
+import ir.riton.radpa.application.JiraCustomerMessages.Message;
+import ir.riton.radpa.application.JiraCustomerMessages.Preferences;
 import ir.riton.radpa.application.RadpaService;
 import ir.riton.radpa.integration.jira.JiraReviewAuthorization;
 import ir.riton.radpa.integration.jira.JiraReviewAuthorization.Grant;
@@ -22,25 +26,31 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClientResponseException;
+import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 public final class JiraReviewController {
   private static final String PENDING = JiraReviewController.class.getName() + ".pending";
   private static final String ACCESS = JiraReviewController.class.getName() + ".access";
+  private static final String DRAFT = JiraReviewController.class.getName() + ".draft.";
   private final SecureRandom random = new SecureRandom();
   private final JiraReviewAuthorization authorization;
   private final JiraTicketReview review;
   private final RadpaService tickets;
+  private final JiraCustomerMessages messages;
 
-  public JiraReviewController(JiraReviewAuthorization authorization, JiraTicketReview review, RadpaService tickets) {
+  public JiraReviewController(JiraReviewAuthorization authorization, JiraTicketReview review, RadpaService tickets,
+      JiraCustomerMessages messages) {
     this.authorization = authorization;
     this.review = review;
     this.tickets = tickets;
+    this.messages = messages;
   }
 
   @GetMapping("/api/jira-review/session")
@@ -107,7 +117,77 @@ public final class JiraReviewController {
     tickets.command(id, command.version(), "analyze", null, null, null, null,
         List.of(), "support", analysis.source());
     boolean published = review.publish(jira, analysis);
-    return new Result(tickets.snapshot(), analysis.summary(), analysis.followUp(), analysis.similar(), published);
+    var draft = messages.draft(username(session), analysis);
+    session.setAttribute(DRAFT + id, draft);
+    var customerMessage = messages.current(reference.issueId(), draft);
+    if (draft != null && draft.mode() == JiraCustomerMessages.Mode.AUTOMATIC && customerMessage.token() != null) {
+      try {
+        String body = draft.body();
+        if (draft.key().kind() == JiraCustomerMessages.Kind.CLARIFICATION) {
+          var question = review.publicFollowUp(analysis.source());
+          body = question.isBlank() ? "" : messages.preferences(username(session)).clarification()
+              .template().replace("{question}", question);
+        }
+        customerMessage = messages.send(jira, reference.key(), draft, true, body);
+      } catch (ResponseStatusException | RestClientException failure) {
+        customerMessage = new Message(customerMessage.kind(), JiraCustomerMessages.Status.REJECTED,
+            customerMessage.target(), customerMessage.token(), customerMessage.body());
+      }
+    }
+    return new Result(tickets.snapshot(), analysis.summary(), analysis.followUp(), analysis.similar(), published, customerMessage);
+  }
+
+  @GetMapping("/api/jira-review/message-settings")
+  Preferences messageSettings(HttpServletRequest request) {
+    return messages.preferences(username(request.getSession(false)));
+  }
+
+  @PutMapping("/api/jira-review/message-settings")
+  Preferences saveMessageSettings(@RequestBody Preferences preferences, HttpServletRequest request) {
+    return messages.savePreferences(username(request.getSession(false)), preferences);
+  }
+
+  @GetMapping("/api/tickets/{id}/jira-review/customer-message")
+  MessageResult customerMessage(@PathVariable String id, HttpServletRequest request) {
+    var session = request.getSession(false);
+    var reference = tickets.jiraReference(id);
+    var jira = authorization.reader(requireGrant(session));
+    jira.customerMessageIssue(reference.key(), reference.issueId());
+    return new MessageResult(messages.current(reference.issueId(), draft(session, id)));
+  }
+
+  @PostMapping("/api/tickets/{id}/jira-review/customer-message")
+  MessageResult sendMessage(@PathVariable String id, @RequestBody MessageCommand command,
+      HttpServletRequest request) {
+    var session = request.getSession(false);
+    var jira = authorization.reader(requireGrant(session));
+    var reference = tickets.jiraReference(id);
+    Message result;
+    if (command.retryTransition()) {
+      result = messages.retryTransition(jira, reference);
+    } else {
+      var draft = draft(session, id);
+      if (draft == null || !draft.token().equals(command.token()) || !reference.issueId().equals(draft.key().issueId()))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, jiraReview("staleDraft"));
+      jira.customerMessageIssue(reference.key(), reference.issueId());
+      result = messages.send(jira, reference.key(), draft, false, command.body());
+    }
+    return new MessageResult(result);
+  }
+
+  private static Draft draft(HttpSession session, String id) {
+    return (Draft) session.getAttribute(DRAFT + id);
+  }
+
+  private static String username(HttpSession session) {
+    return (String) session.getAttribute(SessionController.USERNAME);
+  }
+
+  private Grant requireGrant(HttpSession session) {
+    if (!configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, jiraReview("unavailable"));
+    var grant = grant(session);
+    if (grant == null) throw connectRequired();
+    return grant;
   }
 
   private boolean configured() {
@@ -134,6 +214,8 @@ public final class JiraReviewController {
 
   private record Pending(String state, String ticket, Instant expiresAt) {}
   public record ReviewCommand(@NotNull @PositiveOrZero Long version) {}
+  public record MessageCommand(String token, String body, boolean retryTransition) {}
+  public record MessageResult(Message message) {}
   public record Result(RadpaService.State state, String summary, String followUp,
-                       List<JiraTicketReview.Match> similar, boolean published) {}
+                       List<JiraTicketReview.Match> similar, boolean published, Message customerMessage) {}
 }

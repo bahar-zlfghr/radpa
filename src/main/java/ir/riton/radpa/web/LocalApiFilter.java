@@ -94,7 +94,7 @@ public class LocalApiFilter extends OncePerRequestFilter {
           && "GET".equals(method);
     if (PermissionCatalog.jiraReviewEndpoint(path))
       return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
-          && (path.equals("/api/jira-review/session") ? "GET".equals(method) : "POST".equals(method));
+          && PermissionCatalog.jiraReviewMethod(path, method);
     if (path.matches("/api/tickets/[^/]+/jira-log"))
       return "JIRA_PUBLISHER".equals(role) && "POST".equals(method);
     if (path.equals("/api/tickets"))

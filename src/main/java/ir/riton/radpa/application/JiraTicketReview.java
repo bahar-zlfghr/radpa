@@ -101,6 +101,14 @@ public final class JiraTicketReview {
     }
   }
 
+  public String publicFollowUp(IntakeIssue issue) {
+    var context = new ReviewContext(issue.summary().key(), issue.summary().title(),
+        issue.description(), issue.replies().stream().map(reply -> reply.body()).toList());
+    if (json.valueToTree(context).toString().length() > MAX_CONTEXT_CHARS) return "";
+    var result = ai.reviewJiraTicket(context, List.of());
+    return result == null ? "" : result.followUp();
+  }
+
   private static ReviewContext context(AtlassianJiraReader.ReviewIssue source, List<String> comments) {
     return new ReviewContext(source.issue().summary().key(), source.issue().summary().title(),
         source.issue().description(), comments);

@@ -52,6 +52,20 @@
 .desk-ticket-header .actions { margin-block-start: 10px; }
 .desk-status { display: inline-flex; gap: 5px; align-items: center; }
 .desk-ticket-body { padding-block-start: 16px; }
+.jira-customer-message {
+  margin-block: 16px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.jira-customer-message > summary { cursor: pointer; font-weight: 600; }
+.jira-customer-message fieldset {
+  min-width: 0;
+  margin-block: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.jira-customer-message .field textarea { min-height: 78px; }
 .desk-workflow {
   display: flex;
   flex-wrap: wrap;

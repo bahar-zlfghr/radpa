@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 import ir.riton.radpa.application.JiraTicketReview;
+import ir.riton.radpa.application.JiraCustomerMessages;
 import ir.riton.radpa.application.RadpaService;
 import ir.riton.radpa.integration.jira.JiraReviewAuthorization;
 import java.net.URI;
@@ -20,7 +21,7 @@ class JiraReviewControllerTest {
     var authorization = mock(JiraReviewAuthorization.class);
     var review = mock(JiraTicketReview.class);
     var tickets = mock(RadpaService.class);
-    var controller = new JiraReviewController(authorization, review, tickets);
+    var controller = new JiraReviewController(authorization, review, tickets, mock(JiraCustomerMessages.class));
     var request = new MockHttpServletRequest();
     request.getSession().setAttribute(SessionController.SIGNED_IN, true);
     when(authorization.configured()).thenReturn(true);

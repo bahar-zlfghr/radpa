@@ -98,6 +98,8 @@ radpa:
       callback: ${RADPA_JIRA_REVIEW_CALLBACK:}
       cloud-id: ${RADPA_JIRA_REVIEW_CLOUD_ID:}
       statuses: ${RADPA_JIRA_REVIEW_STATUSES:تحویل به مشتری,بسته شده}
+      acknowledgement-status: ${RADPA_JIRA_REVIEW_ACKNOWLEDGEMENT_STATUS:منتظر تأیید کارشناس لایه یک پشتیبانی}
+      clarification-status: ${RADPA_JIRA_REVIEW_CLARIFICATION_STATUS:منتظر مشتری}
   openai:
     enabled: ${RADPA_OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}

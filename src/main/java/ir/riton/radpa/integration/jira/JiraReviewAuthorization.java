@@ -19,7 +19,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 @Component
 public final class JiraReviewAuthorization {
-  private static final String SCOPES = "read:jira-work read:servicedesk-request write:servicedesk-request";
+  private static final String SCOPES = "read:jira-work write:jira-work read:servicedesk-request write:servicedesk-request";
   private final String clientId, clientSecret, callback, site, cloudId;
   private final RestClient http;
 
