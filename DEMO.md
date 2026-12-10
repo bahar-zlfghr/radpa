@@ -6,32 +6,67 @@
 
 [تنظیم اتصال آزمایشی](README.md)
 
-## Local Elasticsearch and internal Jira comment
+## Local synthetic Elasticsearch data
 
-Run `scripts/seed-elastic-demo.sh` against the existing local Elasticsearch on
-port 9200. In Kibana Discover, use a data view for `radpa-demo-error-logs` with
-`@timestamp` as its time field. Search for `requestID: "radpa-demo-42"`.
+`docker compose up --build -d` starts Radpa, Elasticsearch, Kibana, and GitLab,
+then seeds deterministic synthetic logs, traces, and metrics. The seed uses
+stable demo document IDs, so rerunning it updates only the same `radpa-demo-*`
+records and does not delete other data.
+To reseed an already running local stack, run `scripts/seed-elastic-demo.sh`.
 
-Start Radpa with `RADPA_ELASTIC_URL=http://127.0.0.1:9200` and set
-`RADPA_JSM_URL` to the Jira Service Management base URL. Set `JIRA_EMAIL` and
-`JIRA_API_TOKEN` to the credentials of a Jira agent with permission to view
-the request and add internal comments. If Jira uses Radpa’s default port,
-set `RADPA_PORT` to a free port, such as `8782`.
+Open Kibana at `http://127.0.0.1:5601`. In Discover, create data views for
+`radpa-demo-error-logs`, `radpa-demo-traces`, and `radpa-demo-metrics`, each
+using `@timestamp` as its time field. Search logs and traces for
+`requestID: "radpa-demo-42"` or `request.id: "radpa-demo-42"`; search metrics
+for `service.name: invoice and service.environment: demo`.
 
-Create a test request in Jira Service Management with this line in its
+The matching synthetic request has a duplicate invoice-number error, a
+transaction and database span, and a CPU/memory baseline followed by a spike.
+An unrelated synthetic payments timeout is included to see how correlation
+filters exclude noise. These records are for UI and query-shape demos only; they
+do not represent production behavior or validate the root-cause analysis.
+
+For Radpa running inside this Compose stack, the Elastic URLs and three demo
+indexes are already configured. Jira and Oracle are external to this stack;
+the existing VirtualBox setup remains separate. Radpa does not poll Jira or
+capture evidence automatically. A real Jira-to-Elastic test needs a dedicated
+test Jira project and explicit connection settings; do not point it at a
+production Jira project.
+
+For a JSM test project, set `RADPA_JSM_URL`, `JIRA_EMAIL`, and
+`JIRA_API_TOKEN` in the local run configuration. The Jira account needs
+permission to read the test request, upload its evidence attachment, and add an
+internal comment. Evidence is queried and posted only when the support user
+presses the Jira evidence button. For Radpa run from the host, set
+`RADPA_ELASTIC_URL=http://127.0.0.1:9200` and the three demo index variables.
+
+Create a test request in Jira Service Management with a correlation ID in the
 description:
 
 ```text
 Request ID: radpa-demo-42
 ```
 
+`Trace ID: <id>` works as well. If the ticket has neither ID, provide all three
+fields so the search can use an unambiguous time fallback:
+
+```text
+Service: invoice
+Environment: test
+Occurred At: 2026-12-09T12:00:00Z
+```
+
 Sign in to Radpa as a Jira publisher or system administrator. Open
 «تیکت‌های جیرا», enter the test issue key in «بررسی لاگ تیکت», and select
-«جست‌وجو و ثبت کامنت داخلی». The summary should show the invoice-number
-uniqueness error. Verify that the comment appears as internal in Jira and that
-a second run reports the same comment ID.
+«جست‌وجو و ثبت کامنت داخلی». It searches only after the button is pressed.
+For a request or trace ID, it searches across the retained index without a time
+filter; for fallback matching, it uses the configured time window and rejects
+ambiguous matches. The internal Jira comment contains a summary and the full
+redacted evidence is attached as JSON. Verify that it is internal in Jira and
+that a second run reports the same comment ID without duplicating the comment.
 
-The search uses exact keyword matches on `requestID` and `log.level`. The
-demo mapping provides a ticket-safe `error.summary` field. Set
-`RADPA_ELASTIC_INDEX` to another index only if it uses that field contract and
-its summaries are approved for support tickets.
+The demo mapping makes `requestID` an exact keyword. The integration also
+checks the common `request.id`, `http.request.id`, `trace.id`, and `requestID`
+fields. It fails instead of publishing a partial snapshot when a result would
+exceed the 10,000-record query cap, the comment limit, or the attachment limit.
+The default allowed Jira statuses are `Open`, `New`, and `To Do`.

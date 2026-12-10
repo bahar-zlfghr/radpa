@@ -1,25 +1,43 @@
 package ir.riton.radpa.integration.jira;
 
+import static ir.riton.radpa.application.evidence.EvidenceCapturePorts.*;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import ir.riton.radpa.integration.elastic.ErrorLogSearch;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.OffsetDateTime;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.regex.Pattern;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
 
 @Component
-public final class JiraInternalComment {
+public final class JiraInternalComment implements JiraGateway {
   private static final String REQUEST = "/rest/servicedeskapi/request/{key}";
   private static final Pattern REQUEST_ID = Pattern.compile(
       "(?im)^[ \\t]*request[ _-]?id[ \\t]*[:=][ \\t]*([A-Za-z0-9._-]{1,128})[ \\t]*$");
+  private static final Pattern TRACE_ID = Pattern.compile(
+      "(?im)^[ \\t]*trace[ _-]?id[ \\t]*[:=][ \\t]*([A-Fa-f0-9-]{8,128})[ \\t]*$");
+  private static final Pattern SERVICE = Pattern.compile(
+      "(?im)^[ \\t]*service(?:[ _-]?name)?[ \\t]*[:=][ \\t]*([A-Za-z0-9._-]{1,128})[ \\t]*$");
+  private static final Pattern ENVIRONMENT = Pattern.compile(
+      "(?im)^[ \\t]*(?:environment|env)[ \\t]*[:=][ \\t]*([A-Za-z0-9._-]{1,64})[ \\t]*$");
+  private static final Pattern OCCURRED_AT = Pattern.compile(
+      "(?im)^[ \\t]*(?:occurred[ _-]?at|event[ _-]?time|timestamp)[ \\t]*[:=][ \\t]*([^\\r\\n]{1,80})[ \\t]*$");
   private final RestClient jira;
   private final ErrorLogSearch logs;
 
@@ -37,6 +55,104 @@ public final class JiraInternalComment {
 
   public boolean configured() {
     return jira != null && logs.configured();
+  }
+
+  @Override
+  public JiraTicket read(String key) {
+    requireConfigured();
+    try {
+      var request = jira.get().uri(REQUEST, key).retrieve().body(JsonNode.class);
+      if (request == null || !key.equals(request.path("issueKey").asText())) {
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "هویت تیکت در پاسخ جیرا تأیید نشد.");
+      }
+      String description = "";
+      for (JsonNode field : request.path("requestFieldValues")) {
+        if ("description".equals(field.path("fieldId").asText())) {
+          description = field.path("value").asText("");
+          break;
+        }
+      }
+      String requestId = single(REQUEST_ID, description, "Request ID");
+      String traceId = single(TRACE_ID, description, "Trace ID");
+      Instant occurredAt = timestamp(description);
+      // Ticket creation time is only a fallback for uncorrelated searches. For request/trace
+      // IDs, using it would incorrectly hide retained logs when support picks up a ticket late.
+      if (occurredAt == null && requestId == null && traceId == null
+          && request.path("createdDate").path("epochMillis").canConvertToLong()) {
+        occurredAt = Instant.ofEpochMilli(request.path("createdDate").path("epochMillis").asLong());
+      }
+      return new JiraTicket(key, requestId, traceId, single(SERVICE, description, "service"),
+          single(ENVIRONMENT, description, "environment"), occurredAt,
+          request.path("currentStatus").path("status").asText(""),
+          request.path("serviceDeskId").path("id").asText(request.path("serviceDeskId").asText("")));
+    } catch (RestClientException failure) {
+      throw upstreamFailure("ارتباط با Jira Service Management ناموفق بود.");
+    }
+  }
+
+  @Override
+  public Optional<PublishedComment> findExisting(String key, String marker) {
+    requireConfigured();
+    int start = 0;
+    try {
+      for (int page = 0; page < 20; page++) {
+        var result = jira.get().uri(REQUEST + "/comment?internal=true&public=false&start={start}&limit=50", key, start)
+            .retrieve().body(JsonNode.class);
+        if (result == null || !result.path("values").isArray()) break;
+        var comments = result.path("values");
+        for (JsonNode comment : comments) {
+          String body = comment.path("body").asText();
+          String id = comment.path("id").asText();
+          if (isInternal(comment) && body.startsWith(marker + "\n") && id.matches("[0-9]+")) {
+            return Optional.of(new PublishedComment(id, body, true));
+          }
+        }
+        if (result.path("isLastPage").asBoolean()) return Optional.empty();
+        if (comments.isEmpty()) break;
+        start += comments.size();
+      }
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "بررسی کامنت‌های داخلی قبلی کامل نشد.");
+    } catch (RestClientException failure) {
+      throw upstreamFailure("خواندن کامنت‌های داخلی Jira ناموفق بود.");
+    }
+  }
+
+  @Override
+  public PublishedComment addInternalEvidence(String key, String serviceDeskId, String body,
+      String filename, byte[] attachment) {
+    requireConfigured();
+    if (serviceDeskId == null || !serviceDeskId.matches("[0-9]{1,20}")) {
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+          "شناسهٔ پورتال سرویس Jira برای پیوست شواهد برنگشت.");
+    }
+    try {
+      var file = new ByteArrayResource(attachment) {
+        @Override public String getFilename() { return filename; }
+      };
+      MultiValueMap<String, Object> form = new LinkedMultiValueMap<>();
+      form.add("file", file);
+      var temporary = jira.post().uri("/rest/servicedeskapi/servicedesk/{id}/attachTemporaryFile", serviceDeskId)
+          .header("X-ExperimentalApi", "opt-in").header("X-Atlassian-Token", "no-check")
+          .contentType(MediaType.MULTIPART_FORM_DATA)
+          .body(form).retrieve().body(JsonNode.class);
+      String temporaryId = temporaryId(temporary);
+      if (!temporaryId.matches("[A-Za-z0-9._-]{1,128}")) {
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
+            "Jira شناسهٔ موقت پیوست را تأیید نکرد؛ چیزی به تیکت اضافه نشد.");
+      }
+      var posted = jira.post().uri(REQUEST + "/attachment", key)
+          .header("X-ExperimentalApi", "opt-in").header("X-Atlassian-Token", "no-check")
+          .body(Map.of("additionalComment", Map.of("body", body), "public", false,
+              "temporaryAttachmentIds", List.of(temporaryId)))
+          .retrieve().body(JsonNode.class);
+      JsonNode comment = posted == null ? null : posted.path("comment");
+      if (comment == null || !isInternal(comment) || !comment.path("id").asText().matches("[0-9]+")) {
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "جیرا داخلی بودن کامنت را تأیید نکرد.");
+      }
+      return new PublishedComment(comment.path("id").asText(), comment.path("body").asText(), false);
+    } catch (RestClientException failure) {
+      throw upstreamFailure("ارتباط با Jira یا ثبت کامنت داخلی تأیید نشد.");
+    }
   }
 
   public synchronized Result publish(String key) {
@@ -98,8 +214,52 @@ public final class JiraInternalComment {
     return ids.iterator().next();
   }
 
+  private static String temporaryId(JsonNode response) {
+    if (response == null) return "";
+    JsonNode values = response.path("temporaryAttachments");
+    if (values.isArray() && !values.isEmpty()) return values.get(0).path("temporaryAttachmentId").asText("");
+    if (response.isArray() && !response.isEmpty()) return response.get(0).path("temporaryAttachmentId").asText("");
+    return response.path("temporaryAttachmentId").asText("");
+  }
+
+  private static String single(Pattern pattern, String text, String field) {
+    var values = new LinkedHashSet<String>();
+    pattern.matcher(text).results().forEach(match -> values.add(match.group(1).strip()));
+    if (values.size() > 1) {
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+          "مقدار " + field + " در شرح تیکت متعارض است.");
+    }
+    return values.stream().findFirst().orElse(null);
+  }
+
+  private static Instant timestamp(String description) {
+    String value = single(OCCURRED_AT, description, "زمان رخداد");
+    if (value == null) return null;
+    try {
+      return OffsetDateTime.parse(value).toInstant();
+    } catch (RuntimeException ignored) {
+      try {
+        return Instant.parse(value);
+      } catch (RuntimeException invalid) {
+        throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+            "زمان رخداد باید ISO-8601 همراه منطقهٔ زمانی باشد.");
+      }
+    }
+  }
+
   private static boolean isInternal(JsonNode comment) {
     return comment.path("public").isBoolean() && !comment.path("public").asBoolean();
+  }
+
+  private void requireConfigured() {
+    if (jira == null) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+          "نشانی و حساب کارشناس Jira Service Management تنظیم نشده‌اند.");
+    }
+  }
+
+  private static ResponseStatusException upstreamFailure(String message) {
+    return new ResponseStatusException(HttpStatus.BAD_GATEWAY, message);
   }
 
   private static Result result(String key, String requestId, JsonNode comment, boolean alreadyPosted) {

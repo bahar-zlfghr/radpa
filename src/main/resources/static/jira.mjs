@@ -169,7 +169,7 @@ function jiraLogView(esc) {
     return `
     <section class="panel" aria-labelledby="jira-log-title">
       <h2 id="jira-log-title">بررسی لاگ تیکت</h2>
-      <p>ردپا Request ID را از خط جداگانهٔ شرح تیکت می‌خواند و خلاصهٔ خطا را در کامنت داخلی همان تیکت ثبت می‌کند.</p>
+      <p>با درخواست دستی، ردپا لاگ‌ها، traceها و متریک‌های مرتبط را از Elasticsearch می‌خواند و در کامنت داخلی Jira همراه پیوست کامل شواهد ثبت می‌کند. در شرح تیکت Request ID یا Trace ID بگذارید؛ بدون شناسه، Service، Environment و زمان رخداد لازم است.</p>
       ${!internalCommentsConfigured ? '<p class="notice">برای ثبت کامنت داخلی، اتصال Jira Service Management و Elasticsearch را تنظیم کنید.</p>' : ""}
       <form id="jira-log-form" class="settings-line">
         <div class="field">

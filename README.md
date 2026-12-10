@@ -8,6 +8,25 @@
 
 از فایل `.env.example` یک کپی با نام `.env` بسازید، مقادیر اتصال را در آن تنظیم کنید و در **Run → Edit Configurations → Environment variables** مسیر فایل `.env` را انتخاب کنید. فایل `.env` در Git نادیده گرفته می‌شود.
 
+### اجرای دمو با Docker Compose
+
+در ریشهٔ مخزن اجرا کنید:
+
+```bash
+docker compose up --build -d
+```
+
+این دستور Radpa، Elasticsearch، Kibana و GitLab را بالا می‌آورد و دادهٔ ساختگی لاگ، تریس و متریک دمو را در Elasticsearch می‌سازد. Jira و Oracle در این Compose نیستند؛ اتصال‌های بیرونی و کانفیگ VirtualBox آن‌ها مستقل می‌ماند. پورت‌ها فقط روی loopback سیستم میزبان منتشر می‌شوند. این رمزها فقط برای دمو روی سیستم محلی هستند؛ پیش از هر نوع انتشار باید تغییر کنند.
+
+| سرویس | نشانی | ورود دمو |
+|---|---|---|
+| Radpa | <http://127.0.0.1:8781> | `sysadmin` / `radpa-demo-only` |
+| Elasticsearch | <http://127.0.0.1:9200> | بدون ورود در محیط محلی |
+| Kibana | <http://127.0.0.1:5601> | بدون ورود در محیط محلی |
+| GitLab | <http://127.0.0.1:8929> | رمز اولیه را از volume کانتینر بگیرید |
+
+حساب ناشر Jira در Radpa هم با نام `publisher` و رمز `radpa-demo-only` ساخته می‌شود. در صفحهٔ GitLab، رمز اولیهٔ مدیر را بلافاصله پس از نصب با `docker compose exec gitlab grep 'Password:' /etc/gitlab/initial_root_password` بخوانید؛ GitLab فایل رمز اولیه را پس از نخستین راه‌اندازی مجددی که از ۲۴ ساعت گذشته باشد حذف می‌کند. داده‌ها در volumeهای Docker نگه‌داری می‌شوند. `docker compose down` سرویس‌ها را متوقف می‌کند و داده‌ها را نگه می‌دارد؛ `docker compose down -v` volumeها و داده‌ها را حذف می‌کند.
+
 ### حساب‌های محلی
 
 در حالت محلی، ردپا هنگام راه‌اندازی حساب‌های اختیاری را از تنظیمات چهار نقش در بخش radpa.auth می‌سازد. برای ساخت حساب پیش‌فرض sysadmin، متغیر RADPA_SYSTEM_ADMIN_PASSWORD را تنظیم کنید. اگر حساب از قبل ساخته شده باشد، همان رمز قبلی معتبر است.

@@ -65,7 +65,12 @@ radpa:
         jira-publisher: ${RADPA_OIDC_GROUP_JIRA_PUBLISHER:radpa-jira-publisher}
   elastic:
     url: ${RADPA_ELASTIC_URL:}
+    api-key: ${RADPA_ELASTIC_API_KEY:}
     index: ${RADPA_ELASTIC_INDEX:radpa-demo-error-logs}
+    logs-index: ${RADPA_ELASTIC_LOGS_INDEX:${RADPA_ELASTIC_INDEX:radpa-demo-error-logs}}
+    traces-index: ${RADPA_ELASTIC_TRACES_INDEX:}
+    metrics-index: ${RADPA_ELASTIC_METRICS_INDEX:}
+    window-minutes: ${RADPA_ELASTIC_WINDOW_MINUTES:5}
   jira:
     servicedesk-url: ${RADPA_JSM_URL:}
     history-file: ${RADPA_JIRA_HISTORY_FILE:}
@@ -79,6 +84,9 @@ radpa:
     auth-mode: ${RADPA_JIRA_AUTH_MODE:basic}
     username: ${RADPA_JIRA_USERNAME:${JIRA_EMAIL:}}
     token: ${JIRA_API_TOKEN:}
+    evidence-eligible-statuses: ${RADPA_JIRA_EVIDENCE_ELIGIBLE_STATUSES:Open,New,To Do}
+    evidence-comment-max-chars: ${RADPA_JIRA_EVIDENCE_COMMENT_MAX_CHARS:28000}
+    evidence-max-attachment-bytes: ${RADPA_JIRA_EVIDENCE_MAX_ATTACHMENT_BYTES:52428800}
   openai:
     enabled: ${RADPA_OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}

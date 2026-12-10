@@ -1,23 +1,70 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-elastic="http://127.0.0.1:9200"
-index="radpa-demo-error-logs"
-if ! curl --silent --fail --head "$elastic/$index" >/dev/null; then
-  curl --silent --show-error --fail-with-body -X PUT "$elastic/$index" \
-    -H 'Content-Type: application/json' --data-binary @- <<'JSON'
-{"mappings":{"properties":{"@timestamp":{"type":"date"},"requestID":{"type":"keyword"},"log":{"properties":{"level":{"type":"keyword"}}}}}}
-JSON
-fi
+elastic="${ELASTIC_URL:-http://127.0.0.1:9200}"
+logs_index="radpa-demo-error-logs"
+traces_index="radpa-demo-traces"
+metrics_index="radpa-demo-metrics"
 
-response=$(curl --silent --show-error --fail-with-body -X POST "$elastic/$index/_bulk?refresh=wait_for" \
-  -H 'Content-Type: application/x-ndjson' --data-binary @- <<EOF_DATA
+ensure_index() {
+  local name="$1" mapping="$2"
+  if ! curl --silent --fail "$elastic/$name" >/dev/null; then
+    curl --silent --show-error --fail-with-body -X PUT "$elastic/$name" \
+      -H 'Content-Type: application/json' --data-binary "$mapping" >/dev/null
+  fi
+}
+
+seed_bulk() {
+  local name="$1" documents="$2" response
+  response=$(curl --silent --show-error --fail-with-body -X POST \
+    "$elastic/$name/_bulk?refresh=wait_for" -H 'Content-Type: application/x-ndjson' \
+    --data-binary "$documents"$'\n')
+  if [[ "$response" != *'"errors":false'* ]]; then
+    printf '%s\n' "$response" >&2
+    echo "Elasticsearch rejected one or more demo documents in $name" >&2
+    exit 1
+  fi
+}
+
+ensure_index "$logs_index" '{"mappings":{"properties":{"@timestamp":{"type":"date"},"requestID":{"type":"keyword"},"trace":{"properties":{"id":{"type":"keyword"}}},"log":{"properties":{"level":{"type":"keyword"}}}}}}'
+ensure_index "$traces_index" '{"mappings":{"properties":{"@timestamp":{"type":"date"},"request":{"properties":{"id":{"type":"keyword"}}},"trace":{"properties":{"id":{"type":"keyword"}}},"service":{"properties":{"name":{"type":"keyword"},"environment":{"type":"keyword"}}}}}}'
+ensure_index "$metrics_index" '{"mappings":{"properties":{"@timestamp":{"type":"date"},"service":{"properties":{"name":{"type":"keyword"},"environment":{"type":"keyword"}}}}}}'
+
+now_epoch=$(date -u +%s)
+event_time=$(date -u -d "@$now_epoch" +%Y-%m-%dT%H:%M:%SZ)
+baseline_time=$(date -u -d "@$((now_epoch - 240))" +%Y-%m-%dT%H:%M:%SZ)
+
+logs=$(cat <<EOF_DATA
+{"index":{"_id":"invoice-start"}}
+{"@timestamp":"$event_time","requestID":"radpa-demo-42","trace":{"id":"radpa-demo-trace-42"},"service":{"name":"invoice","environment":"demo"},"log":{"level":"info"},"message":"شروع ذخیرهٔ فاکتور ساختگی"}
 {"index":{"_id":"invoice-error"}}
-{"@timestamp":"$(date -u +%FT%TZ)","requestID":"radpa-demo-42","log":{"level":"error"},"service":{"name":"invoice"},"error":{"type":"SQLIntegrityConstraintViolationException","summary":"ذخیرهٔ فاکتور به دلیل تکراری بودن شمارهٔ فاکتور و نقض محدودیت یکتایی رد شد."}}
-{"index":{"_id":"invoice-info"}}
-{"@timestamp":"$(date -u +%FT%TZ)","requestID":"radpa-demo-42","log":{"level":"info"},"service":{"name":"invoice"},"message":"شروع ذخیرهٔ فاکتور"}
+{"@timestamp":"$event_time","requestID":"radpa-demo-42","trace":{"id":"radpa-demo-trace-42"},"service":{"name":"invoice","environment":"demo"},"log":{"level":"error"},"event":{"outcome":"failure"},"error":{"type":"SQLIntegrityConstraintViolationException","summary":"ذخیرهٔ فاکتور ساختگی به دلیل شمارهٔ تکراری و نقض محدودیت یکتایی رد شد.","stack_trace":"ir.riton.invoice.InvoiceRepository.save(InvoiceRepository.java:84)\\norg.hibernate.exception.ConstraintViolationException: duplicate invoice number"}}
 {"index":{"_id":"unrelated-error"}}
-{"@timestamp":"$(date -u +%FT%TZ)","requestID":"radpa-demo-99","log":{"level":"error"},"service":{"name":"payments"},"error":{"type":"TimeoutException","summary":"پاسخ سرویس پرداخت در مهلت مقرر دریافت نشد."}}
+{"@timestamp":"$event_time","requestID":"radpa-demo-99","trace":{"id":"radpa-demo-trace-99"},"service":{"name":"payments","environment":"demo"},"log":{"level":"error"},"error":{"type":"TimeoutException","summary":"پاسخ ساختگی سرویس پرداخت در مهلت مقرر دریافت نشد."}}
 EOF_DATA
 )
-python3 -c 'import json, sys; data = json.load(sys.stdin); sys.exit("Elasticsearch rejected one or more demo documents") if data["errors"] else print("Seeded three demo logs in radpa-demo-error-logs")' <<<"$response"
+
+traces=$(cat <<EOF_DATA
+{"index":{"_id":"invoice-transaction"}}
+{"@timestamp":"$event_time","request":{"id":"radpa-demo-42"},"trace":{"id":"radpa-demo-trace-42"},"service":{"name":"invoice","environment":"demo"},"transaction":{"name":"POST /invoices","duration":{"us":1675000}},"event":{"outcome":"failure"},"error":{"type":"SQLIntegrityConstraintViolationException","message":"duplicate invoice number","stack_trace":"InvoiceRepository.save(InvoiceRepository.java:84)\\nInvoiceService.create(InvoiceService.java:51)"}}
+{"index":{"_id":"invoice-db-span"}}
+{"@timestamp":"$event_time","request":{"id":"radpa-demo-42"},"trace":{"id":"radpa-demo-trace-42"},"service":{"name":"invoice","environment":"demo"},"span":{"id":"radpa-demo-span-db","name":"INSERT invoices","duration":{"us":1620000}},"event":{"outcome":"failure"},"error":{"type":"ConstraintViolationException","message":"unique constraint violated"}}
+{"index":{"_id":"unrelated-transaction"}}
+{"@timestamp":"$event_time","request":{"id":"radpa-demo-99"},"trace":{"id":"radpa-demo-trace-99"},"service":{"name":"payments","environment":"demo"},"transaction":{"name":"POST /payments","duration":{"us":500000}},"event":{"outcome":"failure"},"error":{"type":"TimeoutException","message":"synthetic timeout"}}
+EOF_DATA
+)
+
+metrics=$(cat <<EOF_DATA
+{"index":{"_id":"invoice-metrics-baseline"}}
+{"@timestamp":"$baseline_time","service":{"name":"invoice","environment":"demo"},"metricset":{"name":"system"},"system":{"cpu":{"total":{"pct":0.14}},"memory":{"actual":{"used":{"bytes":536870912,"pct":0.28}}}},"jvm":{"memory":{"heap":{"used":536870912,"max":2147483648}},"gc":{"collection":{"count":4}}}}
+{"index":{"_id":"invoice-metrics-at-error"}}
+{"@timestamp":"$event_time","service":{"name":"invoice","environment":"demo"},"metricset":{"name":"system"},"system":{"cpu":{"total":{"pct":0.91}},"memory":{"actual":{"used":{"bytes":1503238553,"pct":0.79}}}},"jvm":{"memory":{"heap":{"used":1610612736,"max":2147483648}},"gc":{"collection":{"count":22}}}}
+{"index":{"_id":"payments-metrics"}}
+{"@timestamp":"$event_time","service":{"name":"payments","environment":"demo"},"metricset":{"name":"system"},"system":{"cpu":{"total":{"pct":0.35}},"memory":{"actual":{"used":{"bytes":805306368,"pct":0.41}}}},"jvm":{"memory":{"heap":{"used":805306368,"max":2147483648}},"gc":{"collection":{"count":7}}}}
+EOF_DATA
+)
+
+seed_bulk "$logs_index" "$logs"
+seed_bulk "$traces_index" "$traces"
+seed_bulk "$metrics_index" "$metrics"
+echo "Seeded synthetic logs, traces, and metrics for Request ID radpa-demo-42."

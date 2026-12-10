@@ -1,8 +1,10 @@
 /target/
 /data/
 .env
-.env.example
+.env.*
 !.env.example
+/.openidea/
+/docker/jira-oracle/
 /.idea/
 /.preview/
 /.presentation-build/

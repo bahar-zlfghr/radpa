@@ -1,0 +1,10 @@
+.git
+.env
+.env.*
+.openidea
+docker/jira-oracle
+data
+target
+*.log
+*.sqlite
+*.sqlite-*
