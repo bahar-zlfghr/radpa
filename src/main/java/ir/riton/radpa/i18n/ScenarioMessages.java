@@ -18,9 +18,13 @@ public final class ScenarioMessages {
     return bundle("jira-review").getString(key);
   }
 
+  public static String jiraEmail(String key) {
+    return bundle("jira-email").getString(key);
+  }
+
   public static Map<String, String> workspace() {
     Map<String, String> messages = new LinkedHashMap<>();
-    for (String scenario : new String[]{JIRA_DESK, "jira-review", "workspace", "tickets", "knowledge", "evaluation", "users", "settings"}) {
+    for (String scenario : new String[]{JIRA_DESK, "jira-review", "jira-email", "workspace", "tickets", "knowledge", "evaluation", "users", "settings"}) {
       ResourceBundle bundle = bundle(scenario);
       for (String key : bundle.keySet()) {
         messages.put(scenario + "." + key, bundle.getString(key));

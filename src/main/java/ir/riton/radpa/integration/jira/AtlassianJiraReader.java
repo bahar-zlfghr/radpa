@@ -116,6 +116,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     var statuses = new LinkedHashSet<String>();
     var products = new LinkedHashSet<String>();
     var customers = new LinkedHashSet<String>();
+    var priorities = new LinkedHashSet<String>();
     var fields = getDeskFields();
     var allowedValues = new HashMap<String, Set<String>>();
     if (!fields.product().isBlank()) allowedValues.put(fields.product(), products);
@@ -136,6 +137,10 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
         try {
           forEachPage(endpoint("issue", "createmeta", key, "issuetypes", typeId), "fields", field -> {
             String id = field.path("fieldId").asText(field.path("key").asText());
+            if ("priority".equals(id)) {
+              for (var option : field.path("allowedValues")) addAllowedOption(priorities, option);
+              return;
+            }
             var options = allowedValues.get(id);
             if (options != null && field.path("allowedValues").isArray()) {
               seenFields.add(id);
@@ -149,7 +154,8 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
       }
     }
     return new DeskOptions(List.copyOf(products), List.copyOf(customers), List.copyOf(types),
-        List.copyOf(projects), List.copyOf(statuses), complete && (types.isEmpty() || seenFields.size() == 2));
+        List.copyOf(projects), List.copyOf(statuses), List.copyOf(priorities),
+        complete && (types.isEmpty() || seenFields.size() == 2));
   }
 
   private List<JsonNode> deskProjects() {
@@ -222,12 +228,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
       if (desk == null) {
         issues.add(basic);
       } else {
-        var fields = item.path("fields");
-        var project = fields.path("project");
-        issues.add(new Summary(basic.key(), basic.title(), basic.status(),
-            display(fields.path(desk.product())), display(fields.path("priority")), display(fields.path("issuetype")),
-            project.path("name").asText(project.path("key").asText()), display(fields.path(desk.customers())),
-            browseUrl(basic.key()), "done".equals(fields.path("status").path("statusCategory").path("key").asText())));
+        issues.add(deskSummary(basic, item.path("fields"), desk));
       }
     }
     String next = cloud ? result.path("nextPageToken").asText("") : "";
@@ -235,6 +236,15 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
       next = Long.toString((long) offset + issues.size());
     }
     return new Page(List.copyOf(issues), next.isBlank() || next.equals(cursor) ? null : next);
+  }
+
+  private Summary deskSummary(Summary basic, JsonNode fields, DeskFields desk) {
+    var project = fields.path("project");
+    return new Summary(basic.key(), basic.title(), basic.status(),
+        display(fields.path(desk.product())), display(fields.path("priority")), display(fields.path("issuetype")),
+        project.path("name").asText(project.path("key").asText()), display(fields.path(desk.customers())),
+        labels(fields.path("labels")), browseUrl(basic.key()),
+        "done".equals(fields.path("status").path("statusCategory").path("key").asText()));
   }
 
   private DeskFields getDeskFields() {
@@ -273,9 +283,15 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     return field.asText("");
   }
 
+  private static List<String> labels(JsonNode value) {
+    if (!value.isArray()) return List.of();
+    return StreamSupport.stream(value.spliterator(), false).filter(JsonNode::isTextual)
+        .map(JsonNode::textValue).filter(label -> !label.isBlank()).toList();
+  }
+
   private record DeskFields(String product, String customers, long loadedAt) {
     String query() {
-      return "summary,status,priority,issuetype,project"
+      return "summary,status,priority,issuetype,project,labels"
           + (product.isEmpty() ? "" : "," + product) + (customers.isEmpty() ? "" : "," + customers);
     }
   }
@@ -283,32 +299,91 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
   public record ReviewIssue(IntakeIssue issue, List<String> comments) {}
 
   public ReviewIssue reviewIssue(String key) {
-    var result = readIssue(key, "summary,status,description,project");
+    var result = readIssue(key, "summary,status,description,project,reporter,issuetype");
     var fields = result.path("fields");
     var summary = summary(result);
     String id = result.path("id").asText();
     String projectType = fields.path("project").path("projectTypeKey").asText();
     if (id.isBlank() || !key.equals(summary.key())) throw upstreamFailure();
     List<String> comments = new ArrayList<>();
+    List<CustomerReply> replies = new ArrayList<>();
+    var reporter = actorId(fields.path("reporter"));
     if ("service_desk".equals(projectType)) {
       visitRequestComments(key, entries -> {
-        for (var entry : entries) comments.add(text(entry.path("body")));
+        for (var entry : entries) {
+          String body = text(entry.path("body"));
+          comments.add(body);
+          var author = entry.path("author");
+          var replyId = entry.path("id").asText();
+          if (!reporter.isBlank() && reporter.equals(actorId(author)) && entry.path("public").asBoolean()
+              && !replyId.isBlank() && !body.isBlank()) {
+            replies.add(new CustomerReply(replyId, author.path("displayName").asText(), body,
+                commentTime(entry.path("created").path("iso8601").asText())));
+          }
+        }
         return false;
       });
     } else {
       forEachPage(endpoint("issue", key, "comment"), "comments",
           entry -> comments.add(text(entry.path("body"))));
     }
+    var status = fields.path("status");
     return new ReviewIssue(new IntakeIssue(id, summary, text(fields.path("description")),
-        fields.path("status").path("id").asText(), false, List.of(), browseUrl(key), projectType),
+        status.path("id").asText(), "done".equals(status.path("statusCategory").path("key").asText()),
+        replies.stream().sorted(Comparator.comparing(CustomerReply::created)).toList(), browseUrl(key), projectType),
         List.copyOf(comments));
   }
 
+  public JsonNode customerMessageIssue(String key, String issueId) {
+    var issue = readIssue(key, "status,project");
+    if (!issueId.equals(issue.path("id").asText())
+        || !"service_desk".equals(issue.path("fields").path("project").path("projectTypeKey").asText()))
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraReview("sourceMismatch"));
+    return issue.path("fields").path("status");
+  }
+
+  public boolean publishCustomerMessage(String key, String body) {
+    var posted = client.post().uri(reviewCommentsEndpoint(key).build().toUri())
+        .contentType(MediaType.APPLICATION_JSON).body(Map.of("public", true, "body", body))
+        .retrieve().body(JsonNode.class);
+    return posted != null && posted.path("public").asBoolean() && !posted.path("id").asText().isBlank();
+  }
+
+  public void transitionCustomerMessage(String key, String issueId, String target) {
+    var status = customerMessageIssue(key, issueId);
+    if (matchesStatus(status, target)) return;
+    if (closedCustomerMessageIssue(status)) throw upstreamFailure();
+    var transitions = array(get(endpoint("issue", key, "transitions").build().toUri()), "transitions");
+    var available = StreamSupport.stream(transitions.spliterator(), false)
+        .filter(row -> matchesStatus(row.path("to"), target))
+        .map(row -> row.path("id").asText()).filter(id -> !id.isBlank()).toList();
+    if (available.size() != 1) throw upstreamFailure();
+    client.post().uri(endpoint("issue", key, "transitions").build().toUri())
+        .contentType(MediaType.APPLICATION_JSON).body(Map.of("transition", Map.of("id", available.getFirst())))
+        .retrieve().toBodilessEntity();
+  }
+
+  public static boolean closedCustomerMessageIssue(JsonNode status) {
+    return "done".equals(status.path("statusCategory").path("key").asText());
+  }
+
+  private static boolean matchesStatus(JsonNode status, String target) {
+    return target.equals(status.path("id").asText()) || target.equalsIgnoreCase(status.path("name").asText());
+  }
+
   public List<String> reviewCandidates(String key, List<String> statuses, List<String> terms) {
+    return reviewCandidates(key, statuses, terms, "");
+  }
+
+  public List<String> supportReviewCandidates(String key, List<String> statuses, List<String> terms) {
+    return reviewCandidates(key, statuses, terms, " AND issuetype = " + jqlLiteral("Support"));
+  }
+
+  private List<String> reviewCandidates(String key, List<String> statuses, List<String> terms, String typeFilter) {
     if (!validKey(key) || statuses.isEmpty() || terms.isEmpty()) return List.of();
     String allowed = statuses.stream().map(AtlassianJiraReader::jqlLiteral).collect(Collectors.joining(", "));
     String textFilter = terms.stream().map(term -> "text ~ " + jqlLiteral(term)).collect(Collectors.joining(" OR "));
-    String jql = "key != " + jqlLiteral(key) + " AND status IN (" + allowed + ") AND (" + textFilter
+    String jql = "key != " + jqlLiteral(key) + " AND status IN (" + allowed + ")" + typeFilter + " AND (" + textFilter
         + ") ORDER BY updated DESC";
     var uri = endpoint("search", "jql").queryParam("jql", "{jql}").queryParam("fields", "summary")
         .queryParam("maxResults", 8).encode().buildAndExpand(jql).toUri();
@@ -364,7 +439,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
 
   @Override
   public Issue read(String key) {
-    var result = readIssue(key, "summary,status,description");
+    var result = readIssue(key, "summary,status,description,issuetype");
     var summary = summary(result);
     var browse = browseUrl(summary.key());
     String description = text(result.path("fields").path("description"));
@@ -378,7 +453,21 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
 
   @Override
   public IntakeIssue readForIntake(String key) {
-    var issue = readIssue(key, "summary,status,description,reporter,project");
+    return readForIntake(key, false);
+  }
+
+  @Override
+  public IntakeIssue readForIntake(String key, boolean includeNotificationFields) {
+    DeskFields desk = null;
+    if (includeNotificationFields) {
+      try {
+        desk = getDeskFields();
+      } catch (ResponseStatusException ignored) {
+        // Optional notification metadata can be picked up on a subsequent intake poll.
+      }
+    }
+    var issue = readIssue(key, desk == null ? "summary,status,description,reporter,project"
+        : desk.query() + ",description,reporter,created");
     var fields = issue.path("fields");
     var status = fields.path("status");
     var reporter = actorId(fields.path("reporter"));
@@ -388,8 +477,18 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     boolean closed = "done".equals(status.path("statusCategory").path("key").asText());
     var replies = reporter.isBlank() ? List.<CustomerReply>of() : customerReplies(key, reporter, projectType);
     var summary = summary(issue);
+    if (desk != null) summary = deskSummary(summary, fields, desk);
+    String created = fields.path("created").asText();
+    Instant createdAt = Instant.EPOCH;
+    if (!created.isBlank()) {
+      try {
+        createdAt = commentTime(created);
+      } catch (ResponseStatusException ignored) {
+        // A missing or unreadable creation date excludes the ticket from notification.
+      }
+    }
     return new IntakeIssue(issueId, summary, text(fields.path("description")),
-        status.path("id").asText(), closed, replies, browseUrl(summary.key()), projectType);
+        status.path("id").asText(), closed, replies, browseUrl(summary.key()), projectType, createdAt);
   }
 
   private URI browseUrl(String key) {
@@ -502,7 +601,9 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     String key = issue.path("key").asText();
     if (!validKey(key) || !issue.path("fields").isObject()) throw upstreamFailure();
     var fields = issue.path("fields");
-    return new Summary(key, fields.path("summary").asText(), fields.path("status").path("name").asText());
+    var status = fields.path("status");
+    return new Summary(key, fields.path("summary").asText(), status.path("name").asText(),
+        "", "", display(fields.path("issuetype")), "", "", List.of(), null, closedCustomerMessageIssue(status));
   }
 
   private static boolean validKey(String key) {

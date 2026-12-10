@@ -36,8 +36,8 @@ public final class PermissionCatalog {
     if (path.matches("/api/admin/users/[^/]+/(role|roles)") && method.equals("PUT")) return "USERS_MANAGE";
     if (path.equals("/api/state") && method.equals("GET")) return "TICKETS_READ";
     if (path.matches("/api/tickets/[^/]+/jira") && method.equals("GET")) return "TICKETS_READ";
-    if (path.equals("/api/jira-review/session") && method.equals("GET")
-        || path.matches("/api/tickets/[^/]+/jira-review") && method.equals("POST")) return "TICKETS_WRITE";
+    if (jiraReviewMethod(path, method)) return "TICKETS_WRITE";
+    if (path.equals("/api/jira-email/settings") && Set.of("GET", "PUT").contains(method)) return "TICKETS_READ";
     if (path.equals("/api/tickets") && method.equals("POST")) return "TICKETS_WRITE";
     if (path.matches("/api/tickets/[^/]+/(analyze|start|handover|reply|resolve)") && method.equals("POST")) return "TICKETS_WRITE";
     if (path.matches("/api/knowledge/[^/]+/(review|revoke)") && method.equals("POST")) return "KNOWLEDGE_REVIEW";
@@ -55,7 +55,15 @@ public final class PermissionCatalog {
   }
 
   public static boolean jiraReviewEndpoint(String path) {
-    return path.equals("/api/jira-review/session") || path.matches("/api/tickets/[^/]+/jira-review");
+    return jiraReviewMethod(path, "GET") || jiraReviewMethod(path, "POST") || jiraReviewMethod(path, "PUT");
+  }
+
+  public static boolean jiraReviewMethod(String path, String method) {
+    return path.equals("/api/jira-review/session") && method.equals("GET")
+        || path.equals("/api/jira-review/message-settings") && Set.of("GET", "PUT").contains(method)
+        || path.matches("/api/jira-review/features/[^/]+") && method.equals("POST")
+        || path.matches("/api/tickets/[^/]+/jira-review") && method.equals("POST")
+        || path.matches("/api/tickets/[^/]+/jira-review/customer-message") && Set.of("GET", "POST").contains(method);
   }
 
   public record PermissionView(String key, String label) {}
