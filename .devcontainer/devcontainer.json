@@ -1,0 +1,19 @@
+{
+  "name": "Radpa Java 21",
+  "image": "mcr.microsoft.com/devcontainers/java:1-21-bookworm",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  },
+  "forwardPorts": [8781, 5601, 9200],
+  "portsAttributes": {
+    "8781": { "label": "Radpa application", "onAutoForward": "openBrowser" },
+    "5601": { "label": "Kibana", "onAutoForward": "notify" },
+    "9200": { "label": "Elasticsearch", "onAutoForward": "silent" }
+  },
+  "postStartCommand": "docker compose up -d elasticsearch kibana",
+  "customizations": {
+    "vscode": {
+      "extensions": ["vmware.vscode-spring-boot", "vscjava.vscode-java-pack"]
+    }
+  }
+}
