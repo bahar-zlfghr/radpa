@@ -190,12 +190,16 @@ public final class ErrorLogSearch implements EvidenceSource {
     var filters = new ArrayList<Map<String, Object>>();
     if (criteria.hasCorrelationId()) {
       var correlationIds = new ArrayList<Map<String, Object>>();
-      if (criteria.requestId() != null) {
-        correlationIds.add(Map.of("term", Map.of("request.id", criteria.requestId())));
-        correlationIds.add(Map.of("term", Map.of("http.request.id", criteria.requestId())));
-        correlationIds.add(Map.of("term", Map.of("requestID", criteria.requestId())));
+      var identifiers = new LinkedHashSet<String>();
+      if (criteria.requestId() != null) identifiers.add(criteria.requestId());
+      if (criteria.traceId() != null) identifiers.add(criteria.traceId());
+      // Jira labels are inconsistent: reqId values in Discover exports may be stored under trace.id.
+      // Search exact values across the allowlisted correlation fields instead of trusting the label.
+      for (String identifier : identifiers) {
+        for (String field : List.of("request.id", "http.request.id", "requestID", "trace.id")) {
+          correlationIds.add(Map.of("term", Map.of(field, identifier)));
+        }
       }
-      if (criteria.traceId() != null) correlationIds.add(Map.of("term", Map.of("trace.id", criteria.traceId())));
       filters.add(Map.of("bool", Map.of("should", correlationIds, "minimum_should_match", 1)));
     } else {
       filters.add(Map.of("term", Map.of("service.name", criteria.service())));

@@ -67,8 +67,8 @@ radpa:
   elastic:
     url: ${RADPA_ELASTIC_URL:}
     api-key: ${RADPA_ELASTIC_API_KEY:}
-    index: ${RADPA_ELASTIC_INDEX:logs-*}
-    logs-index: ${RADPA_ELASTIC_LOGS_INDEX:${RADPA_ELASTIC_INDEX:logs-*}}
+    index: ${RADPA_ELASTIC_INDEX:logs-*,radpa-discover-csv-*}
+    logs-index: ${RADPA_ELASTIC_LOGS_INDEX:${RADPA_ELASTIC_INDEX:logs-*,radpa-discover-csv-*}}
     traces-index: ${RADPA_ELASTIC_TRACES_INDEX:}
     metrics-index: ${RADPA_ELASTIC_METRICS_INDEX:}
     window-minutes: ${RADPA_ELASTIC_WINDOW_MINUTES:5}

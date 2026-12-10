@@ -40,10 +40,15 @@ public final class EvidenceCapturePorts {
       String environment,
       Instant occurredAt,
       String jiraStatus,
-      String serviceDeskId) {
+      String serviceDeskId,
+      String description) {
+    public JiraTicket(String issueKey, String requestId, String traceId, String service,
+        String environment, Instant occurredAt, String jiraStatus, String serviceDeskId) {
+      this(issueKey, requestId, traceId, service, environment, occurredAt, jiraStatus, serviceDeskId, "");
+    }
     public JiraTicket(String issueKey, String requestId, String traceId, String service,
         String environment, Instant occurredAt, String jiraStatus) {
-      this(issueKey, requestId, traceId, service, environment, occurredAt, jiraStatus, null);
+      this(issueKey, requestId, traceId, service, environment, occurredAt, jiraStatus, null, "");
     }
     public String marker() {
       String correlation = requestId != null ? "request:" + requestId

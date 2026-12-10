@@ -30,9 +30,9 @@ import org.springframework.web.server.ResponseStatusException;
 public final class JiraInternalComment implements JiraGateway {
   private static final String REQUEST = "/rest/servicedeskapi/request/{key}";
   private static final Pattern REQUEST_ID = Pattern.compile(
-      "(?im)^[ \\t]*request[ _-]?id[ \\t]*[:=][ \\t]*([A-Za-z0-9._-]{1,128})[ \\t]*$");
+      "(?i)\\breq(?:uest)?[ _-]?id\\b[ \\t]*[:=][ \\t]*([A-Za-z0-9._:-]{1,128})");
   private static final Pattern TRACE_ID = Pattern.compile(
-      "(?im)^[ \\t]*trace[ _-]?id[ \\t]*[:=][ \\t]*([A-Fa-f0-9-]{8,128})[ \\t]*$");
+      "(?i)\\btrace[ _-]?id\\b[ \\t]*[:=][ \\t]*([A-Fa-f0-9-]{8,128})");
   private static final Pattern SERVICE = Pattern.compile(
       "(?im)^[ \\t]*service(?:[ _-]?name)?[ \\t]*[:=][ \\t]*([A-Za-z0-9._-]{1,128})[ \\t]*$");
   private static final Pattern ENVIRONMENT = Pattern.compile(
@@ -104,7 +104,8 @@ public final class JiraInternalComment implements JiraGateway {
       return new JiraTicket(key, requestId, traceId, single(SERVICE, description, "service"),
           single(ENVIRONMENT, description, "environment"), occurredAt,
           request.path("currentStatus").path("status").asText(""),
-          request.path("serviceDeskId").path("id").asText(request.path("serviceDeskId").asText("")));
+          request.path("serviceDeskId").path("id").asText(request.path("serviceDeskId").asText("")),
+          description);
     } catch (RestClientException failure) {
       throw upstreamFailure("ارتباط با Jira Service Management ناموفق بود.");
     }
