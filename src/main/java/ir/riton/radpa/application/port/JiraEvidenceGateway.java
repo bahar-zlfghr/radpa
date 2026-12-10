@@ -6,5 +6,6 @@ import java.util.List;
 /** Jira capabilities required by this use case; implemented by the HTTP adapter. */
 public interface JiraEvidenceGateway {
   ReviewIssue reviewIssue(String key);
+
   record ReviewIssue(IntakeIssue issue, List<String> comments) {}
 }

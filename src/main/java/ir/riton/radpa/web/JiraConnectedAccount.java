@@ -31,13 +31,16 @@ public final class JiraConnectedAccount {
       throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, jiraReview("unavailable"));
     var grant = grant(session);
     if (grant == null)
-      throw new ResponseStatusException(HttpStatus.PRECONDITION_REQUIRED, jiraReview("connectRequired"));
+      throw new ResponseStatusException(
+          HttpStatus.PRECONDITION_REQUIRED, jiraReview("connectRequired"));
     return grant;
   }
 
   public Grant grant(HttpSession session) {
-    if (session == null || !Boolean.TRUE.equals(session.getAttribute(SessionController.SIGNED_IN))
-        || !(session.getAttribute(ACCESS) instanceof Grant grant) || !grant.active()) return null;
+    if (session == null
+        || !Boolean.TRUE.equals(session.getAttribute(SessionController.SIGNED_IN))
+        || !(session.getAttribute(ACCESS) instanceof Grant grant)
+        || !grant.active()) return null;
     return grant;
   }
 }

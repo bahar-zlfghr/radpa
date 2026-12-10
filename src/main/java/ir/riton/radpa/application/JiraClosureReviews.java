@@ -1,5 +1,8 @@
 package ir.riton.radpa.application;
 
+import static ir.riton.radpa.application.JiraDeliveryDiagnostics.Operation.*;
+import static ir.riton.radpa.application.JiraDeliveryDiagnostics.report;
+
 import ir.riton.radpa.application.port.JiraClosureGateway;
 import ir.riton.radpa.domain.JiraClosureReview.*;
 import ir.riton.radpa.domain.Knowledge;
@@ -154,7 +157,7 @@ public class JiraClosureReviews {
               + (answers.cause().isBlank() ? "" : "؛ علت ثبت‌شده: " + answers.cause());
       k.verified =
           false; // Recorded resolution is retrievable; reusable automation rules need knowledge
-                 // review.
+      // review.
       k.createdAt = System.currentTimeMillis();
       knowledge.save(k);
     }
@@ -177,9 +180,13 @@ public class JiraClosureReviews {
       try {
         jira.publishClosureNote(r.issueKey(), r.issueId(), marker, render(r, username));
       } catch (ResponseStatusException failure) {
+        report(CLOSURE_INTERNAL_NOTE, failure);
         if (failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value() != 408)
           reviews.rejectPublication(id);
         throw failure;
+      } catch (RuntimeException unknown) {
+        report(CLOSURE_INTERNAL_NOTE, unknown);
+        throw unknown;
       }
     }
     reviews.completePublication(id);
