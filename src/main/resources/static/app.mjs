@@ -1092,9 +1092,11 @@ document.addEventListener('submit', async e => {
                 toast(reviewMessage("messageSettingsSaved"));
             } else {
                 const {ticketId, token} = element.dataset;
-                const {message: customer} = await api("POST", customerMessagePath(ticketId), {
-                    token, body: form.get("body"), retryTransition: element.hasAttribute("data-retry-transition")
-                });
+                const reconciliation = element.hasAttribute("data-reconcile");
+                const {message: customer} = await api("POST", customerMessagePath(ticketId) + (reconciliation ? "/reconcile" : ""),
+                    reconciliation ? {commentId: form.get("commentId"), abandon: false} : {
+                        token, body: form.get("body"), retryTransition: element.hasAttribute("data-retry-transition")
+                    });
                 if (customer?.token) customer.body = form.get("body");
                 jiraCustomerMessages.set(ticketId, customer);
                 notifyCustomerMessage(customer);

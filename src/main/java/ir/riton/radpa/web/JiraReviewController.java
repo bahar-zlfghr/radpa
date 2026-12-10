@@ -113,19 +113,14 @@ public final class JiraReviewController {
       return new Result(tickets.snapshot(), analysis.summary(), "", analysis.similar(), false, null, true);
     tickets.command(id, command.version(), "analyze", null, null, null, null,
         List.of(), "support", analysis.source());
+    analysis = tickets.groundedCustomerReview(id, analysis);
     boolean published = review.publish(jira, analysis);
     var draft = messages.draft(username(session), analysis);
     session.setAttribute(DRAFT + id, draft);
     var customerMessage = messages.current(reference.issueId(), draft);
     if (draft != null && draft.mode() == JiraCustomerMessages.Mode.AUTOMATIC && customerMessage.token() != null) {
       try {
-        String body = draft.body();
-        if (draft.key().kind() == JiraCustomerMessages.Kind.CLARIFICATION) {
-          var question = review.publicFollowUp(analysis.source());
-          body = question.isBlank() ? "" : messages.preferences(username(session)).clarification()
-              .template().replace("{question}", question);
-        }
-        customerMessage = messages.send(jira, reference.key(), draft, true, body);
+        customerMessage = messages.send(jira, reference.key(), draft, true, draft.body());
       } catch (ResponseStatusException | RestClientException failure) {
         customerMessage = new Message(customerMessage.kind(), JiraCustomerMessages.Status.REJECTED,
             customerMessage.target(), customerMessage.token(), customerMessage.body());
@@ -193,6 +188,16 @@ public final class JiraReviewController {
     }
     return new MessageResult(result);
   }
+
+  @PostMapping("/api/tickets/{id}/jira-review/customer-message/reconcile")
+  MessageResult reconcile(@PathVariable String id, @RequestBody ReconcileCommand command,
+      HttpServletRequest request) {
+    var session = request.getSession(false);
+    return new MessageResult(messages.reconcile(authorization.reader(requireGrant(session)),
+        tickets.jiraReference(id), username(session), command.commentId(), command.abandon()));
+  }
+
+  public record ReconcileCommand(String commentId, boolean abandon) {}
 
   private static Draft draft(HttpSession session, String id) {
     return (Draft) session.getAttribute(DRAFT + id);

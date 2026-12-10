@@ -22,6 +22,7 @@ public final class JiraReviewAuthorization {
   private static final String SCOPES = "read:jira-work write:jira-work read:servicedesk-request write:servicedesk-request";
   private final String clientId, clientSecret, callback, site, cloudId;
   private final RestClient http;
+  @org.springframework.beans.factory.annotation.Autowired private JiraWriteGuard writeGuard;
 
   public JiraReviewAuthorization(
       @Value("${radpa.jira.review.client-id:}") String clientId,
@@ -92,8 +93,10 @@ public final class JiraReviewAuthorization {
   }
 
   public AtlassianJiraReader reader(Grant grant) {
-    return new AtlassianJiraReader(new JiraProperties("atlassian", "https://api.atlassian.com/ex/jira/" + cloudId,
+    var reader = new AtlassianJiraReader(new JiraProperties("atlassian", "https://api.atlassian.com/ex/jira/" + cloudId,
         site, 3, "ORDER BY updated DESC", "bearer", "", grant.accessToken()));
+    if (writeGuard != null) reader.setWriteGuard(writeGuard);
+    return reader;
   }
 
   public record Grant(String accessToken, Instant expiresAt) {

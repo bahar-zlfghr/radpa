@@ -63,7 +63,8 @@ public final class JiraCustomerMessages {
 
   public Draft draft(String username, JiraTicketReview.Analysis analysis) {
     var issue = analysis.source();
-    if (issue.closed() || !"service_desk".equals(issue.projectType())) return null;
+    if (issue.closed() || !"service_desk".equals(issue.projectType())
+        || analysis.readiness() == JiraTicketReview.Readiness.INSUFFICIENT_EVIDENCE) return null;
     var kind = analysis.followUp().isBlank() ? Kind.ACKNOWLEDGEMENT : Kind.CLARIFICATION;
     var preferences = preferences(username);
     var policy = kind == Kind.CLARIFICATION ? preferences.clarification() : preferences.acknowledgement();
@@ -72,7 +73,7 @@ public final class JiraCustomerMessages {
     var target = kind == Kind.CLARIFICATION ? clarificationStatus : acknowledgementStatus;
     var body = kind == Kind.CLARIFICATION ? policy.template().replace("{question}", analysis.followUp()) : policy.template();
     return new Draft(UUID.randomUUID().toString(), new DeliveryKey(issue.id(), kind, replyId),
-        observedReply, target, body, policy.mode());
+        observedReply, target, body, policy.mode(), ir.riton.radpa.integration.jira.JiraContent.fingerprint(issue));
   }
 
   public Message current(String issueId, Draft draft) {
@@ -103,21 +104,22 @@ public final class JiraCustomerMessages {
     if (existing.status() != Status.DRAFT && existing.status() != Status.REJECTED) return existing;
     var outgoing = normalizeBody(body, "invalidMessage");
     if (draft.target().isBlank()) throw invalid("missingTarget");
+    jira.requireWritable(issueKey, key.issueId());
     var issue = jira.reviewIssue(issueKey).issue();
     if (!key.issueId().equals(issue.id()) || issue.closed() || !"service_desk".equals(issue.projectType())
-        || !draft.observedReply().equals(latestReply(issue))) throw invalid("staleDraft");
+        || !draft.contentHash().equals(ir.riton.radpa.integration.jira.JiraContent.fingerprint(issue))) throw invalid("staleDraft");
     // The database claim happens before the public POST. An interrupted or ambiguous POST is never resent.
     int claimed;
     try {
       claimed = db.update("""
           INSERT INTO jira_customer_message_delivery
-            (issue_id, kind, reply_id, status, target_status, updated_at, active_issue_id)
-          VALUES (?, ?, ?, 'POSTING', ?, ?, ?)
+            (issue_id, kind, reply_id, status, target_status, updated_at, active_issue_id, body_hash)
+          VALUES (?, ?, ?, 'POSTING', ?, ?, ?, ?)
           ON CONFLICT (issue_id, kind, reply_id) DO UPDATE SET status = 'POSTING',
             target_status = excluded.target_status, updated_at = excluded.updated_at,
-            active_issue_id = excluded.active_issue_id
+            active_issue_id = excluded.active_issue_id, body_hash = excluded.body_hash
           WHERE jira_customer_message_delivery.status = 'REJECTED'
-          """, key.issueId(), key.kind().name(), key.replyId(), draft.target(), System.currentTimeMillis(), key.issueId());
+          """, key.issueId(), key.kind().name(), key.replyId(), draft.target(), System.currentTimeMillis(), key.issueId(), ir.riton.radpa.integration.jira.JiraContent.bodyHash(outgoing));
     } catch (DataIntegrityViolationException conflict) {
       var concurrent = current(key.issueId(), draft);
       if (concurrent.token() == null) return concurrent;
@@ -137,6 +139,35 @@ public final class JiraCustomerMessages {
     update(key, Status.POSTING, Status.SENT);
     return transition(jira, issueKey, key, draft.target());
   }
+
+  /** Resolve an ambiguous POST without ever reposting it. Only a verified comment may become SENT. */
+  public Message reconcile(AtlassianJiraReader jira, RadpaService.JiraReference reference,
+      String username, String commentId, boolean abandon) {
+    jira.customerMessageIssue(reference.key(), reference.issueId());
+    var rows = db.query("""
+        SELECT kind, reply_id, body_hash FROM jira_customer_message_delivery
+        WHERE issue_id = ? AND status = 'POSTING' AND updated_at < ?
+        """, (row, index) -> new Uncertain(new DeliveryKey(reference.issueId(),
+        Kind.valueOf(row.getString(1)), row.getString(2)), row.getString(3)),
+        reference.issueId(), System.currentTimeMillis() - TRANSITION_LEASE_MS);
+    if (rows.size() != 1) throw invalid("staleDraft");
+    var pending = rows.getFirst();
+    if (!abandon) {
+      var actual = ir.riton.radpa.integration.jira.JiraContent.bodyHash(
+          jira.publicCommentBody(reference.key(), commentId));
+      if (pending.bodyHash() == null || !pending.bodyHash().equals(actual)) throw invalid("staleDraft");
+    }
+    db.update("""
+        UPDATE jira_customer_message_delivery SET status = ?, active_issue_id = ?,
+          reconciled_by = ?, reconciled_comment_id = ?, updated_at = ?
+        WHERE issue_id = ? AND kind = ? AND reply_id = ? AND status = 'POSTING'
+        """, abandon ? "ABANDONED" : "SENT", abandon ? null : reference.issueId(), username,
+        abandon ? null : commentId, System.currentTimeMillis(), reference.issueId(),
+        pending.key().kind().name(), pending.key().replyId());
+    return delivery(pending.key());
+  }
+
+  private record Uncertain(DeliveryKey key, String bodyHash) {}
 
   public Message retryTransition(AtlassianJiraReader jira, RadpaService.JiraReference reference) {
     jira.customerMessageIssue(reference.key(), reference.issueId());
@@ -177,8 +208,12 @@ public final class JiraCustomerMessages {
     db.update("""
         UPDATE jira_customer_message_delivery SET status = ?, updated_at = ?, active_issue_id = ?
         WHERE issue_id = ? AND kind = ? AND reply_id = ? AND status = ?
-        """, to.name(), System.currentTimeMillis(), to == Status.SENT ? key.issueId() : null,
+        """, to.name(), System.currentTimeMillis(), active(to) ? key.issueId() : null,
         key.issueId(), key.kind().name(), key.replyId(), from.name());
+  }
+
+  private static boolean active(Status status) {
+    return status == Status.POSTING || status == Status.SENT || status == Status.TRANSITIONING;
   }
 
   private static String latestReply(IntakeIssue issue) {
@@ -196,11 +231,11 @@ public final class JiraCustomerMessages {
 
   public enum Kind { ACKNOWLEDGEMENT, CLARIFICATION }
   public enum Mode { MANUAL, AUTOMATIC }
-  public enum Status { DRAFT, REJECTED, POSTING, SENT, TRANSITIONING, COMPLETE }
+  public enum Status { DRAFT, REJECTED, POSTING, SENT, TRANSITIONING, COMPLETE, ABANDONED }
   public record Policy(Mode mode, String template) {}
   public record Preferences(Policy acknowledgement, Policy clarification) {}
   public record Message(Kind kind, Status status, String target, String token, String body) {}
-  public record Draft(String token, DeliveryKey key, String observedReply, String target, String body, Mode mode) {}
+  public record Draft(String token, DeliveryKey key, String observedReply, String target, String body, Mode mode, String contentHash) {}
   public record DeliveryKey(String issueId, Kind kind, String replyId) {}
   private record Pending(DeliveryKey key, String target) {}
 }

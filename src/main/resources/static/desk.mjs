@@ -259,7 +259,7 @@ function renderCustomerMessage(ticket, customer, esc, message) {
   if (!customer) return "";
   const statuses = {
     REJECTED: "messageRejected", POSTING: "messagePosting", SENT: "messageSent",
-    TRANSITIONING: "messageTransitioning", COMPLETE: "messageComplete"
+    TRANSITIONING: "messageTransitioning", COMPLETE: "messageComplete", ABANDONED: "messageAbandoned"
   };
   const retry = customer.status === "SENT" || customer.status === "TRANSITIONING";
   const id = esc(ticket.id);
@@ -270,6 +270,11 @@ function renderCustomerMessage(ticket, customer, esc, message) {
     ${customer.token ? `<form class="jira-customer-message-form" data-ticket-id="${id}" data-token="${esc(customer.token)}">
       <label class="field">${esc(message("customerMessageText"))}<textarea name="body" required maxlength="4000" rows="4">${esc(customer.body)}</textarea></label>
       <button class="primary" type="submit">${esc(message("approveMessage"))}</button>
+    </form>` : ""}
+    ${customer.status === "POSTING" ? `<form class="jira-customer-message-form" data-ticket-id="${id}" data-reconcile>
+      <p>پس از یک دقیقه، شناسهٔ کامنت ثبت‌شده در جیرا را وارد کنید. متن آن با پیام ارسالی تطبیق داده می‌شود و پیام دوباره ارسال نمی‌شود.</p>
+      <label class="field">شناسهٔ کامنت عمومی<input name="commentId" inputmode="numeric" pattern="[0-9]{1,20}" required></label>
+      <button class="secondary" type="submit">تطبیق کامنت ثبت‌شده</button>
     </form>` : ""}
     ${retry ? `<form class="jira-customer-message-form" data-ticket-id="${id}" data-retry-transition>
       <button class="secondary" type="submit">${esc(message("retryTransition"))}</button>

@@ -126,14 +126,6 @@ public final class JiraTicketReview {
     }
   }
 
-  public String publicFollowUp(IntakeIssue issue) {
-    var context = new ReviewContext(issue.summary().key(), issue.summary().title(),
-        issue.description(), issue.replies().stream().map(reply -> reply.body()).toList());
-    if (json.valueToTree(context).toString().length() > MAX_CONTEXT_CHARS) return "";
-    var result = ai.reviewJiraTicket(context, List.of());
-    return result == null ? "" : result.followUp();
-  }
-
   private static ReviewContext context(AtlassianJiraReader.ReviewIssue source, List<String> comments) {
     return new ReviewContext(source.issue().summary().key(), source.issue().summary().title(),
         source.issue().description(), comments);
@@ -149,10 +141,14 @@ public final class JiraTicketReview {
 
   public record Match(String key, URI url, String title, String status, String reason, String resolution) {}
   public record Analysis(IntakeIssue source, String summary, String followUp, List<Match> similar, String revision,
-                         boolean supportLinks) {
+                         boolean supportLinks, Readiness readiness) {
+    public Analysis(IntakeIssue source, String summary, String followUp, List<Match> similar, String revision, boolean supportLinks) {
+      this(source, summary, followUp, similar, revision, supportLinks, Readiness.INSUFFICIENT_EVIDENCE);
+    }
     public Analysis(IntakeIssue source, String summary, String followUp, List<Match> similar, String revision) {
       this(source, summary, followUp, similar, revision, false);
     }
   }
+  public enum Readiness { COMPLETE, INCOMPLETE, INSUFFICIENT_EVIDENCE }
   private record ReviewInputs(ReviewContext ticket, List<ReviewContext> candidates) {}
 }

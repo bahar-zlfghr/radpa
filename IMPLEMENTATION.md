@@ -19,3 +19,17 @@ Acknowledgement automation, waiting timer reset policy, and confirmation of anal
 Effective Jira content is fingerprinted without storing source text. Description edits, edited/deleted replies and priority changes trigger a fresh analysis; unchanged polls do nothing. Extracted fields are rebuilt before human ownership and preserved afterwards. Urgent priorities are configurable via `radpa.jira.urgent-priorities` (demo default: Highest; deployment mapping must be reviewed). Intake always reads priority.
 
 Validation: JiraIntakeChangesTest, JiraReadIntegrationTest and MigrationTest: 13 tests passed. No live integrations used.
+
+## Confirmed workflow updates from this chat
+
+- Keep explicit Start Human Handling; merely viewing or reviewing does not start it.
+- Send the analyst-configured acknowledgement first, then a grounded clarification if needed. Start the calendar wait after a successful clarification POST; reset after the next clarification following a partial reply.
+- Acknowledgement, improvement creation and training messages each support analyst-configurable automatic/manual modes.
+- Improvement/training findings and actions are documented internally.
+- Closure checklist lives in Radpa; an explicit analyst submission publishes a structured internal Jira comment, including after closure. This is a narrow human-authorized exception, not permission for automatic changes during human handling.
+
+## P0b verified
+
+Shared write guard checks explicit local ownership and fresh live Jira status before public comments, internal review comments and transitions. Evidence publication also checks explicit local ownership. Customer questions use verified local workflow requirements rather than a second ungrounded model call; unknown evidence is distinct from complete information. Draft freshness includes full effective source content. Ambiguous POST receipts can be reconciled against an exact public comment, with analyst identity recorded and no resend; active transition ownership remains reserved.
+
+Validation: full Java suite after guard/readiness changes: 84 passed; after reconciliation: 12 focused Java tests passed, including SQLite/H2 migrations and uncertain delivery, and all 23 frontend tests passed. P0b changes reviewed with `git diff --check`.

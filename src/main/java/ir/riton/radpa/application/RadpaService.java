@@ -180,6 +180,23 @@ public class RadpaService {
   public record JiraReference(String key, String issueId) {}
 
   @Transactional(readOnly = true)
+  public JiraTicketReview.Analysis groundedCustomerReview(String id, JiraTicketReview.Analysis analysis) {
+    var t = tickets.findById(id).orElseThrow();
+    var readiness = JiraTicketReview.Readiness.INSUFFICIENT_EVIDENCE;
+    String question = "";
+    if (!t.humanStarted && !t.urgent && !t.followupClosed) {
+      if ("ready".equals(t.phase)) readiness = JiraTicketReview.Readiness.COMPLETE;
+      if ("waiting".equals(t.phase) && !t.missing.isEmpty()) {
+        readiness = JiraTicketReview.Readiness.INCOMPLETE;
+        question = "لطفاً " + String.join("، ", t.missing.stream().map(Model.FIELD_LABELS::get).toList())
+            + " را اعلام فرمایید.";
+      }
+    }
+    return new JiraTicketReview.Analysis(analysis.source(), analysis.summary(), question, analysis.similar(),
+        analysis.revision(), analysis.supportLinks(), readiness);
+  }
+
+  @Transactional(readOnly = true)
   public boolean jiraLogPending(String issueId) {
     return tickets.findByJiraIssueId(issueId).filter(t -> !t.humanStarted && t.jiraLogCommentId == null)
         .isPresent();

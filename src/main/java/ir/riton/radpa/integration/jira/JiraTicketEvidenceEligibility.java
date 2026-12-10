@@ -14,6 +14,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public final class JiraTicketEvidenceEligibility implements EvidenceState {
   private final Set<String> eligibleStatuses;
+  @org.springframework.beans.factory.annotation.Autowired private ir.riton.radpa.persistence.TicketRepository tickets;
 
   public JiraTicketEvidenceEligibility(
       @Value("${radpa.jira.evidence-eligible-statuses:Open,New,To Do}") String statuses) {
@@ -24,7 +25,9 @@ public final class JiraTicketEvidenceEligibility implements EvidenceState {
 
   @Override
   public void requireBeforeHumanWork(String issueKey, String liveJiraStatus) {
-    if (liveJiraStatus == null || !eligibleStatuses.contains(liveJiraStatus.strip().toLowerCase(Locale.ROOT))) {
+    boolean owned = tickets != null && tickets.findAllByOrderByCreatedAtDesc().stream()
+        .anyMatch(t -> issueKey.equals(t.key) && (t.humanStarted || "resolved".equals(t.phase)));
+    if (owned || liveJiraStatus == null || !eligibleStatuses.contains(liveJiraStatus.strip().toLowerCase(Locale.ROOT))) {
       throw new ResponseStatusException(HttpStatus.CONFLICT,
           "وضعیت فعلی Jira در فهرست مجاز پیش از شروع رسیدگی نیست؛ کامنت ثبت نشد.");
     }

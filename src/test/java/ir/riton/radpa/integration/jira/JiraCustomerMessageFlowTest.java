@@ -98,6 +98,11 @@ class JiraCustomerMessageFlowTest {
       when(review.configured()).thenReturn(true);
       when(review.analyze(jira, reference)).thenReturn(new JiraTicketReview.Analysis(
           jira.reviewIssue("TEST-1").issue(), "خلاصه", "نسخهٔ برنامه چیست؟", List.of(), "revision"));
+      when(tickets.groundedCustomerReview(eq("case-1"), any())).thenAnswer(call -> {
+        JiraTicketReview.Analysis a = call.getArgument(1);
+        return new JiraTicketReview.Analysis(a.source(), a.summary(), a.followUp(), a.similar(),
+            a.revision(), false, JiraTicketReview.Readiness.INCOMPLETE);
+      });
       var session = new MockHttpSession();
       session.setAttribute(SessionController.class.getName() + ".SIGNED_IN", true);
       session.setAttribute(SessionController.class.getName() + ".USERNAME", "analyst");

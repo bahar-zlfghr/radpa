@@ -11,6 +11,13 @@ import java.util.List;
 public final class JiraContent {
   private JiraContent() {}
 
+  public static String bodyHash(String body) {
+    try {
+      return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+          .digest(body.strip().getBytes(StandardCharsets.UTF_8)));
+    } catch (Exception failure) { throw new IllegalStateException(failure); }
+  }
+
   public static String fingerprint(JiraIntakeReader.IntakeIssue issue) {
     try {
       var parts = List.of(issue.id(), issue.summary().title(), issue.description(),

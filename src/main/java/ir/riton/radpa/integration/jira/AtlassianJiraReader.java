@@ -45,6 +45,19 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
   private final URI browseBase;
   private final RestClient client;
   private volatile DeskFields deskFields;
+  private JiraWriteGuard writeGuard = new JiraWriteGuard(null, "");
+
+  @org.springframework.beans.factory.annotation.Autowired
+  public void setWriteGuard(JiraWriteGuard guard) { this.writeGuard = guard; }
+
+  public void requireWritable(String key, String expectedId) {
+    var issue = readIssue(key, "status");
+    String id = issue.path("id").asText();
+    if (id.isBlank() || expectedId != null && !expectedId.equals(id))
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraReview("sourceMismatch"));
+    var status = issue.path("fields").path("status");
+    writeGuard.requireWritable(id, status.path("id").asText(), closedCustomerMessageIssue(status));
+  }
 
   AtlassianJiraReader(JiraProperties settings) {
     this.settings = settings;
@@ -342,7 +355,17 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     return issue.path("fields").path("status");
   }
 
+  public String publicCommentBody(String key, String commentId) {
+    if (commentId == null || !commentId.matches("[0-9]{1,20}"))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "شناسه کامنت معتبر نیست.");
+    var comment = get(reviewCommentsEndpoint(key).pathSegment(commentId).build().toUri());
+    if (!comment.path("public").asBoolean() || !commentId.equals(comment.path("id").asText()))
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "کامنت عمومی متناظر پیدا نشد.");
+    return comment.path("body").asText();
+  }
+
   public boolean publishCustomerMessage(String key, String body) {
+    requireWritable(key, null);
     var posted = client.post().uri(reviewCommentsEndpoint(key).build().toUri())
         .contentType(MediaType.APPLICATION_JSON).body(Map.of("public", true, "body", body))
         .retrieve().body(JsonNode.class);
@@ -352,12 +375,13 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
   public void transitionCustomerMessage(String key, String issueId, String target) {
     var status = customerMessageIssue(key, issueId);
     if (matchesStatus(status, target)) return;
-    if (closedCustomerMessageIssue(status)) throw upstreamFailure();
+    requireWritable(key, issueId);
     var transitions = array(get(endpoint("issue", key, "transitions").build().toUri()), "transitions");
     var available = StreamSupport.stream(transitions.spliterator(), false)
         .filter(row -> matchesStatus(row.path("to"), target))
         .map(row -> row.path("id").asText()).filter(id -> !id.isBlank()).toList();
     if (available.size() != 1) throw upstreamFailure();
+    requireWritable(key, issueId);
     client.post().uri(endpoint("issue", key, "transitions").build().toUri())
         .contentType(MediaType.APPLICATION_JSON).body(Map.of("transition", Map.of("id", available.getFirst())))
         .retrieve().toBodilessEntity();
@@ -406,6 +430,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     });
     if (exists) return;
     try {
+      requireWritable(key, null);
       var posted = client.post().uri(reviewCommentsEndpoint(key).build().toUri())
           .contentType(MediaType.APPLICATION_JSON).body(Map.of("public", false, "body", marker + "\n" + note))
           .retrieve().body(JsonNode.class);
