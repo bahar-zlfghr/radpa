@@ -27,8 +27,6 @@ compose=(docker compose --project-directory "$runtime_dir" -f "$runtime_dir/comp
 
 echo "Starting Radpa from origin/master at ${revision}"
 "${compose[@]}" up -d elasticsearch kibana apm-server
-"${compose[@]}" build demo-seed
-
 if docker pull "$image"; then
   echo "Using published package ${image}"
   RADPA_APP_IMAGE="$image" "${compose[@]}" up -d --no-build app

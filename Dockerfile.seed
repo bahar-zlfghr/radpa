@@ -1,3 +1,0 @@
-FROM docker.elastic.co/elasticsearch/elasticsearch:9.6.0
-
-COPY --chmod=0555 scripts/seed-elastic-demo.sh /workspace/seed-elastic-demo.sh

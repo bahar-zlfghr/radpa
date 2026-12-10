@@ -6,30 +6,14 @@
 
 [تنظیم اتصال آزمایشی](README.md)
 
-## Local synthetic Elasticsearch data
+## Kibana data
 
-`docker compose up --build -d` starts Radpa, Elasticsearch, Kibana, APM Server,
-and GitLab, then seeds deterministic synthetic logs, traces, and metrics. The
-seed uses stable demo document IDs, so rerunning it updates only the same
-`radpa-demo-*` records and does not delete other data. To reseed an already
-running local stack, run `scripts/seed-elastic-demo.sh`.
-
-Open Kibana at `http://127.0.0.1:5601`. In Discover, create data views for
-`radpa-demo-error-logs`, `radpa-demo-traces`, and `radpa-demo-metrics`, each
-using `@timestamp` as its time field. Search logs and traces for
-`requestID: "radpa-demo-42"` or `request.id: "radpa-demo-42"`; search metrics
-for `service.name: invoice and service.environment: demo`.
-
-The matching synthetic request has a duplicate invoice-number error, a
-transaction and database span, and a CPU/memory baseline followed by a spike.
-An unrelated synthetic payments timeout is included to see how correlation
-filters exclude noise. These records are for UI and query-shape demos only; they
-do not represent production behavior or validate the root-cause analysis.
-
-For Radpa running inside this Compose stack, the Elastic URLs and demo indexes
-are already configured. Jira and Oracle are external to this stack; the existing
-VirtualBox setup remains separate. Do not point the Jira integration at a
-production project.
+The local Compose stack does not create or import Elasticsearch documents. Kibana
+will show data only after an authorized log, trace, or metric source sends it to
+the configured Elasticsearch or APM endpoints. Configure the matching index
+patterns in `.env`; an empty Discover view is expected when no source is sending
+data. Jira and Oracle are external to this stack; the existing VirtualBox setup
+remains separate.
 
 ## Jira ticket intake and evidence capture
 
@@ -42,19 +26,20 @@ for `RADPA_JIRA_BASE_URL` and `RADPA_JSM_URL`. Set
 when a Jira publisher presses the button. The Jira agent needs permission to
 read requests, upload attachments, and add internal comments.
 
-Create a test request with one correlation ID in its description:
+Use an authorized Jira request whose correlation ID already exists in the configured
+Elastic data source; Radpa does not generate sample log or trace data:
 
 ```text
-Request ID: radpa-demo-42
+Request ID: <existing-request-id>
 ```
 
 A `Trace ID: <id>` also works. If neither ID is available, provide all three
 fields for the bounded fallback search:
 
 ```text
-Service: invoice
-Environment: test
-Occurred At: 2026-12-09T12:00:00Z
+Service: <existing-service>
+Environment: <existing-environment>
+Occurred At: <timestamp-of-existing-event>
 ```
 
 After intake imports the request, sign in to Radpa as a Jira publisher or
