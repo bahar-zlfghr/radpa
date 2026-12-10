@@ -2,6 +2,11 @@
 <html lang="fa" dir="rtl" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments :: head('ورود به ردپا')}"></head>
 <body class="login-page">
+<div class="login-intro" id="login-intro" aria-hidden="true">
+    <img class="intro-riton" th:src="@{/assets/riton.svg}" alt="">
+    <img class="intro-radpa" th:src="@{/assets/radpa-puzzle-lock-icon.png}" alt="">
+    <span class="intro-word">ردپا</span>
+</div>
 <main class="login-shell">
     <section class="login-card" aria-labelledby="login-title">
         <img class="login-logo" th:src="@{/assets/radpa-puzzle-lock-icon.png}" alt="">
