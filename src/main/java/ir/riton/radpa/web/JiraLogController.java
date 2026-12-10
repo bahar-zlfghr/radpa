@@ -14,20 +14,29 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 public class JiraLogController {
+  private final ir.riton.radpa.integration.jira.AtlassianJiraReader reader;
   private final CaptureJiraEvidence capture;
   private final JiraInternalComment comments;
   private final RadpaService tickets;
   private final boolean logAutomatic;
   private final String readerUrl;
 
-  public JiraLogController(CaptureJiraEvidence capture, JiraInternalComment comments, RadpaService tickets,
+  public JiraLogController(ir.riton.radpa.integration.jira.AtlassianJiraReader reader, CaptureJiraEvidence capture, JiraInternalComment comments, RadpaService tickets,
       @Value("${radpa.jira.log-automatic:false}") boolean logAutomatic,
       @Value("${radpa.jira.base-url}") String readerUrl) {
+    this.reader = reader;
     this.capture = capture;
     this.comments = comments;
     this.tickets = tickets;
     this.logAutomatic = logAutomatic;
     this.readerUrl = readerUrl;
+  }
+
+  @PostMapping("/api/integrations/jira/evidence-preview")
+  public CaptureJiraEvidence.PreparedEvidence preview(@RequestBody Ticket ticket) {
+    if (ticket.issueKey() == null || !ticket.issueKey().matches("[A-Z][A-Z0-9]{1,19}-[1-9][0-9]{0,15}"))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid Jira key");
+    return capture.prepare(JiraInternalComment.previewTicket(reader.read(ticket.issueKey())));
   }
 
   @PostMapping(value = "/api/integrations/jira/log-comment", consumes = MediaType.APPLICATION_JSON_VALUE)

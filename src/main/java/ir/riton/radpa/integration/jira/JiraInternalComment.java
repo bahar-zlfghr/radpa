@@ -107,8 +107,31 @@ public final class JiraInternalComment implements JiraGateway {
           request.path("serviceDeskId").path("id").asText(request.path("serviceDeskId").asText("")),
           description);
     } catch (RestClientException failure) {
+      if (failure instanceof org.springframework.web.client.RestClientResponseException response
+          && (response.getStatusCode().value() == 403 || response.getStatusCode().value() == 404)) {
+        try {
+          if (key != null && key.matches("[A-Z][A-Z0-9]+-[0-9]+")) {
+            var project = jira.get().uri("/rest/api/3/project/{project}", key.substring(0, key.indexOf('-')))
+                .retrieve().body(JsonNode.class);
+            if (project != null && project.hasNonNull("projectTypeKey")
+                && !"service_desk".equals(project.path("projectTypeKey").asText())) {
+              throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                  "این پروژه درخواست JSM ندارد؛ برای ثبت شواهد خصوصی، کلید یک درخواست Service Management را بدهید.");
+            }
+          }
+        } catch (RestClientException ignored) { /* Report the initial JSM error below. */ }
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN, "حساب ردپا به درخواست JSM دسترسی ندارد.");
+      }
       throw upstreamFailure("ارتباط با Jira Service Management ناموفق بود.");
     }
+  }
+
+  public static JiraTicket previewTicket(JiraReader.Issue issue) {
+    String description = issue.description();
+    return new JiraTicket(issue.summary().key(), single(REQUEST_ID, description, "Request ID"),
+        single(TRACE_ID, description, "Trace ID"), single(SERVICE, description, "service"),
+        single(ENVIRONMENT, description, "environment"), timestamp(description),
+        issue.summary().status(), null, description);
   }
 
   @Override

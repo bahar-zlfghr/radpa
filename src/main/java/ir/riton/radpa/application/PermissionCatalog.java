@@ -46,7 +46,7 @@ public final class PermissionCatalog {
         || path.matches("/api/integrations/jira/issues(?:/[^/]+)?")
         || Set.of("/api/integrations/jira/desk", "/api/integrations/jira/desk/options").contains(path))
         && method.equals("GET")) return "JIRA_READ";
-    if ((path.equals("/api/integrations/jira/log-comment") || path.matches("/api/tickets/[^/]+/jira-log")) && method.equals("POST")) return "JIRA_PUBLISH";
+    if ((Set.of("/api/integrations/jira/log-comment", "/api/integrations/jira/evidence-preview").contains(path) || path.matches("/api/tickets/[^/]+/jira-log")) && method.equals("POST")) return "JIRA_PUBLISH";
     if ((path.equals("/api/settings") && method.equals("PUT"))
         || (path.matches("/api/demo/(advance|reset)") && method.equals("POST"))
         || (path.equals("/api/ai/status") && method.equals("GET"))

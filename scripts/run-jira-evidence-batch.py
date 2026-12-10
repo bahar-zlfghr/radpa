@@ -9,6 +9,8 @@ only authenticates to Radpa and drives its existing API.
 from __future__ import annotations
 
 import argparse
+import base64
+import tempfile
 import http.cookiejar
 import json
 import os
@@ -60,7 +62,14 @@ class RadpaClient:
                 payload = response.read()
         except urllib.error.HTTPError as error:
             # Avoid echoing provider response bodies; they can contain sensitive data.
-            raise RuntimeError(f"Radpa API returned HTTP {error.code} for {method} {path}") from None
+            detail = ""
+            try:
+                message = json.loads(error.read(4096)).get("message")
+                if isinstance(message, str):
+                    detail = ": " + " ".join(message.split())[:300]
+            except (ValueError, AttributeError):
+                pass
+            raise RuntimeError(f"Radpa API returned HTTP {error.code} for {method} {path}{detail}") from None
         except (urllib.error.URLError, TimeoutError) as error:
             raise RuntimeError(f"Radpa API unavailable for {method} {path}: {error.reason if isinstance(error, urllib.error.URLError) else 'timeout'}") from None
         if not payload:
@@ -110,7 +119,10 @@ def main() -> int:
     parser.add_argument("--max-issues", type=int, default=5)
     parser.add_argument("--delay-seconds", type=int, default=60)
     parser.add_argument("--execute", action="store_true", help="Publish internal notes; without this flag the run is dry-run")
+    parser.add_argument("--preview", action="store_true", help="Run analysis and save evidence locally without publishing to Jira")
     args = parser.parse_args()
+    if args.preview and args.execute:
+        parser.error("--preview and --execute are mutually exclusive")
 
     if args.max_issues < 1 or args.max_issues > 100:
         parser.error("--max-issues must be between 1 and 100")
@@ -137,9 +149,9 @@ def main() -> int:
         integration = client.request("GET", "/api/integrations/jira/status?verify=true")
         if not integration.get("configured") or not integration.get("reachable"):
             raise RuntimeError("Jira read connection is not configured or reachable in the running Radpa app")
-        if not integration.get("internalCommentsConfigured"):
+        if args.execute and not integration.get("internalCommentsConfigured"):
             raise RuntimeError("Internal Jira comment integration is not configured for the Jira reader site")
-        if integration.get("logAutomatic"):
+        if args.execute and integration.get("logAutomatic"):
             raise RuntimeError("Radpa automatic publishing is enabled; this manual batch endpoint is disabled")
         try:
             ai = client.request("GET", "/api/ai/status")
@@ -157,6 +169,13 @@ def main() -> int:
         keys = jira_issues(client, args.issues, args.max_issues)
         if not keys:
             print("No Jira issues matched the configured JQL.")
+            return 0
+        if args.preview:
+            for key in keys:
+                result = client.request("POST", "/api/integrations/jira/evidence-preview", {"issueKey": key})
+                with tempfile.NamedTemporaryFile(prefix=key + "-", suffix=".json", delete=False) as report:
+                    report.write(base64.b64decode(result["attachment"], validate=True))
+                print(f"{key}: local evidence saved in {report.name}")
             return 0
         mode = "EXECUTE" if args.execute else "DRY-RUN"
         print(f"{mode}: {len(keys)} issue(s): {', '.join(keys)}")

@@ -69,6 +69,29 @@ public final class CaptureJiraEvidence {
 
     evidenceState.requireBeforeHumanWork(issueKey, ticket.jiraStatus());
 
+    var prepared = prepare(ticket);
+
+    // R-06: refresh Jira and local state after remote reads and immediately before the write.
+    var fresh = jira.read(issueKey, expectedIssueId);
+    if (!ticket.equals(fresh)) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT,
+          "تیکت Jira هنگام جست‌وجوی شواهد تغییر کرد؛ برای جلوگیری از ثبت شاهد قدیمی دوباره بررسی کنید.");
+    }
+    evidenceState.requireBeforeHumanWork(issueKey, fresh.jiraStatus());
+    byte[] attachment = prepared.attachment();
+    if (attachment.length > maxAttachmentBytes) {
+      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
+          "بستهٔ شواهد از سقف پیوست تنظیم‌شده بیشتر است؛ هیچ چیزی در Jira ثبت نشد.");
+    }
+    var published = jira.addInternalEvidence(issueKey, ticket.serviceDeskId(), prepared.comment(),
+        issueKey.toLowerCase(Locale.ROOT) + "-evidence.json", attachment);
+    evidenceState.recordPublished(issueKey, published.id());
+    return result(issueKey, ticket, published);
+  }
+
+  public record PreparedEvidence(String comment, byte[] attachment) {}
+
+  public PreparedEvidence prepare(JiraTicket ticket) {
     var aiPlan = ai == null ? null : ai.preAnalyzeEvidence(ticket.description(), ticket.requestId(),
         ticket.traceId(), ticket.service(), ticket.environment(),
         ticket.occurredAt() == null ? null : ticket.occurredAt().toString());
@@ -81,24 +104,9 @@ public final class CaptureJiraEvidence {
         ticket.environment(), ticket.occurredAt(), windowMinutes);
     var preAnalysis = preAnalysis(ticket, aiPlan);
     var snapshot = evidence.search(criteria);
-    String body = render(marker, snapshot, preAnalysis);
+    String body = render(ticket.marker(), snapshot, preAnalysis);
 
-    // R-06: refresh Jira and local state after remote reads and immediately before the write.
-    var fresh = jira.read(issueKey, expectedIssueId);
-    if (!ticket.equals(fresh)) {
-      throw new ResponseStatusException(HttpStatus.CONFLICT,
-          "تیکت Jira هنگام جست‌وجوی شواهد تغییر کرد؛ برای جلوگیری از ثبت شاهد قدیمی دوباره بررسی کنید.");
-    }
-    evidenceState.requireBeforeHumanWork(issueKey, fresh.jiraStatus());
-    byte[] attachment = attachment(ticket, snapshot, preAnalysis);
-    if (attachment.length > maxAttachmentBytes) {
-      throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE,
-          "بستهٔ شواهد از سقف پیوست تنظیم‌شده بیشتر است؛ هیچ چیزی در Jira ثبت نشد.");
-    }
-    var published = jira.addInternalEvidence(issueKey, ticket.serviceDeskId(), body,
-        issueKey.toLowerCase(Locale.ROOT) + "-evidence.json", attachment);
-    evidenceState.recordPublished(issueKey, published.id());
-    return result(issueKey, ticket, published);
+    return new PreparedEvidence(body, attachment(ticket, snapshot, preAnalysis));
   }
 
   private static CaptureResult result(String issueKey, JiraTicket ticket, PublishedComment comment) {

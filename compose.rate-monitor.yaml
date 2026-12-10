@@ -1,0 +1,18 @@
+services:
+  rate-monitor:
+    image: python:3.13-slim
+    command: ["python", "/worker.py", "--watch", "--execute"]
+    restart: unless-stopped
+    environment:
+      RADPA_ELASTIC_URL: http://elasticsearch:9200
+      RADPA_ELASTIC_TRACES_INDEX: ${RADPA_ELASTIC_TRACES_INDEX:-traces-apm-*}
+      RADPA_ELASTIC_API_KEY: ${RADPA_ELASTIC_API_KEY:-}
+      RADPA_JIRA_BASE_URL: ${RADPA_JIRA_BASE_URL}
+      JIRA_EMAIL: ${JIRA_EMAIL}
+      JIRA_API_TOKEN: ${JIRA_API_TOKEN}
+      RADPA_RATE_DB: /state/incidents.sqlite
+    volumes:
+      - ./scripts/failure-rate-tasks.py:/worker.py:ro
+      - rate-state:/state
+volumes:
+  rate-state:
