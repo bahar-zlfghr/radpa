@@ -1,6 +1,7 @@
 package ir.riton.radpa.web;
 
 import ir.riton.radpa.application.JiraClosureReviews;
+import ir.riton.radpa.domain.JiraClosureReview.*;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.web.bind.annotation.*;
@@ -17,43 +18,37 @@ public final class JiraClosureController {
   }
 
   @GetMapping
-  List<ir.riton.radpa.domain.JiraClosureReview.Review> list(
-      HttpServletRequest request, @RequestParam(defaultValue = "0") int offset) {
+  List<Review> list(HttpServletRequest request, @RequestParam(defaultValue = "0") int offset) {
     return reviews.list(username(request), offset);
   }
 
   @GetMapping("/pending")
-  List<ir.riton.radpa.domain.JiraClosureReview.Review> pending(HttpServletRequest request) {
-    return reviews.pending(username(request));
+  List<Review> pending(HttpServletRequest request, @RequestParam(defaultValue = "0") int offset) {
+    return reviews.pending(username(request), offset);
   }
 
   @GetMapping("/template")
-  ir.riton.radpa.domain.JiraClosureReview.Template template() {
+  Template template() {
     return reviews.template();
   }
 
   @PutMapping("/template")
-  ir.riton.radpa.domain.JiraClosureReview.Template saveTemplate(
-      @RequestBody ir.riton.radpa.domain.JiraClosureReview.Template body,
-      HttpServletRequest request) {
+  Template saveTemplate(@RequestBody Template body, HttpServletRequest request) {
     return reviews.saveTemplate(username(request), body.version(), body.items());
   }
 
   @PostMapping("/{id}/claim")
-  ir.riton.radpa.domain.JiraClosureReview.Review claim(
-      @PathVariable String id, @RequestBody Version body, HttpServletRequest request) {
+  Review claim(@PathVariable String id, @RequestBody Version body, HttpServletRequest request) {
     return reviews.claim(username(request), id, body.version());
   }
 
   @PutMapping("/{id}/draft")
-  ir.riton.radpa.domain.JiraClosureReview.Review draft(
-      @PathVariable String id, @RequestBody Form body, HttpServletRequest request) {
+  Review draft(@PathVariable String id, @RequestBody Form body, HttpServletRequest request) {
     return reviews.draft(username(request), id, body.version(), body.answers());
   }
 
   @PostMapping("/{id}/submit")
-  ir.riton.radpa.domain.JiraClosureReview.Review submit(
-      @PathVariable String id, @RequestBody Form body, HttpServletRequest request) {
+  Review submit(@PathVariable String id, @RequestBody Form body, HttpServletRequest request) {
     String user = username(request);
     var review = reviews.get(user, id);
     var jira = connection.connectedReader(request);
@@ -65,14 +60,13 @@ public final class JiraClosureController {
   }
 
   @PostMapping("/{id}/publish")
-  ir.riton.radpa.domain.JiraClosureReview.Review publish(
-      @PathVariable String id, HttpServletRequest request) {
+  Review publish(@PathVariable String id, HttpServletRequest request) {
     return reviews.publish(connection.connectedReader(request), username(request), id);
   }
 
   public record Version(long version) {}
 
-  public record Form(long version, ir.riton.radpa.domain.JiraClosureReview.Answers answers) {}
+  public record Form(long version, Answers answers) {}
 
   private String username(HttpServletRequest request) {
     return (String) request.getSession(false).getAttribute(SessionController.USERNAME);

@@ -101,7 +101,12 @@ public class JiraClosureReviews {
   }
 
   public List<Review> pending(String username) {
-    return reviews.pending(username);
+    return pending(username, 0);
+  }
+
+  public List<Review> pending(String username, int offset) {
+    if (offset < 0) throw new IllegalArgumentException("شمارهٔ صفحه معتبر نیست.");
+    return reviews.pending(username, offset);
   }
 
   public Review get(String username, String id) {

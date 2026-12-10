@@ -1,11 +1,14 @@
 import {jiraStatusLabel} from "./jira-status-labels.mjs";
 const announced=new Set();
 let lastCheck=0;
+let pendingOffset=0;
 
 export async function checkClosureNotice(helpers) {
     if(Date.now()-lastCheck<15000 || document.querySelector("#modal")?.open)return;
     lastCheck=Date.now();
-    const reviews=await helpers.api("GET","/jira-closure/pending");
+    const reviews=await helpers.api("GET","/jira-closure/pending?offset="+pendingOffset);
+    // Rotate bounded pages so more than 100 pending forms cannot starve later notices.
+    pendingOffset=reviews.length===100?pendingOffset+100:0;
     // A user may open another form while the request is in flight. Never replace that form.
     if(document.querySelector("#modal")?.open)return;
     const next=reviews.find(r=>r.owner===helpers.username && ["PENDING","DRAFT"].includes(r.state) && !announced.has(r.id));

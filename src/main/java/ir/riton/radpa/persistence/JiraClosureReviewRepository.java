@@ -101,12 +101,13 @@ VALUES (?,?,?,?,?,?,?,?,'PENDING',?)
         offset);
   }
 
-  public List<Review> pending(String username) {
+  public List<Review> pending(String username, int offset) {
     return db.query(
         "SELECT * FROM jira_closure_reviews WHERE owner=? AND state IN ('PENDING','DRAFT') ORDER BY"
-            + " updated_at,id LIMIT 100",
+            + " updated_at,id LIMIT 100 OFFSET ?",
         this::mapReview,
-        username);
+        username,
+        offset);
   }
 
   public Optional<Review> findVisible(String username, String id) {

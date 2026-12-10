@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.domain.*;
+import ir.riton.radpa.domain.JiraClosureReview.*;
 import ir.riton.radpa.integration.jira.*;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import ir.riton.radpa.persistence.KnowledgeRepository;
@@ -44,12 +45,13 @@ class JiraClosureReviewsTest {
     reviews.observe(issue(true), local);
     var first = reviews.list("analyst").getFirst();
     assertThat(first.cycle()).isEqualTo(1);
-    var draft = new ir.riton.radpa.domain.JiraClosureReview.Answers(Map.of(), "شرح ناقص", "", "");
+    var draft = new Answers(Map.of(), "شرح ناقص", "", "");
     var saved = reviews.draft("analyst", first.id(), first.version(), draft);
     assertThat(reviews.get("analyst", first.id()).answers()).isEqualTo(draft);
     assertThatThrownBy(() -> reviews.draft("analyst", first.id(), first.version(), draft))
         .isNotNull();
     reviews.observe(issue(false), local);
+    assertThat(reviews.pending("analyst")).isEmpty();
     assertThat(reviews.get("analyst", first.id()).state()).isEqualTo("REOPENED");
     assertThat(reviews.get("analyst", first.id()).answers()).isEqualTo(draft);
     reviews.observe(issue(true), local);
@@ -69,15 +71,13 @@ class JiraClosureReviewsTest {
                     "analyst",
                     r.id(),
                     r.version(),
-                    new ir.riton.radpa.domain.JiraClosureReview.Answers(
-                        Map.of(), "مسئله ثبت پرونده", "", "اقدام ثبت‌شده"),
+                    new Answers(Map.of(), "مسئله ثبت پرونده", "", "اقدام ثبت‌شده"),
                     issue(true)))
         .isNotNull();
     var checks = new HashMap<String, Boolean>();
     r.items().forEach(i -> checks.put(i.id(), true));
     var answer =
-        new ir.riton.radpa.domain.JiraClosureReview.Answers(
-            checks, "مسئله ثبت اطلاعات پرونده", "", "آموزش استفاده از فرم ارائه شد.");
+        new Answers(checks, "مسئله ثبت اطلاعات پرونده", "", "آموزش استفاده از فرم ارائه شد.");
     var submitted = reviews.submit("analyst", r.id(), r.version(), answer, issue(true));
     assertThat(submitted.state()).isEqualTo("SUBMITTED");
     var captured = ArgumentCaptor.forClass(Knowledge.class);
@@ -103,8 +103,7 @@ class JiraClosureReviewsTest {
         "analyst",
         r.id(),
         r.version(),
-        new ir.riton.radpa.domain.JiraClosureReview.Answers(
-            checks, "مسئله ثبت اطلاعات پرونده", "", "اقدام انجام شد"),
+        new Answers(checks, "مسئله ثبت اطلاعات پرونده", "", "اقدام انجام شد"),
         issue(true));
     var jira = mock(AtlassianJiraReader.class);
     doThrow(new org.springframework.web.client.RestClientException("unknown"))
@@ -127,9 +126,7 @@ class JiraClosureReviewsTest {
         reviews.saveTemplate(
             "reviewer",
             original.version(),
-            List.of(
-                new ir.riton.radpa.domain.JiraClosureReview.Item(
-                    "result", "نتیجه ثبت شده است.", true)));
+            List.of(new Item("result", "نتیجه ثبت شده است.", true)));
     reviews.observe(issue(false), local);
     reviews.observe(issue(true), local);
     var r = reviews.list("analyst").getFirst();
@@ -139,16 +136,27 @@ class JiraClosureReviewsTest {
   }
 
   @Test
-  void oldDraftRemainsAccessibleBeyondTheFirstPageAndNoticesExcludeCompletedReviews() {
+  void oldDraftRemainsEditableBeyondTheFirstPageAndPendingNoticesStillFindIt() {
     reviews.observe(issue(false), local);
     reviews.observe(issue(true), local);
     var old = reviews.list("analyst").getFirst();
-    var answer =
-        new ir.riton.radpa.domain.JiraClosureReview.Answers(Map.of(), "پیش‌نویس قدیمی", "", "");
+    var answer = new Answers(Map.of(), "پیش‌نویس قدیمی", "", "");
     reviews.draft("analyst", old.id(), old.version(), answer);
     for (int i = 0; i < 101; i++) {
-      reviews.observe(issue(false), local);
-      reviews.observe(issue(true), local);
+      var source =
+          JiraTrainingTest.issue("SUP-" + (i + 2), "other-" + i, "مسئله ثبت اطلاعات پرونده");
+      reviews.observe(source, local);
+      reviews.observe(
+          new IntakeIssue(
+              source.id(),
+              source.summary(),
+              source.description(),
+              "99",
+              true,
+              List.of(),
+              source.browseUrl(),
+              "service_desk"),
+          local);
     }
     assertThat(reviews.list("analyst")).hasSize(100);
     assertThat(reviews.list("analyst", 100)).hasSize(2);
@@ -156,7 +164,11 @@ class JiraClosureReviewsTest {
     assertThatThrownBy(() -> reviews.get("other", old.id())).isNotNull();
     assertThatThrownBy(() -> reviews.list("analyst", -1))
         .isInstanceOf(IllegalArgumentException.class);
-    assertThat(reviews.pending("analyst")).hasSize(1);
+    var resumed = reviews.get("analyst", old.id());
+    assertThat(resumed.state()).isEqualTo("DRAFT");
+    assertThat(reviews.draft("analyst", old.id(), resumed.version(), answer).state())
+        .isEqualTo("DRAFT");
+    assertThat(reviews.pending("analyst", 100)).extracting(Review::id).contains(old.id());
     assertThat(reviews.pending("other")).isEmpty();
   }
 

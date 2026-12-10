@@ -3,7 +3,7 @@ package ir.riton.radpa.domain;
 import java.util.List;
 import java.util.Map;
 
-/** Immutable closure-review data shared by the use case, persistence and HTTP boundaries. */
+/** Closure-review data shared by the use case, persistence and HTTP boundaries. */
 public final class JiraClosureReview {
   private JiraClosureReview() {}
 
