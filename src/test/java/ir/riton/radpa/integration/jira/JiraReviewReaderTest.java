@@ -60,6 +60,9 @@ class JiraReviewReaderTest {
           .containsExactly("OTHER-2");
       assertThat(searches).singleElement().asString().contains("status IN (\"Closed\", \"Customer Delivery\")",
           "key != \"MAIN-1\"").doesNotContain("project = MAIN");
+      assertThat(reader.supportReviewCandidates("MAIN-1", List.of("Closed"), List.of("timeout")))
+          .containsExactly("OTHER-2");
+      assertThat(searches.getLast()).contains("issuetype = \"Support\"").doesNotContain("project = MAIN");
       assertThat(reader.reviewIssue("MAIN-1").comments())
           .containsExactly("Customer description", "Internal resolution on the next page");
 

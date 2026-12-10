@@ -1,6 +1,6 @@
 import {strict as assert} from "node:assert";
 import {test} from "node:test";
-import {deskSelection, deskWorkflow, nextAction, renderDesk, renderTicket} from "../../main/resources/static/desk.mjs";
+import {deskSelection, deskWorkflow, nextAction, renderDesk, renderJiraReview, renderTicket} from "../../main/resources/static/desk.mjs";
 
 const ticket = {
     id: "ticket-10", key: "RADPA-10", title: "Test", jira: true, phase: "support",
@@ -59,6 +59,19 @@ test("shows the delegated Jira review in the analysis tab", () => {
     assert.match(view, /Reviewed Jira case/);
     assert.match(view, /https:\/\/jira\.example\.test\/browse\/OTHER-22/);
     assert.match(view, /Recorded fix/);
+});
+
+test("shows support links with their Jira title and status in a completed Feature review", () => {
+    const review = {summary: "Completed feature", supportLinks: true, similar: [{
+        key: "SUP-22", url: "https://jira.example.test/browse/SUP-22",
+        title: "Invoice save timeout", status: "Closed", reason: "Same failure at Save",
+    }]};
+    const view = renderJiraReview(review, String, String);
+    assert.match(view, /<h4>supportLinks<\/h4>/);
+    assert.match(view, /href="https:\/\/jira\.example\.test\/browse\/SUP-22"/);
+    assert.match(view, /Invoice save timeout/);
+    assert.match(view, /Closed/);
+    assert.match(renderJiraReview({...review, similar: []}, String, String), /supportLinksEmpty/);
 });
 
 test("keeps the Radpa review available in every ticket phase", () => {

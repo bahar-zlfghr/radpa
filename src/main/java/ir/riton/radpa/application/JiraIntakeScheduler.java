@@ -25,6 +25,7 @@ public class JiraIntakeScheduler {
   private final List<String> humanStatusIds;
   private final JiraInternalComment logComments;
   private final CaptureJiraEvidence capture;
+  private final JiraEmailNotifications email;
   private final boolean logAutomatic;
   private final String readerUrl;
   private volatile boolean ready;
@@ -32,7 +33,7 @@ public class JiraIntakeScheduler {
   public JiraIntakeScheduler(List<JiraIntakeReader> readers, RadpaService service,
       @Value("${radpa.jira.provider}") String provider,
       @Value("${radpa.jira.intake-human-status-ids:}") List<String> humanStatusIds,
-      JiraInternalComment logComments, CaptureJiraEvidence capture,
+      JiraInternalComment logComments, CaptureJiraEvidence capture, JiraEmailNotifications email,
       @Value("${radpa.jira.log-automatic:false}") boolean logAutomatic,
       @Value("${radpa.jira.base-url}") String readerUrl) {
     this.reader = readers.stream().filter(adapter -> provider.equals(adapter.provider())).findFirst()
@@ -41,6 +42,7 @@ public class JiraIntakeScheduler {
     this.humanStatusIds = humanStatusIds;
     this.logComments = logComments;
     this.capture = capture;
+    this.email = email;
     this.logAutomatic = logAutomatic;
     this.readerUrl = readerUrl;
   }
@@ -57,14 +59,16 @@ public class JiraIntakeScheduler {
     String cursor = null;
     var visitedCursors = new HashSet<String>();
     var seenKeys = new HashSet<String>();
+    var subscriptions = email.subscriptions();
     try {
       do {
         var page = reader.list(cursor);
         for (var summary : page.issues()) {
           if (!seenKeys.add(summary.key())) continue;
           try {
-            var issue = reader.readForIntake(summary.key());
+            var issue = subscriptions.isEmpty() ? reader.readForIntake(summary.key()) : reader.readForIntake(summary.key(), true);
             service.receiveJira(issue, humanStatusIds.contains(issue.statusId()));
+            email.enqueue(issue, subscriptions);
             publishLogIfPending(issue);
           } catch (ResponseStatusException e) {
             if (e.getStatusCode().equals(HttpStatus.SERVICE_UNAVAILABLE)) throw e;

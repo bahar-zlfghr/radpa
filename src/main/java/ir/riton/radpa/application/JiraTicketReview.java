@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.Objects;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -53,19 +54,35 @@ public final class JiraTicketReview {
     var current = jira.reviewIssue(expected.key());
     if (!expected.issueId().equals(current.issue().id()))
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraReview("sourceMismatch"));
+    return analyze(jira, current, completedFeature(current.issue()));
+  }
+
+  public Analysis analyzeCompletedFeature(AtlassianJiraReader jira, String key) {
+    var current = jira.reviewIssue(key);
+    if (!completedFeature(current.issue()))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, jiraReview("featureRequired"));
+    return analyze(jira, current, true);
+  }
+
+  private Analysis analyze(AtlassianJiraReader jira, AtlassianJiraReader.ReviewIssue current, boolean feature) {
     var input = context(current, current.comments().stream().filter(c -> !c.startsWith(MARKER)).toList());
-    var terms = TERM.matcher(input.title() + " " + input.description()).results()
+    var searchText = input.title() + " " + input.description();
+    if (feature) searchText += " " + String.join(" ", input.comments());
+    var terms = TERM.matcher(searchText).results()
         .map(match -> match.group().toLowerCase(Locale.ROOT)).filter(term -> !COMMON_TERMS.contains(term))
         .distinct().limit(8).toList();
     var candidates = new ArrayList<ReviewContext>();
-    var links = new LinkedHashMap<String, URI>();
-    for (String key : jira.reviewCandidates(expected.key(), statuses, terms)) {
+    var links = new LinkedHashMap<String, IntakeIssue>();
+    var candidateKeys = feature ? jira.supportReviewCandidates(input.key(), statuses, terms)
+        : jira.reviewCandidates(input.key(), statuses, terms);
+    for (String key : candidateKeys) {
       try {
         var candidate = jira.reviewIssue(key);
+        if (feature && !"Support".equalsIgnoreCase(candidate.issue().summary().type())) continue;
         if (statuses.stream().noneMatch(status -> status.equals(candidate.issue().statusId())
             || status.equalsIgnoreCase(candidate.issue().summary().status()))) continue;
         candidates.add(context(candidate, candidate.comments()));
-        links.put(key, candidate.issue().browseUrl());
+        links.put(key, candidate.issue());
       } catch (ResponseStatusException e) {
         if (e.getStatusCode() != HttpStatus.NOT_FOUND) throw e;
       }
@@ -75,14 +92,22 @@ public final class JiraTicketReview {
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, jiraReview("tooLarge"));
     var output = ai.reviewJiraTicket(input, candidates);
     if (output == null) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraReview("modelFailed"));
-    var matches = output.similar().stream().filter(item -> links.containsKey(item.key()))
-        .map(item -> new Match(item.key(), links.get(item.key()), item.reason(), item.resolution())).toList();
-    return new Analysis(current.issue(), output.summary(), output.followUp(), matches, digest(serialized));
+    var matches = output.similar().stream().map(item -> {
+      var source = links.get(item.key());
+      return source == null || source.browseUrl() == null ? null : new Match(item.key(), source.browseUrl(),
+          source.summary().title(), source.summary().status(), item.reason(), item.resolution());
+    }).filter(Objects::nonNull).toList();
+    return new Analysis(current.issue(), output.summary(), feature ? "" : output.followUp(), matches,
+        digest(serialized), feature);
+  }
+
+  private static boolean completedFeature(IntakeIssue issue) {
+    return issue.closed() && "Feature".equalsIgnoreCase(issue.summary().type());
   }
 
   public boolean publish(AtlassianJiraReader jira, Analysis analysis) {
     var issue = analysis.source();
-    if (!"service_desk".equals(issue.projectType())) return false;
+    if (analysis.supportLinks() || !"service_desk".equals(issue.projectType())) return false;
     String key = issue.summary().key();
     String overview = jiraReview("overviewNote") + "\n" + analysis.summary()
         + (analysis.followUp().isBlank() ? "" : "\n\n" + jiraReview("followUp") + "\n" + analysis.followUp());
@@ -101,6 +126,14 @@ public final class JiraTicketReview {
     }
   }
 
+  public String publicFollowUp(IntakeIssue issue) {
+    var context = new ReviewContext(issue.summary().key(), issue.summary().title(),
+        issue.description(), issue.replies().stream().map(reply -> reply.body()).toList());
+    if (json.valueToTree(context).toString().length() > MAX_CONTEXT_CHARS) return "";
+    var result = ai.reviewJiraTicket(context, List.of());
+    return result == null ? "" : result.followUp();
+  }
+
   private static ReviewContext context(AtlassianJiraReader.ReviewIssue source, List<String> comments) {
     return new ReviewContext(source.issue().summary().key(), source.issue().summary().title(),
         source.issue().description(), comments);
@@ -114,7 +147,12 @@ public final class JiraTicketReview {
     }
   }
 
-  public record Match(String key, URI url, String reason, String resolution) {}
-  public record Analysis(IntakeIssue source, String summary, String followUp, List<Match> similar, String revision) {}
+  public record Match(String key, URI url, String title, String status, String reason, String resolution) {}
+  public record Analysis(IntakeIssue source, String summary, String followUp, List<Match> similar, String revision,
+                         boolean supportLinks) {
+    public Analysis(IntakeIssue source, String summary, String followUp, List<Match> similar, String revision) {
+      this(source, summary, followUp, similar, revision, false);
+    }
+  }
   private record ReviewInputs(ReviewContext ticket, List<ReviewContext> candidates) {}
 }

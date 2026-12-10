@@ -74,6 +74,7 @@ class JiraReadIntegrationTest {
         .andExpect(jsonPath("$.project[0]").value("Demo"))
         .andExpect(jsonPath("$.type[1]").value("Task"))
         .andExpect(jsonPath("$.status[1]").value("Ready for delivery"))
+        .andExpect(jsonPath("$.priority[0]").value("High"))
         .andExpect(jsonPath("$.product[0]").value("محصول بدون تیکت"))
         .andExpect(jsonPath("$.customers[0]").value("باران"))
         .andExpect(jsonPath("$.customers.length()").value(1));
@@ -107,8 +108,11 @@ class JiraReadIntegrationTest {
         .andExpect(jsonPath("$.issues[0].customers").value("مشتری اول، مشتری دوم"))
         .andExpect(jsonPath("$.issues[0].priority").value("High"))
         .andExpect(jsonPath("$.issues[0].type").value("Bug"))
-        .andExpect(jsonPath("$.issues[0].project").value("Demo"));
-    assertThat(REQUESTS).anyMatch(request -> request.contains("maxResults=10") && request.contains("customfield_10042"));
+        .andExpect(jsonPath("$.issues[0].project").value("Demo"))
+        .andExpect(jsonPath("$.issues[0].labels[0]").value("radpa-demo"))
+        .andExpect(jsonPath("$.issues[0].labels[1]").value("insurance"));
+    assertThat(REQUESTS).anyMatch(request -> request.contains("maxResults=10")
+        && request.contains("customfield_10042") && request.contains("labels"));
     assertThat(REQUESTS).noneMatch(request -> request.contains("maxResults=10") && request.contains("customfield_10041"));
     mvc.perform(get(API + "/issues").param("cursor", "x+y/z").session(session))
         .andExpect(status().isOk());
@@ -264,12 +268,14 @@ class JiraReadIntegrationTest {
             ? "{\"fields\":[" + field + "],\"startAt\":" + offset + ",\"total\":2}"
             : "{\"values\":[" + field + "],\"start\":" + offset + ",\"total\":2}";
       }
-      case "/cloud/rest/api/3/issue/createmeta/DEMO/issuetypes/10001",
-           "/cloud/rest/api/3/issue/createmeta/EMPTY/issuetypes/10001" -> "{\"fields\":[],\"total\":0}";
+      case "/cloud/rest/api/3/issue/createmeta/DEMO/issuetypes/10001" -> """
+          {"fields":[{"fieldId":"priority","allowedValues":[{"id":"2","name":"High"}]}],"total":1}
+          """;
+      case "/cloud/rest/api/3/issue/createmeta/EMPTY/issuetypes/10001" -> "{\"fields\":[],\"total\":0}";
       case "/dc/rest/api/2/issue/createmeta/DEMO/issuetypes/10001" -> "{\"values\":[],\"total\":0}";
       case "/cloud/rest/api/3/search/jql" -> uri.getQuery().contains("customfield_10042") ? """
           {"issues":[{"key":"DEMO-42","fields":{"summary":"Synthetic Jira issue","status":{"name":"Open"},
-            "priority":{"name":"High"},"issuetype":{"name":"Bug"},"project":{"name":"Demo"},
+            "priority":{"name":"High"},"issuetype":{"name":"Bug"},"project":{"name":"Demo"},"labels":["radpa-demo","insurance"],
             "customfield_10042":{"value":"صدور"},"customfield_10043":[{"name":"مشتری اول"},{"value":"مشتری دوم"}]}}]}
           """ : INTAKE_SCENARIO.get()
           ? "{\"issues\":[" + SUMMARY.replace("DEMO-42", "RADPA-9") + "]}"

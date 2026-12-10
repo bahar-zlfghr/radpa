@@ -201,7 +201,8 @@ export function renderTicket(ticket, detailTab, helpers) {
     </div>`;
 }
 
-function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, jiraMessage, jiraReview, reviewMessage, canWriteTicket = true }, source) {
+function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, jiraMessage, jiraReview, reviewMessage,
+  jiraCustomerMessage, jiraMessageSettings, canReviewJira, canWriteTicket = true }, source) {
   const jiraSourceStatus = () => source?.error
     ? jiraRefreshButton()
     : `<p class="notice" role="status">${esc(jiraMessage("detailLoading"))}</p>`;
@@ -215,8 +216,7 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, j
     const suggestions = ticket.suggestions ?? [];
     const evidence = suggestions.length ? suggestions.flatMap(s => s.evidence) : ticket.evidence;
     const review = ticket.jira ? jiraReview?.(ticket.id) : null;
-    if (review) return renderJiraReview(review, esc, reviewMessage);
-    return `<h3 class="section-title">نتیجهٔ بررسی ردپا</h3>
+    const analysis = review ? renderJiraReview(review, esc, reviewMessage) : `<h3 class="section-title">نتیجهٔ بررسی ردپا</h3>
       ${suggestions.length ? suggestions.map(s => `<p class="notice">${esc(s.text)}</p>`).join("")
         : ticket.routeSuggestion ? `<p class="notice">${esc(ticket.routeSuggestion)}</p>`
         : '<p class="empty">هنوز نتیجهٔ بررسی ثبت نشده است.</p>'}
@@ -224,6 +224,10 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, j
         <div class="missing">${ticket.missing.map(id => `<span>${esc(fieldLabels[id])}</span>`).join("")}</div>` : ""}
       <h3 class="section-title">سوابق و شواهد</h3>
       ${evidence.length ? evidenceCards(evidence) : '<p class="empty">شاهد مرتبطی برای نمایش وجود ندارد.</p>'}`;
+    if (review?.supportLinks || !ticket.jira || !canReviewJira
+        || source?.data?.projectType && source.data.projectType !== "service_desk") return analysis;
+    return analysis + renderCustomerMessage(ticket, jiraCustomerMessage?.(ticket.id), esc, reviewMessage)
+      + renderJiraMessageSettings(jiraMessageSettings?.(), esc, reviewMessage);
   }
   if (tab === "result") {
     const result = ticketResult?.(ticket.key);
@@ -251,14 +255,55 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, j
     : '<div class="comment-actions">' + actionButton("reply", "ثبت پاسخ درخواست‌کننده") + '</div>');
 }
 
-function renderJiraReview(review, esc, message) {
+function renderCustomerMessage(ticket, customer, esc, message) {
+  if (!customer) return "";
+  const statuses = {
+    REJECTED: "messageRejected", POSTING: "messagePosting", SENT: "messageSent",
+    TRANSITIONING: "messageTransitioning", COMPLETE: "messageComplete"
+  };
+  const retry = customer.status === "SENT" || customer.status === "TRANSITIONING";
+  const id = esc(ticket.id);
+  return `<section class="jira-customer-message">
+    <h3 class="section-title">${esc(message("customerMessage"))} · ${esc(message(customer.kind === "CLARIFICATION" ? "clarification" : "acknowledgement"))}</h3>
+    <p>${esc(message("messageTarget"))} <bdi>${esc(customer.target)}</bdi></p>
+    ${statuses[customer.status] ? `<p class="notice" role="status">${esc(message(statuses[customer.status]))}</p>` : ""}
+    ${customer.token ? `<form class="jira-customer-message-form" data-ticket-id="${id}" data-token="${esc(customer.token)}">
+      <label class="field">${esc(message("customerMessageText"))}<textarea name="body" required maxlength="4000" rows="4">${esc(customer.body)}</textarea></label>
+      <button class="primary" type="submit">${esc(message("approveMessage"))}</button>
+    </form>` : ""}
+    ${retry ? `<form class="jira-customer-message-form" data-ticket-id="${id}" data-retry-transition>
+      <button class="secondary" type="submit">${esc(message("retryTransition"))}</button>
+    </form>` : ""}
+  </section>`;
+}
+
+function renderJiraMessageSettings(settings, esc, message) {
+  return `<details class="jira-customer-message" ${settings ? "open" : ""}>
+    <summary>${esc(message("messageSettings"))}</summary>
+    ${settings ? `<form id="jira-message-settings-form">
+      ${["acknowledgement", "clarification"].map(kind => `<fieldset>
+        <legend>${esc(message(kind))}</legend>
+        <label class="field">${esc(message("messageMode"))}<select name="${kind}Mode">
+          <option value="MANUAL"${settings[kind].mode === "MANUAL" ? " selected" : ""}>${esc(message("messageManual"))}</option>
+          <option value="AUTOMATIC"${settings[kind].mode === "AUTOMATIC" ? " selected" : ""}>${esc(message("messageAutomatic"))}</option>
+        </select></label>
+        <label class="field">${esc(message("messageTemplate"))}<textarea name="${kind}Template" required maxlength="4000" rows="3">${esc(settings[kind].template)}</textarea></label>
+        ${kind === "clarification" ? `<small>${esc(message("missingQuestion"))}</small>` : ""}
+      </fieldset>`).join("")}
+      <button class="secondary" type="submit">${esc(message("saveMessageSettings"))}</button>
+    </form>` : `<button type="button" class="secondary" data-action="load-jira-message-settings">${esc(message("messageSettingsLoad"))}</button>`}
+  </details>`;
+}
+
+export function renderJiraReview(review, esc, message) {
   return `
     <h3 class="section-title">${esc(message("heading"))}</h3>
     <p class="description">${esc(review.summary)}</p>
     ${review.followUp ? `<h4>${esc(message("followUp"))}</h4><p class="description">${esc(review.followUp)}</p>` : ""}
-    <h4>${esc(message("similar"))}</h4>
+    <h4>${esc(message(review.supportLinks ? "supportLinks" : "similar"))}</h4>
     ${review.similar.length ? `<ul>${review.similar.map(match => `
       <li><a href="${esc(match.url)}" target="_blank" rel="noopener noreferrer"><bdi>${esc(match.key)}</bdi></a>
+        ${review.supportLinks ? `<span> ${esc(match.title)}</span><small> ${esc(match.status)}</small>` : ""}
         <p>${esc(match.reason)}</p>${match.resolution ? `<p>${esc(match.resolution)}</p>` : ""}</li>`).join("")}</ul>`
-        : `<p class="empty">${esc(message("empty"))}</p>`}`;
+        : `<p class="empty">${esc(message(review.supportLinks ? "supportLinksEmpty" : "empty"))}</p>`}`;
 }
