@@ -3,6 +3,8 @@ package ir.riton.radpa.web;
 import jakarta.servlet.*;
 import jakarta.servlet.http.*;
 import ir.riton.radpa.persistence.UserAccountRepository;
+import ir.riton.radpa.application.PermissionCatalog;
+import ir.riton.radpa.application.RbacService;
 import java.io.IOException;
 import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +16,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 @Component
 public class LocalApiFilter extends OncePerRequestFilter {
   @Autowired private UserAccountRepository users;
+  @Autowired private RbacService rbac;
   @Value("${radpa.auth.mode:local}") private String authMode;
 
   @Override
@@ -44,19 +47,20 @@ public class LocalApiFilter extends OncePerRequestFilter {
           reject(response, 401, "برای ادامه وارد ردپا شوید.");
           return;
         }
-        String role = (String) session.getAttribute(SessionController.ROLE);
-        if (users != null && !"oidc".equals(authMode)) {
-          String username = (String) session.getAttribute(SessionController.USERNAME);
-          var account = username == null ? null : users.findById(username).orElse(null);
-          if (account == null) {
-            session.invalidate();
-            reject(response, 401, "حساب کاربری دیگر فعال نیست؛ دوباره وارد شوید.");
-            return;
-          }
-          role = account.role.name();
-          session.setAttribute(SessionController.ROLE, role);
+        String username = (String) session.getAttribute(SessionController.USERNAME);
+        RbacService.Snapshot snapshot = rbac.snapshot(username);
+        if (snapshot == null) {
+          session.invalidate();
+          reject(response, 401, "حساب کاربری دیگر فعال نیست؛ دوباره وارد شوید.");
+          return;
         }
-        if (!allowed(path, request.getMethod(), role)) {
+        session.setAttribute(SessionController.ROLE, snapshot.primaryRole());
+        String needed = PermissionCatalog.required(path, request.getMethod());
+        boolean adminRead = path.equals("/api/admin/roles")
+            && "GET".equals(request.getMethod());
+        boolean granted = needed != null && (snapshot.permissions().contains(needed)
+            || (adminRead && snapshot.permissions().contains("USERS_MANAGE")));
+        if (!granted) {
           reject(response, 403, "برای این عملیات دسترسی ندارید.");
           return;
         }

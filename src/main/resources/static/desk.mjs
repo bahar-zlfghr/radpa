@@ -145,7 +145,7 @@ export function deskWorkflow(ticket) {
 
 export function renderTicket(ticket, detailTab, helpers) {
   if (!ticket) return '<div class="empty">برای دیدن جزئیات، یک تیکت از صف انتخاب کنید.</div>';
-  const { esc, badge, now, fa, jiraDetail, jiraLogPanel, outsideFilter, busyTicket } = helpers;
+  const { esc, badge, now, fa, jiraDetail, jiraLogPanel, outsideFilter, busyTicket, canWriteTicket = true } = helpers;
   const source = ticket.jira ? jiraDetail?.(ticket.id) : null;
   const showLog = ticket.jira && Boolean(jiraLogPanel);
   const detailTabs = [...tabs];
@@ -180,10 +180,10 @@ export function renderTicket(ticket, detailTab, helpers) {
           ${busy ? '<small class="next-kicker" role="status">در حال انجام…</small>' : ""}</div>
         ${ticket.phase === "waiting" && ticket.jira
           ? '<button type="button" class="primary" data-tab="comments" data-next-tab>دیدن پاسخ‌ها</button>'
-          : actionButton(action, label, "primary", busy)}
+          : canWriteTicket ? actionButton(action, label, "primary", busy) : ""}
       </section>
       <div class="actions desk-secondary-actions">
-        ${secondaryActions(ticket, action, busy)}
+        ${canWriteTicket ? secondaryActions(ticket, action, busy) : ""}
       </div>
       <div class="tabs desk-tabs" role="group" aria-label="جزئیات پرونده">
         ${detailTabs.map(([id, name]) => `<button type="button" data-tab="${id}" class="${activeTab === id ? "active" : ""}" aria-pressed="${activeTab === id}">${name}</button>`).join("")}
@@ -192,7 +192,7 @@ export function renderTicket(ticket, detailTab, helpers) {
     </div>`;
 }
 
-function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult }, source) {
+function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, canWriteTicket = true }, source) {
   const jiraMessage = source?.error
     ? `<p class="notice">${esc(source.error)} <button type="button" class="secondary" data-jira-desk-retry>خواندن دوباره از جیرا</button></p>`
     : '<p class="notice">در حال خواندن از جیرا…</p>';
@@ -236,6 +236,6 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult },
       + (source?.data ? replies || '<p class="empty">هنوز پاسخی از درخواست‌کننده ثبت نشده است.</p>' : jiraMessage)
       + (messages ? '<h3 class="section-title">درخواست‌های پیشنهادی ردپا</h3>' + messages : '');
   }
-  return (messages || '<div class="empty">هنوز مکاتبه‌ای در ردپا ثبت نشده است.</div>') + (ticket.phase === "resolved" ? ""
+  return (messages || '<div class="empty">هنوز مکاتبه‌ای در ردپا ثبت نشده است.</div>') + (ticket.phase === "resolved" || !canWriteTicket ? ""
     : '<div class="comment-actions">' + actionButton("reply", "ثبت پاسخ درخواست‌کننده") + '</div>');
 }

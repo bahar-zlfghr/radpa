@@ -49,3 +49,13 @@ test("collects the suggestion, missing information and evidence under one panel"
     assert.match(result, /Recorded action/);
     assert.doesNotMatch(result, /data-action="resolve"/);
 });
+
+test("ticket read access never renders write actions", () => {
+    const readOnly = {...helpers, canWriteTicket: false};
+    const handling = {...ticket, phase: 'handling', humanStarted: true};
+    const view = renderTicket(handling, 'overview', readOnly);
+    assert.match(view, /data-tab="analysis"/);
+    assert.doesNotMatch(view, /data-action="resolve"|data-action="analyze"|data-action="reply"/);
+    const local = {...ticket, jira: false, phase: 'support'};
+    assert.doesNotMatch(renderTicket(local, 'comments', readOnly), /data-action="reply"/);
+});
