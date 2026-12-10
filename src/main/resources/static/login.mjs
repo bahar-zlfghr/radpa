@@ -83,3 +83,9 @@ form.addEventListener("submit", async event => {
 
 retry.addEventListener("click", checkSession);
 void checkSession();
+
+// Lock-screen clock, as in the B+ design.
+const clock = document.querySelector("#login-clock");
+const tick = () => { if (clock) clock.textContent = new Intl.DateTimeFormat("fa-IR", {hour: "2-digit", minute: "2-digit"}).format(new Date()); };
+tick();
+setInterval(tick, 15_000);

@@ -300,3 +300,33 @@ dialog[open] { animation: pop-in .26s var(--spring); }
   .login-intro { display: none; }
 }
 .guide-card:focus { outline: none; }
+
+/* RADPA Symbols (symbols.mjs): teal main stroke, gold accent, grey detail */
+:root, [data-theme="light"] { --sym-m:#00687F; --sym-a:#D4A23F; --sym-g:#B6BBC3; --sym-t:#00687F; }
+[data-theme="dark"] { --sym-m:#F2F2F5; --sym-a:#E6BC67; --sym-g:#8E8E93; --sym-t:#5EA1C8; }
+.rsym { width:22px; height:22px; flex:none; fill:none; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; overflow:visible; }
+.rsym .m { stroke:var(--sym-m); } .rsym .a { stroke:var(--sym-a); } .rsym .g { stroke:var(--sym-g); } .rsym .t { stroke:var(--sym-t); }
+.rsym .af { fill:var(--sym-a); stroke:none; } .rsym .gf { fill:var(--sym-g); stroke:none; } .rsym .tf { fill:var(--sym-t); stroke:none; }
+.sidebar .nav button .rsym { width:21px; height:21px; }
+.home-shortcut-icon .rsym { width:36px; height:36px; stroke-width:1.9; }
+.metric-icon .rsym, .dash-row-icon .rsym { width:22px; height:22px; }
+.radpa-brand-logo { border-radius:9px; }
+
+/* Login in the B+ lock-screen look */
+.login-page { min-height:100vh; background:radial-gradient(1200px 700px at 78% 18%, #1C7E90 0%, transparent 60%), radial-gradient(900px 600px at 15% 85%, rgba(212,162,63,.35) 0%, transparent 60%), linear-gradient(160deg, #0B4B59 0%, #082F38 60%, #061F25 100%); }
+.login-page .login-shell { border:0; border-radius:0; display:grid; place-items:center; min-height:100vh; grid-template-columns:1fr; background:none; box-shadow:none; max-width:none; padding:24px; }
+.login-page .login-aside { display:none; }
+.login-page .login-card { width:min(420px, 100%); text-align:center; color:#F4F8F9; background:rgba(255,255,255,.10); border:1px solid rgba(255,255,255,.16); border-radius:28px; padding:36px 32px 30px; backdrop-filter:blur(28px) saturate(150%); -webkit-backdrop-filter:blur(28px) saturate(150%); box-shadow:0 30px 80px rgba(0,0,0,.35); }
+.login-page .login-logo { width:84px; height:auto; margin:0 auto 6px; display:block; filter:drop-shadow(0 6px 18px rgba(0,0,0,.25)); }
+.login-page .login-card > p.login-clock { font-size:64px; font-weight:700; line-height:1.1; margin:8px 0 2px; color:#FFFFFF; letter-spacing:0; }
+.login-page .login-card h1 { color:#FFFFFF; font-size:22px; margin:6px 0 4px; }
+.login-page .login-card > p { color:rgba(255,255,255,.72); font-size:14px; }
+.login-page .field label { color:rgba(255,255,255,.8); text-align:start; }
+.login-page .field input, .login-page .password-field input { background:rgba(255,255,255,.14); border:1px solid rgba(255,255,255,.22); color:#FFFFFF; border-radius:999px; padding:12px 18px; }
+.login-page .field input::placeholder { color:rgba(255,255,255,.6); }
+.login-page .password-toggle { color:#FFFFFF; }
+.login-page .sign-in { border-radius:999px; background:#FFFFFF; color:#0B4B59; border:0; }
+.login-page .sign-in:hover { background:#E9F3F5; }
+.login-page .form-error { color:#FFB4A9; }
+.login-page .notice { background:rgba(255,255,255,.12); color:#FFFFFF; }
+.login-intro .intro-radpa { width:140px; height:auto; }

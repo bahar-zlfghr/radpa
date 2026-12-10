@@ -9,6 +9,7 @@ import {featureById, featureViews, mountFeatureNav, syncNavGroups} from "./featu
 import {addNote, addReminder, loadPersonal, notesView, reminderSummary, remindersView, removeItem, savePersonal, savedView, toggleSaved, updateItem} from "./personal.mjs";
 import {loadSystem, systemView} from "./system.mjs";
 import {applyTheme, mountMySettings, startGuide} from "./experience.mjs";
+import {symbol} from "./symbols.mjs";
 
 const $ = selector => document.querySelector(selector);
 const messages = new Map(Array.from($("#workspace-messages").content.querySelectorAll("[data-key]"),
@@ -53,6 +54,7 @@ const iconPaths = {
     spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>'
 };
+const navIcon = name => symbol(name) || icon(name);
 const icon = name => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'
     + (iconPaths[name] || '') + '</svg>';
 let personal = {notes: [], reminders: [], saved: []}, systemData;
@@ -190,7 +192,7 @@ const pages = {
 };
 
 const content = {
-    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge, reminders: reminderSummary(personal, now()), greeting: greeting()}),
+    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon: navIcon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge, reminders: reminderSummary(personal, now()), greeting: greeting()}),
     inbox: () => state.jiraDesk ? renderJiraInbox() : renderDesk(deskTickets(), deskState(), deskHelpers),
     knowledge: knowledgeView,
     evaluation: evaluationView,
@@ -1371,10 +1373,10 @@ async function initialize() {
     selected = first?.id;
     detailTab = openTicketTab(first);
     document.querySelectorAll("[data-icon]").forEach(node => {
-        node.innerHTML = icon(node.dataset.icon);
+        node.innerHTML = navIcon(node.dataset.icon);
     });
     personal = loadPersonal(currentUser.username);
-    mountFeatureNav($("#app-nav"), icon, esc);
+    mountFeatureNav($("#app-nav"), navIcon, esc);
     mountMySettings($(".side-bottom"), currentUser, {esc, roleLabel: (currentUser.roles || [currentUser.role]).map(id => roleNames[id] || id).join('، ')});
     $(".shell").hidden = false;
     window.addEventListener("hashchange", () => { void applyRoute(); });

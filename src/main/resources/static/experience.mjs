@@ -25,7 +25,7 @@ function setTheme(theme) {
 }
 
 // The real Radpa logo, dropped in with a little bounce and a few gold sparks.
-const welcomeArt = '<div class="guide-hello" aria-hidden="true"><img src="/assets/radpa-puzzle-lock-icon.png" alt="">'
+const welcomeArt = '<div class="guide-hello" aria-hidden="true"><img src="/assets/radpa-mark.svg" alt="">'
     + '<i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i><i class="spark s4"></i></div>';
 
 const steps = [
