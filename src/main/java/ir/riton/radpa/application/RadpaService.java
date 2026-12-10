@@ -2,8 +2,8 @@ package ir.riton.radpa.application;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.domain.*;
-import ir.riton.radpa.integration.jira.JiraIntakeReader;
 import ir.riton.radpa.integration.jira.JiraContent;
+import ir.riton.radpa.integration.jira.JiraIntakeReader;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import ir.riton.radpa.persistence.*;
 import java.io.IOException;
@@ -20,7 +20,8 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class RadpaService {
-  private static final Pattern JIRA_PRODUCT = Pattern.compile("(?im)^\\h*Product\\h*:\\h*(\\S[^\\r\\n]*)");
+  private static final Pattern JIRA_PRODUCT =
+      Pattern.compile("(?im)^\\h*Product\\h*:\\h*(\\S[^\\r\\n]*)");
   private final TicketRepository tickets;
   private final KnowledgeRepository knowledge;
   private final SettingsRepository settings;
@@ -30,8 +31,9 @@ public class RadpaService {
   private final Map<String, String> jiraTitles = new ConcurrentHashMap<>();
   private final JiraIntakeReader jiraReader;
   private final boolean jiraDesk;
-  @org.springframework.beans.factory.annotation.Autowired private JiraClosureReviews closureReviews;
-  @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
+  private final JiraClosureReviews closureReviews;
+  private final JiraHandoverOutboxRepository handovers;
+
   @Value("${radpa.jira.urgent-priorities:Highest}")
   private List<String> urgentPriorities = List.of("Highest");
 
@@ -43,13 +45,21 @@ public class RadpaService {
       ImportGuardRepository guard,
       List<JiraIntakeReader> readers,
       @Value("${radpa.jira.provider}") String provider,
-      @Value("${radpa.jira.intake-enabled:false}") boolean jiraDesk) {
+      @Value("${radpa.jira.intake-enabled:false}") boolean jiraDesk,
+      JiraClosureReviews closureReviews,
+      JiraHandoverOutboxRepository handovers) {
+    this.closureReviews = closureReviews;
+    this.handovers = handovers;
     tickets = t;
     knowledge = k;
     settings = s;
     mapper = m;
     importGuard = guard;
-    jiraReader = readers.stream().filter(reader -> provider.equals(reader.provider())).findFirst().orElse(null);
+    jiraReader =
+        readers.stream()
+            .filter(reader -> provider.equals(reader.provider()))
+            .findFirst()
+            .orElse(null);
     this.jiraDesk = jiraDesk;
   }
 
@@ -114,7 +124,7 @@ public class RadpaService {
     var ticket = tickets.findByJiraIssueId(issue.id()).orElse(null);
     boolean newTicket = ticket == null;
     if (newTicket && issue.closed()) {
-      if (closureReviews != null) closureReviews.observe(issue, null);
+      closureReviews.observe(issue, null);
       return;
     }
     jiraTitles.put(issue.id(), issue.summary().title());
@@ -129,13 +139,17 @@ public class RadpaService {
       ticket.audit("درخواست از جیرا دریافت شد.", at, "internal");
     }
 
-    if (closureReviews != null) closureReviews.observe(issue, ticket);
+    closureReviews.observe(issue, ticket);
     if ("resolved".equals(ticket.phase)) {
       if (issue.closed()) return;
       // A reopened case remains under explicit human ownership; never silently restart the bot.
-      ticket.phase="handling"; ticket.humanStarted=true; ticket.followupClosed=true;
-      ticket.queue="support"; ticket.deadline=null;
-      ticket.audit("تیکت در جیرا بازگشایی شد؛ رسیدگی در اختیار کارشناس باقی ماند.", now(s), "internal");
+      ticket.phase = "handling";
+      ticket.humanStarted = true;
+      ticket.followupClosed = true;
+      ticket.queue = "support";
+      ticket.deadline = null;
+      ticket.audit(
+          "تیکت در جیرا بازگشایی شد؛ رسیدگی در اختیار کارشناس باقی ماند.", now(s), "internal");
     }
     boolean started = (inHumanWorkflow || issue.closed()) && !ticket.humanStarted;
     if (started) workflow.start(ticket, at);
@@ -151,21 +165,24 @@ public class RadpaService {
     var fingerprint = JiraContent.fingerprint(issue);
     boolean contentChanged = !fingerprint.equals(ticket.jiraContentHash);
     if (contentChanged && !ticket.humanStarted) {
-      if (ticket.followupClosed && jdbc != null && Boolean.TRUE.equals(jdbc.queryForObject(
-          "SELECT COUNT(*)>0 FROM jira_handover_outbox WHERE issue_id=? AND state IN ('PENDING','PROCESSING')",
-          Boolean.class, issue.id()))) {
-        // New source content before remote handover must be reassessed, not overwritten by an expired snapshot.
-        ticket.followupClosed=false;
-        jdbc.update("UPDATE jira_handover_outbox SET state='CANCELLED',lease_token=NULL WHERE issue_id=? AND state IN ('PENDING','PROCESSING')", issue.id());
+      if (ticket.followupClosed && handovers.hasUndelivered(issue.id())) {
+        // New source content before remote handover must be reassessed, not overwritten by an
+        // expired snapshot.
+        ticket.followupClosed = false;
+        handovers.cancel(issue.id());
       }
       ticket.urgent = urgent(issue);
-      if (!issue.summary().product().isBlank()) ticket.module = limit(issue.summary().product(), 100);
-      // Rebuild from the current source, including edits and deleted replies. Never retain stale values.
+      if (!issue.summary().product().isBlank())
+        ticket.module = limit(issue.summary().product(), 100);
+      // Rebuild from the current source, including edits and deleted replies. Never retain stale
+      // values.
       ticket.fields.clear();
       ticket.deadline = null;
       ticket.waitingSince = null;
-      var replyText = issue.replies().stream().map(JiraIntakeReader.CustomerReply::body)
-          .collect(Collectors.joining("\n"));
+      var replyText =
+          issue.replies().stream()
+              .map(JiraIntakeReader.CustomerReply::body)
+              .collect(Collectors.joining("\n"));
       ExplicitFields.extract(ticket.fields, issue.description() + "\n" + replyText);
     }
     ticket.jiraContentHash = fingerprint;
@@ -175,16 +192,20 @@ public class RadpaService {
   }
 
   private boolean urgent(IntakeIssue issue) {
-    return urgentPriorities.stream().filter(value -> !value.isBlank())
+    return urgentPriorities.stream()
+        .filter(value -> !value.isBlank())
         .anyMatch(value -> value.strip().equalsIgnoreCase(issue.summary().priority()));
   }
 
   public IntakeIssue jiraContent(String id) {
-    var ticket = tickets.findById(id)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "تیکت پیدا نشد."));
+    var ticket =
+        tickets
+            .findById(id)
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "تیکت پیدا نشد."));
     if (!ticket.isJira()) return null;
     if (jiraReader == null || !jiraReader.configured())
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "اتصال جیرا در دسترس نیست.");
+      throw new ResponseStatusException(
+          HttpStatus.SERVICE_UNAVAILABLE, "اتصال جیرا در دسترس نیست.");
     var issue = jiraReader.readForIntake(ticket.key);
     if (!ticket.jiraIssueId.equals(issue.id()))
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "منبع پرونده در جیرا پیدا نشد.");
@@ -193,8 +214,14 @@ public class RadpaService {
   }
 
   public JiraReference jiraReference(String id) {
-    var ticket = tickets.findById(id).filter(Ticket::isJira)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "این پرونده منبع جیرا ندارد."));
+    var ticket =
+        tickets
+            .findById(id)
+            .filter(Ticket::isJira)
+            .orElseThrow(
+                () ->
+                    new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "این پرونده منبع جیرا ندارد."));
     return new JiraReference(ticket.key, ticket.jiraIssueId);
   }
 
@@ -202,26 +229,38 @@ public class RadpaService {
 
   @Transactional(readOnly = true)
   public boolean jiraHumanStarted(String issueId) {
-    return tickets.findByJiraIssueId(issueId).map(t->t.humanStarted || "resolved".equals(t.phase)).orElse(false);
+    return tickets
+        .findByJiraIssueId(issueId)
+        .map(t -> t.humanStarted || "resolved".equals(t.phase))
+        .orElse(false);
   }
-
 
   @Transactional
   public void confirmJiraClarification(String issueId, JiraCustomerMessages.WaitReceipt receipt) {
     if (receipt == null) return;
     var config = lock();
-    tickets.findByJiraIssueId(issueId).ifPresent(t -> {
-      if (t.humanStarted || t.urgent || t.followupClosed || !"waiting".equals(t.phase)
-          || !Objects.equals(t.jiraContentHash, receipt.contentHash())) return;
-      if (t.waitingSince != null && t.waitingSince >= receipt.postedAt()) return;
-      t.waitingSince = receipt.postedAt();
-      t.deadline = Math.addExact(receipt.postedAt(), config.waitMinutes * 60_000L);
-      t.audit("مهلت انتظار از ثبت موفق درخواست تکمیل اطلاعات در جیرا آغاز شد.", now(config), "internal");
-    });
+    tickets
+        .findByJiraIssueId(issueId)
+        .ifPresent(
+            t -> {
+              if (t.humanStarted
+                  || t.urgent
+                  || t.followupClosed
+                  || !"waiting".equals(t.phase)
+                  || !Objects.equals(t.jiraContentHash, receipt.contentHash())) return;
+              if (t.waitingSince != null && t.waitingSince >= receipt.postedAt()) return;
+              t.waitingSince = receipt.postedAt();
+              t.deadline = Math.addExact(receipt.postedAt(), config.waitMinutes * 60_000L);
+              t.audit(
+                  "مهلت انتظار از ثبت موفق درخواست تکمیل اطلاعات در جیرا آغاز شد.",
+                  now(config),
+                  "internal");
+            });
   }
 
   @Transactional(readOnly = true)
-  public JiraTicketReview.Analysis groundedCustomerReview(String id, JiraTicketReview.Analysis analysis) {
+  public JiraTicketReview.Analysis groundedCustomerReview(
+      String id, JiraTicketReview.Analysis analysis) {
     var t = tickets.findById(id).orElseThrow();
     var readiness = JiraTicketReview.Readiness.INSUFFICIENT_EVIDENCE;
     String question = "";
@@ -229,28 +268,41 @@ public class RadpaService {
       if ("ready".equals(t.phase)) readiness = JiraTicketReview.Readiness.COMPLETE;
       if ("waiting".equals(t.phase) && !t.missing.isEmpty()) {
         readiness = JiraTicketReview.Readiness.INCOMPLETE;
-        question = "لطفاً " + String.join("، ", t.missing.stream().map(Model.FIELD_LABELS::get).toList())
-            + " را اعلام فرمایید.";
+        question =
+            "لطفاً "
+                + String.join("، ", t.missing.stream().map(Model.FIELD_LABELS::get).toList())
+                + " را اعلام فرمایید.";
       }
     }
-    return new JiraTicketReview.Analysis(analysis.source(), analysis.summary(), question, analysis.similar(),
-        analysis.revision(), analysis.supportLinks(), readiness);
+    return new JiraTicketReview.Analysis(
+        analysis.source(),
+        analysis.summary(),
+        question,
+        analysis.similar(),
+        analysis.revision(),
+        analysis.supportLinks(),
+        readiness);
   }
 
   @Transactional(readOnly = true)
   public boolean jiraLogPending(String issueId) {
-    return tickets.findByJiraIssueId(issueId).filter(t -> !t.humanStarted && t.jiraLogCommentId == null)
+    return tickets
+        .findByJiraIssueId(issueId)
+        .filter(t -> !t.humanStarted && t.jiraLogCommentId == null)
         .isPresent();
   }
 
   @Transactional
   public void recordJiraLog(String issueId, String commentId) {
     var config = lock();
-    tickets.findByJiraIssueId(issueId).ifPresent(ticket -> {
-      if (Objects.equals(ticket.jiraLogCommentId, commentId)) return;
-      ticket.jiraLogCommentId = commentId;
-      ticket.audit("خلاصهٔ لاگ در کامنت داخلی جیرا ثبت شد.", now(config), "internal");
-    });
+    tickets
+        .findByJiraIssueId(issueId)
+        .ifPresent(
+            ticket -> {
+              if (Objects.equals(ticket.jiraLogCommentId, commentId)) return;
+              ticket.jiraLogCommentId = commentId;
+              ticket.audit("خلاصهٔ لاگ در کامنت داخلی جیرا ثبت شد.", now(config), "internal");
+            });
   }
 
   private static String limit(String value, int maxLength) {
@@ -275,14 +327,32 @@ public class RadpaService {
 
   @Transactional
   public void command(
-      String id, long version, String command, String text, Map<String, String> fields,
-      String cause, String solution, List<String> required, String route, IntakeIssue source) {
-    command(id,version,command,text,fields,cause,solution,required,route,source,null);
+      String id,
+      long version,
+      String command,
+      String text,
+      Map<String, String> fields,
+      String cause,
+      String solution,
+      List<String> required,
+      String route,
+      IntakeIssue source) {
+    command(id, version, command, text, fields, cause, solution, required, route, source, null);
   }
 
   @Transactional
-  public void command(String id,long version,String command,String text,Map<String,String> fields,
-      String cause,String solution,List<String> required,String route,IntakeIssue source,String actor) {
+  public void command(
+      String id,
+      long version,
+      String command,
+      String text,
+      Map<String, String> fields,
+      String cause,
+      String solution,
+      List<String> required,
+      String route,
+      IntakeIssue source,
+      String actor) {
     var s = lock();
     var t = ticket(id, version);
     long at = now(s);
@@ -290,21 +360,24 @@ public class RadpaService {
       case "analyze" -> {
         if (t.isJira()) {
           if (source == null || !t.jiraIssueId.equals(source.id()))
-            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "شرح تیکت را از جیرا بخوانید.");
+            throw new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE, "شرح تیکت را از جیرا بخوانید.");
           t.jiraTitle = source.summary().title();
           t.jiraDescription = source.description();
         }
         workflow.review(t, knowledge.findAllByOrderByCreatedAtDesc(), s.waitMinutes, at);
       }
       case "start" -> {
-        if(t.handledBy!=null && actor!=null && !t.handledBy.equals(actor))
-          throw new ResponseStatusException(HttpStatus.CONFLICT,"رسیدگی این پرونده به کارشناس دیگری تعلق دارد.");
+        if (t.handledBy != null && actor != null && !t.handledBy.equals(actor))
+          throw new ResponseStatusException(
+              HttpStatus.CONFLICT, "رسیدگی این پرونده به کارشناس دیگری تعلق دارد.");
         workflow.start(t, at);
-        if(actor!=null)t.handledBy=actor;
+        if (actor != null) t.handledBy = actor;
       }
       case "handover" -> workflow.handover(t, at);
       case "reply" -> {
-        if (t.isJira()) throw new IllegalArgumentException("پاسخ این پرونده از جیرا دریافت می‌شود.");
+        if (t.isJira())
+          throw new IllegalArgumentException("پاسخ این پرونده از جیرا دریافت می‌شود.");
         workflow.reply(t, text, fields, at);
         workflow.analyze(t, knowledge.findAllByOrderByCreatedAtDesc(), s.waitMinutes, at);
       }
@@ -332,12 +405,7 @@ public class RadpaService {
     for (var t : tickets.findByPhaseAndDeadlineLessThanEqual("waiting", at)) {
       if (workflow.expire(t, at)) {
         count++;
-        if (t.isJira() && jdbc != null) jdbc.update("""
-            INSERT INTO jira_handover_outbox(issue_id,state,available_at)
-            VALUES (?,'PENDING',?) ON CONFLICT(issue_id) DO UPDATE
-            SET state='PENDING',available_at=excluded.available_at,lease_token=NULL
-            WHERE jira_handover_outbox.state='CANCELLED'
-            """, t.jiraIssueId, System.currentTimeMillis());
+        if (t.isJira()) handovers.enqueue(t.jiraIssueId, System.currentTimeMillis());
       }
     }
     return count;
@@ -393,5 +461,4 @@ public class RadpaService {
       throw new IllegalStateException("Cannot load synthetic seed", ex);
     }
   }
-
 }
