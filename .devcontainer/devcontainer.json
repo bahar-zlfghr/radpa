@@ -1,6 +1,5 @@
 {
   "name": "Radpa Java 21",
-  "image": "mcr.microsoft.com/devcontainers/java:1-21-bookworm",
   "features": {
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
   },
@@ -31,5 +30,8 @@
         "vscjava.vscode-java-pack"
       ]
     }
+  },
+  "build": {
+    "dockerfile": "Dockerfile"
   }
 }
