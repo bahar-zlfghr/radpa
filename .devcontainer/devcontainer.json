@@ -1,6 +1,10 @@
 {
   "name": "Radpa Java 21",
   "features": {
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "25",
+      "additionalVersions": "21"
+    },
     "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
   },
   "forwardPorts": [
