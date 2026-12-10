@@ -16,3 +16,4 @@ Progress:
 - Stage 2: separate analyst proposals, shared public-delivery receipt, preserved legacy unknown outcomes; 10 focused training/migration tests passed (SQLite and H2).
 - Stage 3: connected Jira account resolution extracted from controllers; session key preserved, assistance uses constructor injection. Nine connection, callback, cookie, message-flow and RBAC tests passed.
 - Stage 4: closure, training, evidence, improvement, review and link use cases now accept capability interfaces rather than the concrete Atlassian adapter. Shared evidence DTOs belong to those contracts. Sixteen focused workflow tests passed.
+- Stage 5a: closure SQL/JSON moved to JiraClosureReviewRepository; immutable review data moved to the domain package. Service retains lifecycle policy and transaction boundaries. Ten closure/RBAC tests passed; affected files formatted with google-java-format 1.24.0.
