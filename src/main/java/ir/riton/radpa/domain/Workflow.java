@@ -77,7 +77,12 @@ public class Workflow {
 
   public void analyze(Ticket t, List<Knowledge> knowledge, int waitMinutes, long at) {
     if (t.phase.equals("resolved")) return;
-    if (!t.humanStarted) ExplicitFields.extract(t);
+    review(t, knowledge, waitMinutes, at);
+  }
+
+  public void review(Ticket t, List<Knowledge> knowledge, int waitMinutes, long at) {
+    boolean preserveWorkflow = t.humanStarted || t.phase.equals("resolved");
+    if (!preserveWorkflow) ExplicitFields.extract(t);
     var ranked = search(t, knowledge);
     // Raw retrieval and actionable knowledge have separate budgets.
     var selected = new LinkedHashMap<String, Match>();
@@ -131,7 +136,7 @@ public class Workflow {
         grounded.stream().anyMatch(m -> "technical".equals(m.record.route))
             ? "پیشنهاد بررسی پشتیبانی فنی"
             : "پیشنهاد بررسی توسط پشتیبان";
-    if (t.humanStarted) {
+    if (preserveWorkflow) {
       t.suggestions =
           new ArrayList<>(
               List.of(

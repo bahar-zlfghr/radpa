@@ -120,6 +120,26 @@ class WorkflowTest {
   }
 
   @Test
+  void manualReviewRefreshesSuggestionsWithoutReopeningResolvedTicket() {
+    engine.start(t, at);
+    engine.resolve(t, "علت ثبت‌شده", "راهکار ثبت‌شده", List.of(), "support", at + 1);
+    var before = List.copyOf(t.suggestions);
+    var comments = List.copyOf(t.comments);
+    var events = List.copyOf(t.events);
+    var queue = t.queue;
+    analyze(at + 2);
+    assertThat(t.suggestions).isEqualTo(before);
+
+    engine.review(t, List.of(k), 30, at + 3);
+
+    assertThat(t.phase).isEqualTo("resolved");
+    assertThat(t.queue).isEqualTo(queue);
+    assertThat(t.comments).isEqualTo(comments);
+    assertThat(t.events).isEqualTo(events);
+    assertThat(t.suggestions).singleElement().satisfies(s -> assertThat(s.evidence()).isNotEmpty());
+  }
+
+  @Test
   void recordedResolutionBecomesNewEvidence() {
     engine.start(t, at);
     var learned =

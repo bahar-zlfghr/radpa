@@ -88,6 +88,9 @@ public class LocalApiFilter extends OncePerRequestFilter {
     if (path.matches("/api/tickets/[^/]+/jira"))
       return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
           && "GET".equals(method);
+    if (path.equals("/api/jira-review/session") || path.matches("/api/tickets/[^/]+/jira-review"))
+      return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
+          && (path.equals("/api/jira-review/session") ? "GET".equals(method) : "POST".equals(method));
     if (path.matches("/api/tickets/[^/]+/jira-log"))
       return "JIRA_PUBLISHER".equals(role) && "POST".equals(method);
     if (path.equals("/api/tickets"))

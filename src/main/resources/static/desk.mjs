@@ -128,14 +128,10 @@ function jiraRefreshButton() {
 }
 
 function secondaryActions(ticket, primary, busy) {
-  if (ticket.phase === "resolved") return "";
-  if (ticket.humanStarted || ticket.phase === "handling") {
-    return actionButton("analyze", "به‌روزرسانی بررسی ردپا", "secondary", busy);
-  }
-  const review = primary !== "analyze" ? actionButton("analyze", "بررسی با ردپا", "secondary", busy) : "";
+  if (ticket.phase === "resolved" || ticket.humanStarted || ticket.phase === "handling") return "";
   const handover = ticket.phase === "ready" ? actionButton("handover", "تحویل به صف پشتیبان", "secondary", busy) : "";
   const start = primary !== "start" ? actionButton("start", ticket.jira ? "شروع رسیدگی در ردپا" : "شروع رسیدگی", "secondary", busy) : "";
-  return review + (handover || start);
+  return handover || start;
 }
 
 export function deskWorkflow(ticket) {
@@ -163,6 +159,7 @@ export function renderTicket(ticket, detailTab, helpers) {
   const activeTab = detailTabs.some(([id]) => id === detailTab) ? detailTab : "overview";
   const busy = Boolean(busyTicket?.(ticket.id));
   const [title, description, action, label] = nextAction(ticket);
+  const shortcuts = secondaryActions(ticket, action, busy);
   const remaining = ticket.phase === "waiting" && ticket.deadline
     ? `<small class="deadline">${fa(Math.max(0, Math.ceil((ticket.deadline - now()) / 60000)))} دقیقه تا تحویل به پشتیبان</small>`
     : "";
@@ -187,13 +184,14 @@ export function renderTicket(ticket, detailTab, helpers) {
       <section class="desk-next${ticket.urgent ? " desk-next-urgent" : ""}" aria-labelledby="next-step-title" aria-busy="${busy}">
         <div><h3 tabindex="-1" id="next-step-title">${title}</h3><p>${description}</p>${remaining}
           ${busy ? '<small class="next-kicker" role="status">در حال انجام…</small>' : ""}</div>
-        ${ticket.phase === "waiting" && ticket.jira
-          ? '<button type="button" class="primary" data-tab="comments" data-next-tab>دیدن پاسخ‌ها</button>'
-          : actionButton(action, label, "primary", busy)}
+        <div class="desk-next-actions">
+          ${ticket.phase === "waiting" && ticket.jira
+            ? '<button type="button" class="primary" data-tab="comments" data-next-tab>دیدن پاسخ‌ها</button>'
+            : actionButton(action, label, "primary", busy)}
+          ${action !== "analyze" ? actionButton("analyze", "بررسی با ردپا", "secondary", busy) : ""}
+        </div>
       </section>
-      <div class="actions desk-secondary-actions">
-        ${secondaryActions(ticket, action, busy)}
-      </div>
+      ${shortcuts ? `<div class="actions desk-secondary-actions">${shortcuts}</div>` : ""}
       <div class="tabs desk-tabs" role="group" aria-label="جزئیات پرونده">
         ${detailTabs.map(([id, name]) => `<button type="button" data-tab="${id}" class="${activeTab === id ? "active" : ""}" aria-pressed="${activeTab === id}">${name}</button>`).join("")}
       </div>
@@ -201,7 +199,7 @@ export function renderTicket(ticket, detailTab, helpers) {
     </div>`;
 }
 
-function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, jiraMessage }, source) {
+function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, jiraMessage, jiraReview, reviewMessage }, source) {
   const jiraSourceStatus = () => source?.error
     ? jiraRefreshButton()
     : `<p class="notice" role="status">${esc(jiraMessage("detailLoading"))}</p>`;
@@ -214,6 +212,8 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, j
   if (tab === "analysis") {
     const suggestions = ticket.suggestions ?? [];
     const evidence = suggestions.length ? suggestions.flatMap(s => s.evidence) : ticket.evidence;
+    const review = ticket.jira ? jiraReview?.(ticket.id) : null;
+    if (review) return renderJiraReview(review, esc, reviewMessage);
     return `<h3 class="section-title">نتیجهٔ بررسی ردپا</h3>
       ${suggestions.length ? suggestions.map(s => `<p class="notice">${esc(s.text)}</p>`).join("")
         : ticket.routeSuggestion ? `<p class="notice">${esc(ticket.routeSuggestion)}</p>`
@@ -247,4 +247,16 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, j
   }
   return (messages || '<div class="empty">هنوز مکاتبه‌ای در ردپا ثبت نشده است.</div>') + (ticket.phase === "resolved" ? ""
     : '<div class="comment-actions">' + actionButton("reply", "ثبت پاسخ درخواست‌کننده") + '</div>');
+}
+
+function renderJiraReview(review, esc, message) {
+  return `
+    <h3 class="section-title">${esc(message("heading"))}</h3>
+    <p class="description">${esc(review.summary)}</p>
+    ${review.followUp ? `<h4>${esc(message("followUp"))}</h4><p class="description">${esc(review.followUp)}</p>` : ""}
+    <h4>${esc(message("similar"))}</h4>
+    ${review.similar.length ? `<ul>${review.similar.map(match => `
+      <li><a href="${esc(match.url)}" target="_blank" rel="noopener noreferrer"><bdi>${esc(match.key)}</bdi></a>
+        <p>${esc(match.reason)}</p>${match.resolution ? `<p>${esc(match.resolution)}</p>` : ""}</li>`).join("")}</ul>`
+        : `<p class="empty">${esc(message("empty"))}</p>`}`;
 }

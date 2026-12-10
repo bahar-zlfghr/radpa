@@ -121,7 +121,7 @@
   vertical-align: middle;
 }
 .ticket-icon:is(button, a):hover { background: var(--pale); color: var(--dark); }
-.ticket-icon.ticket-analyze.primary { border-color: var(--teal); }
+.ticket-icon.ticket-analyze { border-color: var(--teal); }
 .ticket-action-logo { width: 29px; height: 29px; object-fit: contain; }
 .desk-outside-filter {
   margin: 0 0 12px;
@@ -148,6 +148,14 @@
 .desk-next-urgent { border-color: #ead9b5; border-inline-start-color: var(--gold); background: #fffbf2; }
 .desk-next h3 { margin: 2px 0; font-size: 1rem; }
 .desk-next p { margin: 0; color: #425b65; font-size: .875rem; }
+.desk-next-actions {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-inline-size: 100%;
+}
 .desk-next :is(.primary, .desk-primary-link) { flex: 0 0 auto; min-height: 44px; }
 .desk-primary-link {
   display: inline-flex;
@@ -193,5 +201,6 @@
 
 @media (max-width: 420px) {
   .sidebar .nav .icon { display: none; }
-  .desk-next :is(.primary, .desk-primary-link):not(.ticket-icon) { width: 100%; }
+  .desk-next-actions { inline-size: 100%; }
+  .desk-next-actions :is(.primary, .desk-primary-link):not(.ticket-icon) { flex: 1 1 auto; }
 }

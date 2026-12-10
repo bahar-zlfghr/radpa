@@ -1,6 +1,7 @@
 package ir.riton.radpa.integration.jira;
 
 import static ir.riton.radpa.i18n.ScenarioMessages.jiraDesk;
+import static ir.riton.radpa.i18n.ScenarioMessages.jiraReview;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
@@ -33,11 +34,12 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 @Component
 @EnableConfigurationProperties(JiraProperties.class)
-final class AtlassianJiraReader implements JiraIntakeReader {
+public final class AtlassianJiraReader implements JiraIntakeReader {
   private static final int PAGE_SIZE = 25;
   private static final int COMMENT_LIMIT = 20;
   private static final Pattern SINGLE_PROJECT_JQL = Pattern.compile(
       "(?i)^\\s*project\\s*=\\s*(?:\"([^\"]+)\"|([a-z0-9_-]+))(?:\\s+order\\s+by\\s+.+)?\\s*$");
+  private static final JdkClientHttpRequestFactory REQUESTS = requestFactory();
   private final JiraProperties settings;
   private final URI apiBase;
   private final URI browseBase;
@@ -60,10 +62,7 @@ final class AtlassianJiraReader implements JiraIntakeReader {
     if (!"none".equals(settings.authMode()) && !"https".equalsIgnoreCase(apiBase.getScheme())) {
       throw new IllegalArgumentException("Jira authentication requires an HTTPS API URL.");
     }
-    var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
-        .connectTimeout(Duration.ofSeconds(4)).followRedirects(HttpClient.Redirect.NEVER).build());
-    factory.setReadTimeout(Duration.ofSeconds(8));
-    var builder = RestClient.builder().requestFactory(factory).defaultHeaders(headers -> {
+    var builder = RestClient.builder().requestFactory(REQUESTS).defaultHeaders(headers -> {
       headers.setAccept(List.of(MediaType.APPLICATION_JSON));
       switch (settings.authMode()) {
         case "basic" -> headers.setBasicAuth(settings.username(), settings.token());
@@ -73,6 +72,13 @@ final class AtlassianJiraReader implements JiraIntakeReader {
       }
     });
     client = builder.build();
+  }
+
+  private static JdkClientHttpRequestFactory requestFactory() {
+    var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
+        .connectTimeout(Duration.ofSeconds(4)).followRedirects(HttpClient.Redirect.NEVER).build());
+    factory.setReadTimeout(Duration.ofSeconds(8));
+    return factory;
   }
 
   @Override
@@ -274,6 +280,88 @@ final class AtlassianJiraReader implements JiraIntakeReader {
     }
   }
 
+  public record ReviewIssue(IntakeIssue issue, List<String> comments) {}
+
+  public ReviewIssue reviewIssue(String key) {
+    var result = readIssue(key, "summary,status,description,project");
+    var fields = result.path("fields");
+    var summary = summary(result);
+    String id = result.path("id").asText();
+    String projectType = fields.path("project").path("projectTypeKey").asText();
+    if (id.isBlank() || !key.equals(summary.key())) throw upstreamFailure();
+    List<String> comments = new ArrayList<>();
+    if ("service_desk".equals(projectType)) {
+      visitRequestComments(key, entries -> {
+        for (var entry : entries) comments.add(text(entry.path("body")));
+        return false;
+      });
+    } else {
+      forEachPage(endpoint("issue", key, "comment"), "comments",
+          entry -> comments.add(text(entry.path("body"))));
+    }
+    return new ReviewIssue(new IntakeIssue(id, summary, text(fields.path("description")),
+        fields.path("status").path("id").asText(), false, List.of(), browseUrl(key), projectType),
+        List.copyOf(comments));
+  }
+
+  public List<String> reviewCandidates(String key, List<String> statuses, List<String> terms) {
+    if (!validKey(key) || statuses.isEmpty() || terms.isEmpty()) return List.of();
+    String allowed = statuses.stream().map(AtlassianJiraReader::jqlLiteral).collect(Collectors.joining(", "));
+    String textFilter = terms.stream().map(term -> "text ~ " + jqlLiteral(term)).collect(Collectors.joining(" OR "));
+    String jql = "key != " + jqlLiteral(key) + " AND status IN (" + allowed + ") AND (" + textFilter
+        + ") ORDER BY updated DESC";
+    var uri = endpoint("search", "jql").queryParam("jql", "{jql}").queryParam("fields", "summary")
+        .queryParam("maxResults", 8).encode().buildAndExpand(jql).toUri();
+    return StreamSupport.stream(array(get(uri), "issues").spliterator(), false)
+        .map(row -> row.path("key").asText()).filter(AtlassianJiraReader::validKey)
+        .filter(candidate -> !key.equals(candidate)).distinct().limit(8).toList();
+  }
+
+  private static String jqlLiteral(String value) {
+    return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
+  }
+
+  public void publishReviewNote(String key, String marker, String note) {
+    boolean exists = visitRequestComments(key, entries -> {
+      for (var entry : entries) {
+        if (entry.path("public").isBoolean() && !entry.path("public").asBoolean()
+            && entry.path("body").asText().startsWith(marker + "\n")) return true;
+      }
+      return false;
+    });
+    if (exists) return;
+    try {
+      var posted = client.post().uri(reviewCommentsEndpoint(key).build().toUri())
+          .contentType(MediaType.APPLICATION_JSON).body(Map.of("public", false, "body", marker + "\n" + note))
+          .retrieve().body(JsonNode.class);
+      if (posted != null && posted.path("public").isBoolean() && !posted.path("public").asBoolean()
+          && !posted.path("id").asText().isBlank()) return;
+    } catch (RestClientException failure) {
+      throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraReview("publishFailed"));
+    }
+    throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraReview("publishFailed"));
+  }
+
+  private boolean visitRequestComments(String key, java.util.function.Predicate<JsonNode> visit) {
+    int start = 0;
+    while (true) {
+      var uri = reviewCommentsEndpoint(key).queryParam("public", true).queryParam("internal", true)
+          .queryParam("start", start).queryParam("limit", 100).build().toUri();
+      var page = get(uri);
+      var values = array(page, "values");
+      if (page.path("start").asInt(start) != start) throw upstreamFailure();
+      if (visit.test(values)) return true;
+      if (page.path("isLastPage").asBoolean()) return false;
+      if (values.isEmpty()) throw upstreamFailure();
+      start += values.size();
+    }
+  }
+
+  private UriComponentsBuilder reviewCommentsEndpoint(String key) {
+    if (!validKey(key)) throw new IllegalArgumentException(jiraDesk("invalidKey"));
+    return UriComponentsBuilder.fromUri(apiBase).pathSegment("rest", "servicedeskapi", "request", key, "comment");
+  }
+
   @Override
   public Issue read(String key) {
     var result = readIssue(key, "summary,status,description");
@@ -393,7 +481,7 @@ final class AtlassianJiraReader implements JiraIntakeReader {
       int status = e.getStatusCode().value();
       if (status == 404) throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraDesk("notFound"));
       if (status == 401 || status == 403) {
-        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraDesk("accessFailed"));
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraDesk("accessFailed"), e);
       }
       if (status == 429) {
         throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, jiraDesk("rateLimited"));

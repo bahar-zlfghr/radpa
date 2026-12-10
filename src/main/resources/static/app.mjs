@@ -1,5 +1,5 @@
 import {fieldLabels, phases} from './labels.mjs';
-import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog} from "./jira.mjs";
+import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog, jiraReviewConnectUrl, takeJiraReviewIntent} from "./jira.mjs";
 import {deskSelection, filterTickets, renderDesk, renderDeskFilters, renderRows, renderTicket} from "./desk.mjs";
 import {jiraDeskPage, jiraOptionsMarkup, renderJiraDesk, renderJiraRows} from "./jira-desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
@@ -11,6 +11,7 @@ const messages = new Map(Array.from($("#workspace-messages").content.querySelect
     entry => [entry.dataset.key, entry.textContent]));
 const message = key => messages.get(key);
 const jiraMessage = key => message("jira-desk." + key);
+const reviewMessage = key => message("jira-review." + key);
 const notificationDuration = 10_000;
 const htmlEntities = {
     '&': '&amp;',
@@ -87,14 +88,54 @@ function toast(text, tone = "info") {
     setTimeout(() => item.remove(), notificationDuration);
 }
 
-async function command(t, action, body = {}) {
+async function command(t, action, body = {}, {resumeReview = false} = {}) {
     if (pendingTicketCommands.has(t.id)) return;
     pendingTicketCommands.add(t.id);
-    if (view === "inbox" && !$("#modal").open) render();
     try {
+        if (view === "inbox" && !$("#modal").open) render();
+        if (action === "analyze" && t.jira) {
+            const review = await api("GET", "/jira-review/session");
+            if (review.configured) {
+                if (review.connected) {
+                    try {
+                        const {state: next, ...result} = await api("POST",
+                            "/tickets/" + encodeURIComponent(t.id) + "/jira-review", {version: t.version});
+                        accept(next);
+                        jiraReviewRuns.set(t.id, result);
+                        toast(result.published ? reviewMessage("analyzed") : reviewMessage("publishFailed"),
+                            result.published ? "info" : "warning");
+                        return "jira-review";
+                    } catch (error) {
+                        if (error.status !== 428) throw error;
+                    }
+                }
+                if (resumeReview) throw Error(reviewMessage("connectionFailed"));
+                location.assign(jiraReviewConnectUrl(t, currentUser.username));
+                return "connecting";
+            }
+            if (resumeReview) throw Error(reviewMessage("unavailable"));
+        }
         accept(await api('POST', '/tickets/' + encodeURIComponent(t.id) + '/' + action, {version: t.version, ...body}));
     } finally {
         pendingTicketCommands.delete(t.id);
+    }
+}
+
+async function analyzeTicket(ticket, resumeReview = false) {
+    try {
+        const outcome = await command(ticket, "analyze", {}, {resumeReview});
+        if (outcome === "connecting") return;
+        if (selected === ticket.id) detailTab = "analysis";
+        if (outcome !== "jira-review") toast(message("tickets.analyzed"));
+        render();
+        if (view === "inbox" && selected === ticket.id) {
+            const heading = $("#desk-tab-content h3");
+            heading?.setAttribute("tabindex", "-1");
+            heading?.focus({preventScroll: true});
+        }
+    } catch (error) {
+        if (view === "inbox") render();
+        throw error;
     }
 }
 
@@ -234,9 +275,12 @@ function usersView() {
 let activeJiraSource;
 const jiraStatus = {};
 const jiraLogRuns = new Map();
+const jiraReviewRuns = new Map();
 const pendingTicketCommands = new Set();
 const deskHelpers = {esc, fa, date, badge, now, evidenceCards, jiraMessage,
     jiraDetail: id => activeJiraSource?.id === id ? activeJiraSource : null,
+    jiraReview: id => jiraReviewRuns.get(id),
+    reviewMessage,
     busyTicket: id => pendingTicketCommands.has(id),
     ticketResult: key => state.knowledge.find(record => record.source === key + " · نتیجه ثبت‌شده کارشناس"),
     get jiraLogPanel() {
@@ -769,13 +813,12 @@ document.addEventListener('click', async e => {
         }
         const ticketAction = ["analyze", "start", "handover"].includes(action);
         if (ticketAction && (!t || pendingTicketCommands.has(t.id))) return;
+        if (action === "analyze") {
+            await analyzeTicket(t);
+            return;
+        }
         button.disabled = true;
         try {
-            if (action === 'analyze') {
-                await command(t, 'analyze');
-                if (selected === t.id) detailTab = 'analysis';
-                toast(message("tickets.analyzed"));
-            }
             if (action === 'start') {
                 await command(t, 'start');
                 if (selected === t.id) detailTab = "analysis";
@@ -908,6 +951,7 @@ async function pollState() {
             return;
         }
         if (session.role !== currentUser.role || session.username !== currentUser.username) {
+            jiraReviewRuns.clear();
             currentUser = session;
             await applyRoute();
         }
@@ -954,6 +998,26 @@ async function initialize() {
     window.addEventListener("hashchange", () => { void applyRoute(); });
     if (!location.hash) history.replaceState(null, "", "#dashboard");
     await applyRoute();
+    const url = new URL(location.href);
+    const reviewConnection = url.searchParams.get("jira-review");
+    if (reviewConnection) {
+        url.searchParams.delete("jira-review");
+        history.replaceState(null, "", url);
+        const ticket = view === "inbox"
+            ? deskTickets().find(t => t.jira && t.id === selected && url.hash === "#inbox/" + t.key)
+            : null;
+        const resume = takeJiraReviewIntent(ticket, currentUser.username);
+        if (reviewConnection === "connected" && resume) {
+            try {
+                await analyzeTicket(ticket, true);
+            } catch (error) {
+                toast(error.message, "error");
+            }
+        } else {
+            toast(reviewMessage(reviewConnection === "connected" ? "connected" : "connectionFailed"),
+                reviewConnection === "connected" ? "info" : "error");
+        }
+    }
     setInterval(pollState, 5000);
 }
 

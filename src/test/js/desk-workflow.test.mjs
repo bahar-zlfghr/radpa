@@ -50,3 +50,32 @@ test("collects the suggestion, missing information and evidence under one panel"
     assert.match(result, /Recorded action/);
     assert.doesNotMatch(result, /data-action="resolve"/);
 });
+
+test("shows the delegated Jira review in the analysis tab", () => {
+    const view = renderTicket(ticket, "analysis", {...helpers, reviewMessage: String,
+        jiraReview: () => ({summary: "Reviewed Jira case", followUp: "",
+            similar: [{key: "OTHER-22", url: "https://jira.example.test/browse/OTHER-22",
+                reason: "Same failure", resolution: "Recorded fix"}], published: false})});
+    assert.match(view, /Reviewed Jira case/);
+    assert.match(view, /https:\/\/jira\.example\.test\/browse\/OTHER-22/);
+    assert.match(view, /Recorded fix/);
+});
+
+test("keeps the Radpa review available in every ticket phase", () => {
+    for (const phase of ["new", "waiting", "ready", "support", "handling", "resolved"]) {
+        const current = {...ticket, phase, humanStarted: ["handling", "resolved"].includes(phase)};
+        const actions = (busy) => renderTicket(current, "overview", {...helpers, busyTicket: () => busy})
+            .match(/<button[^>]+data-action="analyze"[^>]*>/g);
+        assert.equal(actions(false)?.length, 1, phase);
+        assert.doesNotMatch(actions(false)[0], /\bdisabled\b/, phase);
+        assert.match(actions(true)[0], /\bdisabled\b/, phase);
+    }
+});
+
+test("places the Radpa review icon next to the analyst's result action", () => {
+    const active = {...ticket, phase: "handling", humanStarted: true};
+    const view = renderTicket(active, "overview", helpers);
+    const actions = view.match(/<div class="desk-next-actions">([\s\S]*?)<\/div>/)?.[1];
+    assert.match(actions ?? "", /data-action="resolve"[\s\S]*data-action="analyze"/);
+    assert.match(actions, /aria-label="بررسی با ردپا".*title="بررسی با ردپا"/);
+});

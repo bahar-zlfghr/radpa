@@ -1,11 +1,31 @@
 import {strict as assert} from "node:assert";
 import {readFileSync} from "node:fs";
 import {test} from "node:test";
+import {jiraReviewConnectUrl, takeJiraReviewIntent} from "../../main/resources/static/jira.mjs";
 import {jiraDeskPage, renderJiraDesk, renderJiraRows} from "../../main/resources/static/jira-desk.mjs";
 
 const properties = readFileSync(new URL("../../main/resources/messages/jira-desk.properties", import.meta.url), "utf8");
 const messages = new Map(properties.trim().split(/\r?\n/).map(line => line.split("=")));
 const helpers = {esc: String, jiraMessage: key => messages.get(key)};
+
+test("resumes the pending Jira review once for the same ticket and user", () => {
+    const data = new Map();
+    const storage = {setItem: (key, value) => data.set(key, value), getItem: key => data.get(key),
+        removeItem: key => data.delete(key)};
+    const ticket = {key: "RADPA-9"};
+    assert.equal(jiraReviewConnectUrl(ticket, "operator", storage), "/jira-review/connect?ticket=RADPA-9");
+    assert.equal(takeJiraReviewIntent(ticket, "operator", storage), true);
+    assert.equal(takeJiraReviewIntent(ticket, "operator", storage), false);
+
+    jiraReviewConnectUrl(ticket, "operator", storage);
+    assert.equal(takeJiraReviewIntent({key: "RADPA-10"}, "operator", storage), false);
+    jiraReviewConnectUrl(ticket, "operator", storage);
+    assert.equal(takeJiraReviewIntent(ticket, "another-user", storage), false);
+    jiraReviewConnectUrl(ticket, "operator", storage);
+    const [key, value] = data.entries().next().value;
+    data.set(key, JSON.stringify({...JSON.parse(value), expiresAt: Date.now() - 1}));
+    assert.equal(takeJiraReviewIntent(ticket, "operator", storage), false);
+});
 
 test("reads ten Jira issues at a time and filters across Jira pages", async () => {
     const newSource = () => ({cursor: null, finished: false, issues: [], keys: new Set(), cursors: new Set()});

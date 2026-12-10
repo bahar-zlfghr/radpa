@@ -2,6 +2,33 @@ export function loadJiraStatus(api, verify = false) {
     return api("GET", "/integrations/jira/status" + (verify ? "?verify=true" : ""));
 }
 
+const reviewIntentKey = "radpa:jira-review";
+const reviewIntentDuration = 10 * 60 * 1000;
+
+export function jiraReviewConnectUrl(ticket, username, storage) {
+    try {
+        (storage ?? globalThis.sessionStorage).setItem(reviewIntentKey, JSON.stringify({
+            ticket: ticket.key, username, expiresAt: Date.now() + reviewIntentDuration,
+        }));
+    } catch {
+        // The user can retry from the ticket if browser storage is unavailable.
+    }
+    return "/jira-review/connect?ticket=" + encodeURIComponent(ticket.key);
+}
+
+export function takeJiraReviewIntent(ticket, username, storage) {
+    try {
+        const tab = storage ?? globalThis.sessionStorage;
+        const saved = tab.getItem(reviewIntentKey);
+        tab.removeItem(reviewIntentKey);
+        const intent = JSON.parse(saved);
+        return Boolean(ticket && intent && intent.ticket === ticket.key
+            && intent.username === username && intent.expiresAt > Date.now());
+    } catch {
+        return false;
+    }
+}
+
 export function jiraSettingsView({data, error, pending}, intakeEnabled, esc) {
     return `
       <section class="panel" aria-labelledby="jira-settings-title">

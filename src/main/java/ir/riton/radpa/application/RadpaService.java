@@ -216,7 +216,7 @@ public class RadpaService {
           t.jiraTitle = source.summary().title();
           t.jiraDescription = source.description();
         }
-        workflow.analyze(t, knowledge.findAllByOrderByCreatedAtDesc(), s.waitMinutes, at);
+        workflow.review(t, knowledge.findAllByOrderByCreatedAtDesc(), s.waitMinutes, at);
       }
       case "start" -> workflow.start(t, at);
       case "handover" -> workflow.handover(t, at);

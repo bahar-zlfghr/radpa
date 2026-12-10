@@ -9,7 +9,8 @@ server:
       tracking-modes: cookie
       cookie:
         http-only: true
-        same-site: strict
+        # Preserve the signed-in session on Atlassian's top-level OAuth GET callback.
+        same-site: lax
 spring:
   application:
     name: radpa
@@ -91,6 +92,12 @@ radpa:
     intake-delay-ms: ${RADPA_JIRA_INTAKE_DELAY_MS:10000}
     intake-human-status-ids: ${RADPA_JIRA_INTAKE_HUMAN_STATUS_IDS:}
     log-automatic: ${RADPA_JIRA_LOG_AUTOMATIC:false}
+    review:
+      client-id: ${RADPA_JIRA_REVIEW_CLIENT_ID:}
+      client-secret: ${RADPA_JIRA_REVIEW_CLIENT_SECRET:}
+      callback: ${RADPA_JIRA_REVIEW_CALLBACK:}
+      cloud-id: ${RADPA_JIRA_REVIEW_CLOUD_ID:}
+      statuses: ${RADPA_JIRA_REVIEW_STATUSES:تحویل به مشتری,بسته شده}
   openai:
     enabled: ${RADPA_OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}
