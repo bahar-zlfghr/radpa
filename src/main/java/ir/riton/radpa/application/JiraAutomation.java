@@ -16,6 +16,7 @@ public final class JiraAutomation {
   private final RbacService rbac;
   private final boolean enabled;
   private final String username;
+  @org.springframework.beans.factory.annotation.Autowired private JiraTrainingSuggestions training;
   public JiraAutomation(RadpaService service, TicketRepository tickets, JiraMessageCoordinator coordinator,
       RbacService rbac, @Value("${radpa.jira.automation-enabled:false}") boolean enabled,
       @Value("${radpa.jira.automation-username:}") String username) {
@@ -35,5 +36,6 @@ public final class JiraAutomation {
     var grounded = service.groundedCustomerReview(local.id,
         new JiraTicketReview.Analysis(issue, "", "", List.of(), ""));
     coordinator.advance(jira, username, local.id, grounded);
+    if (training != null) training.evaluate(jira, username, issue.summary().key());
   }
 }

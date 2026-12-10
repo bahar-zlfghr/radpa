@@ -958,7 +958,7 @@ document.addEventListener('click', async e => {
             return;
         }
         if (action === "jira-assistance") {
-            await openJiraAssistance({api,esc,modal,toast});
+            await openJiraAssistance({api,esc,modal,toast,canReviewKnowledge:hasPermission(currentUser,"KNOWLEDGE_REVIEW"),issueKey:jiraOpenKey ?? ""});
             return;
         }
         if (action === "jira-email-settings") {

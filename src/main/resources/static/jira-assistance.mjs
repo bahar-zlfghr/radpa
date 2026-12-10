@@ -1,5 +1,6 @@
-export async function openJiraAssistance({api,esc,modal,toast}) {
-    const [policy,proposals]=await Promise.all([api("GET","/jira-assistance/settings"),api("GET","/jira-assistance/recurring")]);
+export async function openJiraAssistance({api,esc,modal,toast,canReviewKnowledge=false,issueKey=""}) {
+    const helpers={api,esc,modal,toast,canReviewKnowledge,issueKey};
+    const [policy,proposals,training]=await Promise.all([api("GET","/jira-assistance/settings"),api("GET","/jira-assistance/recurring"),api("GET","/jira-assistance/training")]);
     const modes=(name,value)=>`<select name="${name}"><option value="MANUAL"${value==="MANUAL"?" selected":""}>با تأیید پشتیبان</option><option value="AUTOMATIC"${value==="AUTOMATIC"?" selected":""}>خودکار</option></select>`;
     modal("پیشنهادها و تنظیمات ردپا",`
       <fieldset><legend>پیشنهاد بهبود برای گزارش‌های پرتکرار</legend>
@@ -17,6 +18,18 @@ export async function openJiraAssistance({api,esc,modal,toast}) {
         <p>{guidance} با راهنمای مستند جایگزین می‌شود. گزارش تصمیم و شواهد همیشه داخلی است.</p>
         <label class="check"><input type="checkbox" name="trainingPublic"${policy.trainingPublic?" checked":""}>پیام راهنما علاوه بر کامنت داخلی برای مشتری هم ارسال شود</label>
       </fieldset>
+      <section><h3>پیشنهادهای آموزشی مستند</h3>
+        <p>تشخیص فقط از قواعدی انجام می‌شود که بازبین دانش با شاهد واقعی تأیید کرده است؛ در نبود شاهد یا تعارض، پیام ارسال نمی‌شود.</p>
+        <label class="field">کلید تیکت برای بررسی نیاز آموزشی<input name="trainingIssueKey" dir="ltr" value="${esc(issueKey)}" maxlength="80"></label>
+        <button type="button" class="secondary" data-training-evaluate>بررسی نیاز آموزشی</button>
+        ${canReviewKnowledge?`<button type="button" class="secondary" data-training-rules>قواعد آموزشی و ثبت شاهد تأییدشده</button>`:""}
+        ${training.map(t=>`<article class="comment"><h4><bdi>${esc(t.issueKey)}</bdi> · ${esc(t.state)}</h4>
+          <p>سابقه: <bdi>${esc(t.sourceKey)}</bdi></p><blockquote>${esc(t.sourceQuote)}</blockquote><p>${esc(t.body)}</p>
+          ${["NEW","REJECTED"].includes(t.state)?`<button type="button" class="secondary" data-training-id="${esc(t.id)}" data-hash="${esc(t.bodyHash)}" data-training-operation="approve">تأیید و ثبت طبق تنظیمات</button>
+          <button type="button" class="secondary" data-training-id="${esc(t.id)}" data-training-operation="dismiss">رد پیشنهاد</button>`:""}
+          ${t.state==="POSTING"?`<label class="field">شناسه کامنت عمومی ثبت‌شده<input data-training-comment="${esc(t.id)}" inputmode="numeric" maxlength="20"></label>
+          <button type="button" class="secondary" data-training-id="${esc(t.id)}" data-training-operation="reconcile">تطبیق ارسال نامعلوم بدون ارسال مجدد</button>`:""}</article>`).join("") || "<p>پیشنهاد آموزشی ثبت نشده است.</p>"}
+      </section>
       <section><h3>پیشنهادهای پرتکرار</h3>
         <button type="button" class="secondary" data-assistance-scan>جست‌وجوی گزارش‌های پرتکرار</button>
         <p data-assistance-result role="status">در حالت خودکار، جست‌وجو می‌تواند طبق تنظیمات ذخیره‌شده تسک بسازد.</p>
@@ -32,12 +45,45 @@ export async function openJiraAssistance({api,esc,modal,toast}) {
             similarity:Number(form.get("similarity")),trainingTemplate:form.get("trainingTemplate"),trainingPublic:form.has("trainingPublic")
         });toast("تنظیمات ذخیره شد.");
     });
-    const run=async(button,path)=>{
+    const run=async(button,path,body={})=>{
         button.disabled=true;
-        try {await api("POST",path,{});document.querySelector("#modal").close();await openJiraAssistance({api,esc,modal,toast});}
+        try {await api("POST",path,body);document.querySelector("#modal").close();await openJiraAssistance(helpers);}
         catch(error){toast(error.status===428?"برای این اقدام، ابتدا حساب Jira را از بخش بررسی یک پرونده متصل کنید.":error.message,"error");button.disabled=false;}
     };
     document.querySelector("[data-assistance-scan]").onclick=e=>run(e.currentTarget,"/jira-assistance/recurring/scan");
+    document.querySelector("[data-training-evaluate]").onclick=e=>run(e.currentTarget,"/jira-assistance/training/evaluate",{
+        issueKey:document.querySelector('[name="trainingIssueKey"]').value.trim()
+    });
+    document.querySelectorAll("[data-training-id]").forEach(button=>button.onclick=()=>run(button,
+        "/jira-assistance/training/"+encodeURIComponent(button.dataset.trainingId)+"/"+button.dataset.trainingOperation,
+        button.dataset.trainingOperation==="reconcile" ? {commentId:document.querySelector('[data-training-comment="'+button.dataset.trainingId+'"]').value.trim()} : {bodyHash:button.dataset.hash}));
+    const rulesButton=document.querySelector("[data-training-rules]");
+    if(rulesButton) rulesButton.onclick=async()=>{
+        try { const rules=await api("GET","/jira-assistance/training-rules");
+            document.querySelector("#modal").close();openTrainingRules(helpers,rules);
+        } catch(error) {toast(error.status===428?"ابتدا حساب Jira را از پرونده متصل کنید.":error.message,"error");}
+    };
     document.querySelectorAll("[data-proposal]").forEach(button=>button.onclick=()=>run(button,
         "/jira-assistance/recurring/"+encodeURIComponent(button.dataset.proposal)+"/"+button.dataset.operation));
+}
+
+function openTrainingRules({api,esc,modal,toast},rules) {
+    modal("ثبت قاعده آموزشی با شاهد واقعی",`
+      <p>با ثبت این فرم، راهنما را به‌عنوان بازبین دانش تأیید می‌کنید. عبارت شاهد باید عیناً در سابقهٔ جیرا موجود باشد.</p>
+      <label class="field">محصول<input name="product" required maxlength="255"></label>
+      <label class="field">حداقل دو عبارت مشخص، هر کدام در یک خط<textarea name="terms" required rows="3"></textarea></label>
+      <label class="field">کلید تیکت سابقه<input name="sourceKey" dir="ltr" required maxlength="80"></label>
+      <label class="field">نقل قول عینی شاهد آموزشی<textarea name="sourceQuote" required minlength="20" maxlength="2000" rows="4"></textarea></label>
+      <label class="field">راهنمای آموزشی مورد تأیید<textarea name="guidance" required maxlength="1500" rows="4"></textarea></label>
+      <h3>قواعد ثبت‌شده</h3>${rules.map(r=>`<article class="comment"><h4>${esc(r.product)}</h4><p>${esc(r.guidance)}</p>
+        <p><bdi>${esc(r.sourceKey)}</bdi> · تأییدکننده: ${esc(r.approvedBy)} · ${r.active?"فعال":"لغوشده"}</p>
+        ${r.active?`<button type="button" class="secondary" data-revoke-rule="${esc(r.id)}">لغو اعتبار قاعده</button>`:""}</article>`).join("")}
+    `,async form=>{await api("POST","/jira-assistance/training-rules",{
+        product:form.get("product"),terms:form.get("terms").split(/\n/).map(s=>s.trim()).filter(Boolean),
+        sourceKey:form.get("sourceKey").trim(),sourceQuote:form.get("sourceQuote"),guidance:form.get("guidance")
+    });toast("قاعده آموزشی با ثبت بازبین تأیید شد.");});
+    document.querySelectorAll("[data-revoke-rule]").forEach(button=>button.onclick=async()=>{
+        button.disabled=true;try{await api("POST","/jira-assistance/training-rules/"+encodeURIComponent(button.dataset.revokeRule)+"/revoke",{});
+        button.textContent="اعتبار قاعده لغو شد";}catch(error){toast(error.message,"error");button.disabled=false;}
+    });
 }

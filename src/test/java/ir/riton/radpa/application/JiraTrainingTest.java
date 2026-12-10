@@ -1,0 +1,67 @@
+package ir.riton.radpa.application;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import ir.riton.radpa.domain.Ticket;
+import ir.riton.radpa.integration.jira.*;
+import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
+import ir.riton.radpa.integration.jira.JiraReader.Summary;
+import ir.riton.radpa.persistence.TicketRepository;
+import java.net.URI;
+import java.nio.file.Path;
+import java.util.*;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+class JiraTrainingTest {
+  static final String QUOTE="برای استفاده از ثبت اطلاعات پرونده، آموزش کاربری توسط پشتیبان ارائه شد.";
+  JiraTrainingRules rules;JiraAssistancePolicies policies;JiraTrainingSuggestions training;
+  AtlassianJiraReader jira;JdbcTemplate db;Ticket local;
+  @BeforeEach void setup(@TempDir Path temp){
+    var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("training.sqlite"));
+    Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
+    db=new JdbcTemplate(source);var json=new ObjectMapper();rules=new JiraTrainingRules(db,json);policies=new JiraAssistancePolicies(db,json);
+    var tickets=mock(TicketRepository.class);jira=mock(AtlassianJiraReader.class);
+    local=Ticket.create("SUP-1","","A",false,0);local.jiraIssueId="100";
+    when(tickets.findByKey("SUP-1")).thenReturn(Optional.of(local));
+    when(jira.readForIntake("SUP-1",true)).thenReturn(issue("SUP-1","100","روش ثبت اطلاعات پرونده"));
+    when(jira.reviewIssue("OLD-1")).thenReturn(new AtlassianJiraReader.ReviewIssue(issue("OLD-1","99",QUOTE),List.of(QUOTE)));
+    training=new JiraTrainingSuggestions(db,rules,policies,tickets,mock(RadpaService.class));
+  }
+  @Test void noRuleDoesNotGuessAndManualApprovalRecordsOnlyInternalByDefault(){
+    assertThat(training.evaluate(jira,"analyst","SUP-1")).isEmpty();
+    verify(jira,never()).publishCustomerMessage(anyString(),anyString());
+    assertThatThrownBy(()->rules.approve(jira,"reviewer",new JiraTrainingRules.Input("A",List.of("ثبت اطلاعات","پرونده"),"OLD-1","این شاهد اختراعی و در سابقه موجود نیست.","راهنما"))).isNotNull();
+    var rule=rules.approve(jira,"reviewer",new JiraTrainingRules.Input("A",List.of("ثبت اطلاعات","پرونده"),"OLD-1",QUOTE,"روش ثبت پرونده را مطابق راهنما مرور کنید."));
+    var suggestion=training.evaluate(jira,"analyst","SUP-1").getFirst();
+    assertThat(suggestion.state()).isEqualTo("NEW");verify(jira,never()).publishReviewNote(anyString(),anyString(),anyString());
+    assertThat(training.approve(jira,"analyst",suggestion.id(),suggestion.bodyHash()).state()).isEqualTo("RECORDED");
+    verify(jira).publishReviewNote(eq("SUP-1"),contains("RADPA-TRAINING"),contains(QUOTE));
+    verify(jira,never()).publishCustomerMessage(anyString(),anyString());
+    rules.revoke(rule.id());
+  }
+  @Test void automaticPublicGuidanceIsOptInAndUnknownPostsNeverRepeat(){
+    rules.approve(jira,"reviewer",new JiraTrainingRules.Input("A",List.of("ثبت اطلاعات","پرونده"),"OLD-1",QUOTE,"راهنمای تأییدشده را مرور کنید."));
+    var p=policies.get("analyst");policies.save("analyst",new JiraAssistancePolicies.Policy(p.improvementMode(),JiraAssistancePolicies.Mode.AUTOMATIC,
+        p.improvementProject(),p.improvementType(),p.minimumOccurrences(),p.windowDays(),p.similarity(),p.trainingTemplate(),true));
+    // false means the remote outcome was not confirmed, not a permission to resend.
+    when(jira.publishCustomerMessage(anyString(),anyString())).thenReturn(false);
+    assertThat(training.evaluate(jira,"analyst","SUP-1").getFirst().state()).isEqualTo("POSTING");
+    training.evaluate(jira,"analyst","SUP-1");
+    verify(jira,times(1)).publishCustomerMessage(anyString(),anyString());
+  }
+  @Test void conflictingApprovedRulesDoNotBecomeAnAutomaticEducationalVerdict(){
+    rules.approve(jira,"reviewer",new JiraTrainingRules.Input("A",List.of("ثبت اطلاعات","پرونده"),"OLD-1",QUOTE,"راهنمای یک"));
+    rules.approve(jira,"reviewer",new JiraTrainingRules.Input("A",List.of("ثبت اطلاعات","پرونده"),"OLD-1",QUOTE,"راهنمای متفاوت"));
+    assertThatThrownBy(()->training.evaluate(jira,"analyst","SUP-1")).hasMessageContaining("متعارض");
+    verify(jira,never()).publishCustomerMessage(anyString(),anyString());
+  }
+  static IntakeIssue issue(String key,String id,String text){
+    var url=URI.create("https://jira.example.test/browse/"+key);
+    return new IntakeIssue(id,new Summary(key,text,"Open","A","Medium","Support","SUP","Customer",List.of(),url,false),text,"1",false,List.of(),url,"service_desk");
+  }
+}
