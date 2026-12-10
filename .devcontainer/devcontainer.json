@@ -22,7 +22,7 @@
       "onAutoForward": "silent"
     }
   },
-  "postStartCommand": "docker compose up -d elasticsearch kibana",
+  "postStartCommand": "bash .devcontainer/start-latest-master.sh",
   "customizations": {
     "vscode": {
       "extensions": [

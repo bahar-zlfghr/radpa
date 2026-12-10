@@ -1,16 +1,9 @@
 # GitHub Codespaces
 
-In the repository, select the branch setup/github-actions-codespaces until this PR is merged, then choose Code → Codespaces → Create codespace. Use the provided Java 21 dev container. It starts Elasticsearch and Kibana automatically. GitLab is intentionally excluded from this lightweight test environment because the Radpa application does not require it at runtime.
+Create a Codespace from the repository. The dev container starts the latest `origin/master` in a separate worktree and builds Radpa, Elasticsearch, and Kibana. It repeats this on every Codespace start or resume, so the app follows master after a Codespace restart. The app is forwarded on port 8781, Kibana on 5601, and Elasticsearch on 9200.
 
-In the Codespaces terminal, run Radpa:
+The app sidebar and login page show the release version, the first 12 characters of the Git commit, and the package build time in UTC. `/api/version` returns the full revision and timestamp.
 
-```bash
-RADPA_ELASTIC_URL=http://host.docker.internal:9200 \
-RADPA_SYSTEM_ADMIN_PASSWORD=radpa-demo-only \
-RADPA_JIRA_PUBLISHER_PASSWORD=radpa-demo-only \
-bash ./mvnw spring-boot:run
-```
+Local demo accounts use `radpa-demo-only` for all four roles: `sysadmin`, `operator`, `reviewer`, and `publisher`. Set the matching `RADPA_*_PASSWORD` Codespaces secrets to override those demo passwords. Jira remains disconnected unless Jira environment secrets and the Jira intake settings are configured.
 
-Open the forwarded application port 8781. Kibana is on port 5601. Demo login: `sysadmin / radpa-demo-only`. These credentials are for temporary evaluation only; do not use real customer data.
-
-Each teammate creates their own Codespace from the repository. This gives each tester an isolated copy of the app and data. To stop the supporting services, run `docker compose down` in the Codespaces terminal.
+Each teammate can use a separate Codespace with isolated app and Elasticsearch data. Codespaces can suspend after inactivity, so this setup makes the latest master available when the Codespace starts or resumes; it does not provide a continuously running 24/7 service. GitLab is intentionally excluded from this lightweight environment because Radpa does not require it at runtime.

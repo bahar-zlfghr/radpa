@@ -1,6 +1,38 @@
-# Local development stack. Authentication is disabled and published ports bind to loopback.
+# Radpa and its local Elasticsearch/Kibana demo stack.
 services:
+  app:
+    restart: unless-stopped
+    build:
+      context: .
+      args:
+        BUILD_REVISION: ${BUILD_REVISION:-dev}
+    image: radpa:${BUILD_REVISION:-dev}
+    environment:
+      SERVER_ADDRESS: 0.0.0.0
+      RADPA_DB_URL: jdbc:sqlite:/app/data/radpa.sqlite
+      RADPA_SYSTEM_ADMIN_PASSWORD: ${RADPA_SYSTEM_ADMIN_PASSWORD:-radpa-demo-only}
+      RADPA_OPERATOR_PASSWORD: ${RADPA_OPERATOR_PASSWORD:-radpa-demo-only}
+      RADPA_KNOWLEDGE_REVIEWER_PASSWORD: ${RADPA_KNOWLEDGE_REVIEWER_PASSWORD:-radpa-demo-only}
+      RADPA_JIRA_PUBLISHER_PASSWORD: ${RADPA_JIRA_PUBLISHER_PASSWORD:-radpa-demo-only}
+      RADPA_ELASTIC_URL: http://elasticsearch:9200
+      RADPA_ELASTIC_INDEX: ${RADPA_ELASTIC_INDEX:-radpa-demo-error-logs}
+      RADPA_JSM_URL: ${RADPA_JSM_URL:-}
+      RADPA_JIRA_BASE_URL: ${RADPA_JIRA_BASE_URL:-}
+      RADPA_JIRA_BROWSE_URL: ${RADPA_JIRA_BROWSE_URL:-}
+      RADPA_JIRA_JQL: ${RADPA_JIRA_JQL:-}
+      JIRA_EMAIL: ${JIRA_EMAIL:-}
+      JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
+      RADPA_JIRA_INTAKE_ENABLED: ${RADPA_JIRA_INTAKE_ENABLED:-false}
+    ports:
+      - "8781:8781"
+    volumes:
+      - radpa-data:/app/data
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
   elasticsearch:
+    restart: unless-stopped
     image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
     environment:
       discovery.type: single-node
@@ -18,6 +50,7 @@ services:
       retries: 12
 
   kibana:
+    restart: unless-stopped
     image: docker.elastic.co/kibana/kibana:9.6.0
     environment:
       ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
@@ -35,3 +68,4 @@ services:
 
 volumes:
   elasticsearch-data:
+  radpa-data:
