@@ -1,0 +1,12 @@
+# Jira maintainability and correctness follow-up
+
+Scope: preserve agreed workflows and disabled live integrations. Notion coordination is waived by the user. Work on master-jira-connection; commit and push each verified stage.
+
+1. Fix closure retrieval beyond the first page; add bounded pagination, pending-only notices and regression coverage.
+2. Isolate analyst training proposals with a shared durable public-delivery receipt; preserve legacy outcomes and test multiple analysts and ambiguous sends.
+3. Extract the connected-account resolver from HTTP controllers; constructor-inject assistance dependencies and test session boundaries.
+4. Introduce small Jira capability contracts for closure, evidence, training and improvement workflows; keep HTTP behavior in the adapter.
+5. Extract closure persistence, format affected code, and make remote failure diagnostics observable without storing exception messages or ticket contents.
+6. Run full Java/frontend verification, update delivery evidence and push the final documentation. Real Jira acceptance and deployment remain separately pending.
+
+Acceptance: old drafts remain actionable; analysts do not block one another or duplicate public guidance; controllers do not depend on controllers; application use cases depend on Jira capability interfaces; SQL lifecycle operations have a dedicated persistence owner; unknown writes are never blindly resent. Every stage has a separate commit and push.

@@ -10,7 +10,8 @@ import org.springframework.web.bind.annotation.*;
 public final class JiraClosureController {
   private final JiraClosureReviews reviews;private final JiraReviewController connection;
   public JiraClosureController(JiraClosureReviews reviews,JiraReviewController connection){this.reviews=reviews;this.connection=connection;}
-  @GetMapping List<JiraClosureReviews.Review> list(HttpServletRequest request){return reviews.list(username(request));}
+  @GetMapping List<JiraClosureReviews.Review> list(HttpServletRequest request, @RequestParam(defaultValue="0") int offset){return reviews.list(username(request),offset);}
+  @GetMapping("/pending") List<JiraClosureReviews.Review> pending(HttpServletRequest request){return reviews.pending(username(request));}
   @GetMapping("/template") JiraClosureReviews.Template template(){return reviews.template();}
   @PutMapping("/template") JiraClosureReviews.Template saveTemplate(@RequestBody JiraClosureReviews.Template body,HttpServletRequest request){
     return reviews.saveTemplate(username(request),body.version(),body.items());

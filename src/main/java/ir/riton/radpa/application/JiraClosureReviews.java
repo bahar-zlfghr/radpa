@@ -65,10 +65,25 @@ public class JiraClosureReviews {
         """,UUID.randomUUID().toString(),issue.id(),issue.summary().key(),cycle,local==null?null:local.handledBy,
         template.version(),write(template.items()),write(new Answers(Map.of(),"","","")),System.currentTimeMillis());
   }
-  public List<Review> list(String username){return db.query("SELECT * FROM jira_closure_reviews WHERE owner=? OR owner IS NULL ORDER BY updated_at DESC LIMIT 100",
-      (row,index)->new Review(row.getString("id"),row.getString("issue_id"),row.getString("issue_key"),row.getInt("cycle"),row.getString("owner"),
-          row.getLong("version"),row.getLong("template_version"),items(row.getString("items")),answers(row.getString("answers")),row.getString("state")),username);}
-  public Review get(String username,String id){return list(username).stream().filter(r->r.id().equals(id)).findFirst().orElseThrow(()->conflict("چک‌لیست پیدا نشد یا متعلق به کارشناس دیگری است."));}
+  public List<Review> list(String username) { return list(username, 0); }
+  public List<Review> list(String username, int offset) {
+    if (offset < 0) throw new IllegalArgumentException("شمارهٔ صفحه معتبر نیست.");
+    return db.query("SELECT * FROM jira_closure_reviews WHERE owner=? OR owner IS NULL ORDER BY updated_at DESC,id LIMIT 100 OFFSET ?",
+        this::mapReview, username, offset);
+  }
+  public List<Review> pending(String username) {
+    return db.query("SELECT * FROM jira_closure_reviews WHERE owner=? AND state IN ('PENDING','DRAFT') ORDER BY updated_at,id LIMIT 100",
+        this::mapReview, username);
+  }
+  public Review get(String username, String id) {
+    return db.query("SELECT * FROM jira_closure_reviews WHERE id=? AND (owner=? OR owner IS NULL)",
+        this::mapReview, id, username).stream().findFirst()
+        .orElseThrow(() -> conflict("چک‌لیست پیدا نشد یا متعلق به کارشناس دیگری است."));
+  }
+  private Review mapReview(java.sql.ResultSet row, int index) throws java.sql.SQLException {
+    return new Review(row.getString("id"), row.getString("issue_id"), row.getString("issue_key"), row.getInt("cycle"), row.getString("owner"),
+        row.getLong("version"), row.getLong("template_version"), items(row.getString("items")), answers(row.getString("answers")), row.getString("state"));
+  }
   @Transactional public Review claim(String username,String id,long version){
     if(db.update("UPDATE jira_closure_reviews SET owner=?,version=version+1 WHERE id=? AND version=? AND owner IS NULL AND state='PENDING'",username,id,version)!=1)
       throw conflict("چک‌لیست قبلاً واگذار شده یا تغییر کرده است.");

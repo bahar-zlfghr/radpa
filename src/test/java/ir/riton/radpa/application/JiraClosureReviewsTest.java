@@ -78,6 +78,22 @@ class JiraClosureReviewsTest {
     reviews.saveTemplate("reviewer",next.version(),original.items());
     assertThat(reviews.get("analyst",r.id()).items()).hasSize(1);
   }
+  @Test void oldDraftRemainsAccessibleBeyondTheFirstPageAndNoticesExcludeCompletedReviews() {
+    reviews.observe(issue(false),local);reviews.observe(issue(true),local);
+    var old=reviews.list("analyst").getFirst();
+    var answer=new JiraClosureReviews.Answers(Map.of(),"پیش‌نویس قدیمی","","");
+    reviews.draft("analyst",old.id(),old.version(),answer);
+    for(int i=0;i<101;i++) {
+      reviews.observe(issue(false),local);reviews.observe(issue(true),local);
+    }
+    assertThat(reviews.list("analyst")).hasSize(100);
+    assertThat(reviews.list("analyst",100)).hasSize(2);
+    assertThat(reviews.get("analyst",old.id()).answers()).isEqualTo(answer);
+    assertThatThrownBy(()->reviews.get("other",old.id())).isNotNull();
+    assertThatThrownBy(()->reviews.list("analyst",-1)).isInstanceOf(IllegalArgumentException.class);
+    assertThat(reviews.pending("analyst")).hasSize(1);
+    assertThat(reviews.pending("other")).isEmpty();
+  }
   static IntakeIssue issue(boolean closed){
     var open=JiraTrainingTest.issue("SUP-1","100","مسئله ثبت اطلاعات پرونده");
     return new IntakeIssue(open.id(),open.summary(),open.description(),closed?"99":"1",closed,List.of(),open.browseUrl(),"service_desk");

@@ -5,19 +5,21 @@ let lastCheck=0;
 export async function checkClosureNotice(helpers) {
     if(Date.now()-lastCheck<15000 || document.querySelector("#modal")?.open)return;
     lastCheck=Date.now();
-    const reviews=await helpers.api("GET","/jira-closure");
+    const reviews=await helpers.api("GET","/jira-closure/pending");
     // A user may open another form while the request is in flight. Never replace that form.
     if(document.querySelector("#modal")?.open)return;
     const next=reviews.find(r=>r.owner===helpers.username && ["PENDING","DRAFT"].includes(r.state) && !announced.has(r.id));
     if(next){announced.add(next.id);await openClosureReview(helpers,next);}
 }
 
-export async function openJiraClosures(helpers) {
+export async function openJiraClosures(helpers,offset=0) {
     const {api,esc,modal,toast}=helpers;
-    const reviews=await api("GET","/jira-closure");
+    const reviews=await api("GET","/jira-closure?offset="+offset);
     modal("بررسی نتیجهٔ تیکت‌های بسته‌شده",`
       <p>پاسخ‌ها با ذخیرهٔ پیش‌نویس حفظ می‌شوند. ثبت نهایی، نتیجه را با تأیید شما در کامنت داخلی جیرا منتشر می‌کند.</p>
       ${helpers.canReviewKnowledge?'<button type="button" class="secondary" data-closure-template>تنظیم اقلام چک‌لیست</button>':""}
+      ${offset>0?'<button type="button" class="secondary" data-closure-prev>صفحهٔ قبل</button>':""}
+      ${reviews.length===100?'<button type="button" class="secondary" data-closure-next>صفحهٔ بعد</button>':""}
       ${reviews.map(r=>`<article class="comment"><h3><bdi>${esc(r.issueKey)}</bdi> · دورهٔ ${r.cycle}</h3>
         <p>مسئول: ${esc(r.owner??"واگذار نشده")} · ${esc(jiraStatusLabel(r.state))}</p>
         ${!r.owner && r.state==="PENDING"?`<button type="button" class="secondary" data-claim-closure="${esc(r.id)}">پذیرش مسئولیت چک‌لیست</button>`:
@@ -33,6 +35,13 @@ export async function openJiraClosures(helpers) {
         document.querySelector("#modal").close();await openClosureReview(helpers,owned);}
         catch(error){toast(error.message,"error");button.disabled=false;}
     });
+    for(const [selector,next] of [["[data-closure-prev]",Math.max(0,offset-100)],["[data-closure-next]",offset+100]]) {
+        const button=document.querySelector(selector);
+        if(button)button.onclick=async()=>{
+            button.disabled=true;
+            try{await openJiraClosures(helpers,next);}catch(error){toast(error.message,"error");button.disabled=false;}
+        };
+    }
     const template=document.querySelector("[data-closure-template]");
     if(template)template.onclick=async()=>{
         try{const data=await api("GET","/jira-closure/template");document.querySelector("#modal").close();openTemplate(helpers,data);}
