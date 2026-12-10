@@ -117,4 +117,55 @@ class ErrorLogSearchTest {
       server.stop(0);
     }
   }
+
+  @Test
+  void readsElasticApmMetricsetSamplesWhenBuildingEvidenceMetrics() throws Exception {
+    var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+    server.createContext("/logs/_search", exchange -> respond(exchange, """
+        {"timed_out":false,"_shards":{"failed":0},"hits":{"total":{"value":1},"hits":[
+          {"_source":{"@timestamp":"2026-01-01T00:00:00Z","request":{"id":"request-1"},
+            "service":{"name":"invoice","environment":"demo"}}}
+        ]}}
+        """));
+    server.createContext("/traces/_search", exchange -> respond(exchange, emptySearch()));
+    server.createContext("/metrics/_search", exchange -> respond(exchange, """
+        {"timed_out":false,"_shards":{"failed":0},"hits":{"total":{"value":1},"hits":[
+          {"_source":{"@timestamp":"2026-01-01T00:00:00Z","service":{"name":"invoice","environment":"demo"},
+            "metricset":{"samples":{"system.cpu.total.pct":{"value":0.91},
+              "system":{"memory":{"actual":{"used":{"bytes":{"value":1503238553}}}}},
+              "jvm.memory.heap.used":{"value":1610612736}}}}}
+        ]}}
+        """));
+    server.start();
+    try {
+      var source = new ErrorLogSearch("http://127.0.0.1:" + server.getAddress().getPort(),
+          "", "logs", "traces", "metrics");
+
+      var snapshot = source.search(new EvidenceCriteria("request-1", null, null, null, null, 5));
+
+      assertThat(snapshot.metrics()).hasSize(1);
+      assertThat(snapshot.metrics().getFirst().metrics())
+          .containsEntry("cpu", "0.91")
+          .containsEntry("memoryBytes", "1503238553")
+          .containsEntry("heapUsed", "1610612736");
+    } finally {
+      server.stop(0);
+    }
+  }
+
+  private static String emptySearch() {
+    return """
+        {"timed_out":false,"_shards":{"failed":0},"hits":{"total":{"value":0},"hits":[]}}
+        """;
+  }
+
+  private static void respond(com.sun.net.httpserver.HttpExchange exchange, String json)
+      throws java.io.IOException {
+    exchange.getRequestBody().readAllBytes();
+    byte[] body = json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    exchange.getResponseHeaders().set("Content-Type", "application/json");
+    exchange.sendResponseHeaders(200, body.length);
+    exchange.getResponseBody().write(body);
+    exchange.close();
+  }
 }

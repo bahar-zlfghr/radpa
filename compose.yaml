@@ -13,13 +13,17 @@ services:
       RADPA_DB_URL: jdbc:sqlite:/app/data/radpa.sqlite
       RADPA_AUTH_MODE: local
       RADPA_SYSTEM_ADMIN_USERNAME: ${RADPA_SYSTEM_ADMIN_USERNAME:-sysadmin}
-      RADPA_SYSTEM_ADMIN_PASSWORD: ${RADPA_SYSTEM_ADMIN_PASSWORD:-radpa-demo-only}
+      RADPA_SYSTEM_ADMIN_PASSWORD: ${RADPA_SYSTEM_ADMIN_PASSWORD:-sysadmin-demo-only}
+      RADPA_OPERATOR_USERNAME: ${RADPA_OPERATOR_USERNAME:-operator}
+      RADPA_OPERATOR_PASSWORD: ${RADPA_OPERATOR_PASSWORD:-operator-demo-only}
+      RADPA_KNOWLEDGE_REVIEWER_USERNAME: ${RADPA_KNOWLEDGE_REVIEWER_USERNAME:-reviewer}
+      RADPA_KNOWLEDGE_REVIEWER_PASSWORD: ${RADPA_KNOWLEDGE_REVIEWER_PASSWORD:-reviewer-demo-only}
       RADPA_JIRA_PUBLISHER_USERNAME: ${RADPA_JIRA_PUBLISHER_USERNAME:-publisher}
-      RADPA_JIRA_PUBLISHER_PASSWORD: ${RADPA_JIRA_PUBLISHER_PASSWORD:-radpa-demo-only}
+      RADPA_JIRA_PUBLISHER_PASSWORD: ${RADPA_JIRA_PUBLISHER_PASSWORD:-publisher-demo-only}
       RADPA_ELASTIC_URL: http://elasticsearch:9200
       RADPA_ELASTIC_LOGS_INDEX: radpa-demo-error-logs
-      RADPA_ELASTIC_TRACES_INDEX: radpa-demo-traces
-      RADPA_ELASTIC_METRICS_INDEX: radpa-demo-metrics
+      RADPA_ELASTIC_TRACES_INDEX: radpa-demo-traces,traces-apm-*
+      RADPA_ELASTIC_METRICS_INDEX: radpa-demo-metrics,metrics-apm.app.*-default
       RADPA_ELASTIC_WINDOW_MINUTES: 5
       RADPA_JIRA_PROVIDER: ${RADPA_JIRA_PROVIDER:-atlassian}
       RADPA_JIRA_API_VERSION: ${RADPA_JIRA_API_VERSION:-3}
@@ -70,6 +74,8 @@ services:
     depends_on:
       elasticsearch:
         condition: service_healthy
+      apm-server:
+        condition: service_started
     restart: "no"
 
   kibana:
@@ -88,6 +94,26 @@ services:
       timeout: 5s
       start_period: 60s
       retries: 18
+
+  apm-server:
+    image: docker.elastic.co/apm/apm-server:9.6.0
+    restart: unless-stopped
+    command:
+      - -e
+      - --strict.perms=false
+      - -E
+      - 'output.elasticsearch.hosts=["http://elasticsearch:9200"]'
+      - -E
+      - apm-server.host=0.0.0.0:8200
+      - -E
+      - apm-server.auth.anonymous.enabled=true
+    ports:
+      - "127.0.0.1:8200:8200"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      kibana:
+        condition: service_healthy
 
   gitlab:
     image: gitlab/gitlab-ce:19.6.3-ce.0

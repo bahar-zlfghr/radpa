@@ -3,6 +3,7 @@
 .env
 .env.*
 !.env.example
+!.env.company.example
 /.openidea/
 /docker/jira-oracle/
 /.idea/

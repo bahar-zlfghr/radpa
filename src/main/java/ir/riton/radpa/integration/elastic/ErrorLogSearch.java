@@ -62,10 +62,13 @@ public final class ErrorLogSearch implements EvidenceSource {
     }
     var query = Map.of(
         "size", 3,
-        "_source", List.of("@timestamp", "service", "error"),
+        "_source", List.of("@timestamp", "service", "error", "message"),
         "sort", List.of(Map.of("@timestamp", "asc")),
         "query", Map.of("bool", Map.of("filter", List.of(
-            Map.of("term", Map.of("requestID", requestId)),
+            Map.of("bool", Map.of("should", List.of(
+                Map.of("term", Map.of("http.request.id", requestId)),
+                Map.of("term", Map.of("request.id", requestId)),
+                Map.of("term", Map.of("requestID", requestId))), "minimum_should_match", 1)),
             Map.of("term", Map.of("log.level", "error"))))));
     try {
       var result = client.post().uri("/{index}/_search?allow_partial_search_results=false", logsIndex)
@@ -78,7 +81,8 @@ public final class ErrorLogSearch implements EvidenceSource {
       for (JsonNode hit : result.path("hits").path("hits")) {
         var source = hit.path("_source");
         var error = source.path("error");
-        String summary = excerpt(error.path("summary"), 500);
+        String summary = first(error.path("summary"), error.path("message"),
+            source.path("message"), 500);
         if (!summary.isBlank()) {
           excerpts.add(String.join(" | ", excerpt(source.path("@timestamp"), 64),
               excerpt(source.path("service").path("name"), 100),
@@ -259,14 +263,26 @@ public final class ErrorLogSearch implements EvidenceSource {
 
   private static Map<String, String> metricFields(JsonNode source) {
     var values = new java.util.LinkedHashMap<String, String>();
-    put(values, "cpu", text(source.path("system").path("cpu").path("total").path("pct"), 30));
+    var samples = source.path("metricset").path("samples");
+    put(values, "cpu", first(source.path("system").path("cpu").path("total").path("pct"),
+        sample(samples, "system.cpu.total.pct"), 30));
     put(values, "cpuNorm", text(source.path("system").path("cpu").path("total").path("norm").path("pct"), 30));
-    put(values, "memoryBytes", text(source.path("system").path("memory").path("actual").path("used").path("bytes"), 30));
+    put(values, "memoryBytes", first(source.path("system").path("memory").path("actual").path("used").path("bytes"),
+        sample(samples, "system.memory.actual.used.bytes"), 30));
     put(values, "memoryPct", text(source.path("system").path("memory").path("actual").path("used").path("pct"), 30));
-    put(values, "heapUsed", text(source.path("jvm").path("memory").path("heap").path("used"), 30));
+    put(values, "heapUsed", first(source.path("jvm").path("memory").path("heap").path("used"),
+        sample(samples, "jvm.memory.heap.used"), 30));
     put(values, "heapMax", text(source.path("jvm").path("memory").path("heap").path("max"), 30));
     put(values, "gcCount", text(source.path("jvm").path("gc").path("collection").path("count"), 30));
     return java.util.Collections.unmodifiableMap(values);
+  }
+
+  private static JsonNode sample(JsonNode samples, String name) {
+    JsonNode value = samples.path(name).path("value");
+    if (!value.isMissingNode()) return value;
+    JsonNode nested = samples;
+    for (String part : name.split("\\.")) nested = nested.path(part);
+    return nested.path("value");
   }
 
   private static String first(JsonNode a, JsonNode b, int limit) {
