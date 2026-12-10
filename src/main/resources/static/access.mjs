@@ -1,3 +1,5 @@
+export const roleIdPattern = "[A-Z][A-Z0-9_]{2,79}";
+
 export const roleViews = Object.freeze({
     SYSTEM_ADMIN: Object.freeze(["dashboard", "inbox", "knowledge", "evaluation", "settings", "users"]),
     OPERATOR: Object.freeze(["dashboard", "inbox", "knowledge"]),

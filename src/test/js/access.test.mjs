@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleNames, roleViews} from '../../main/resources/static/access.mjs';
+import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleIdPattern, roleNames, roleViews} from '../../main/resources/static/access.mjs';
 import {renderDashboard} from '../../main/resources/static/dashboard.mjs';
 
 test('role navigation stays within each role capability', () => {
@@ -58,4 +58,14 @@ test('password form enforces BCrypt UTF-8 byte limit for ASCII and Persian input
     assert.ok(!passwordWithinBcryptLimit('a'.repeat(73)));
     assert.ok(passwordWithinBcryptLimit('پ'.repeat(36)));
     assert.ok(!passwordWithinBcryptLimit('پ'.repeat(37)));
+});
+
+
+test('role identifier pattern matches the server uppercase identifier contract', () => {
+    const valid = new RegExp('^' + roleIdPattern + '$');
+    assert.ok(valid.test('SUPPORT_LEAD'));
+    assert.ok(valid.test('ABC'));
+    assert.ok(!valid.test('SupportLead'));
+    assert.ok(!valid.test('AB'));
+    assert.ok(!valid.test('A'.repeat(81)));
 });

@@ -2,7 +2,7 @@ import {fieldLabels, phases} from './labels.mjs';
 import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog} from "./jira.mjs";
 import {deskSelection, filterTickets, renderDesk, renderDeskFilters, renderRows, renderTicket} from "./desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
-import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
+import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleIdPattern, roleNames} from "./access.mjs";
 
 const $ = selector => document.querySelector(selector);
 const htmlEntities = {
@@ -219,22 +219,34 @@ function settingsView() {
 function usersView() {
     const canManageUsers = hasPermission(currentUser, 'USERS_MANAGE');
     const canManageRoles = hasPermission(currentUser, 'ROLES_MANAGE');
-    const choices = selected => roleCatalog.map(role => '<label class="check"><input type="checkbox" name="roles" value="' + esc(role.id) + '"' + (selected.includes(role.id) ? ' checked' : '') + '>' + esc(role.name) + '</label>').join('');
-    const permissionChoices = selected => permissionCatalog.map(permission => '<label class="check"><input type="checkbox" name="permissions" value="' + esc(permission.key) + '"' + (selected.includes(permission.key) ? ' checked' : '') + '>' + esc(permission.label) + ' <code>' + esc(permission.key) + '</code></label>').join('');
+    const choices = (selected, label = 'انتخاب نقش‌ها') => '<details class="choice-list"><summary>' + label + '<span>' + (selected.length ? fa(selected.length) + ' مورد انتخاب شده' : 'انتخاب کنید') + '</span></summary><div class="choice-options">' + roleCatalog.map(role => '<label class="check"><input type="checkbox" name="roles" value="' + esc(role.id) + '"' + (selected.includes(role.id) ? ' checked' : '') + '>' + esc(role.name) + '</label>').join('') + '</div></details>';
+    const permissionGroups = [
+        ['رسیدگی به تیکت‌ها', ['TICKETS_READ', 'TICKETS_WRITE']],
+        ['دانش و ارزیابی', ['KNOWLEDGE_REVIEW', 'EVALUATIONS_MANAGE']],
+        ['اتصال به Jira', ['JIRA_READ', 'JIRA_PUBLISH']],
+        ['مدیریت سامانه', ['USERS_MANAGE', 'ROLES_MANAGE', 'SETTINGS_MANAGE']]
+    ];
+    const permissionChoices = selected => permissionGroups.map(([title, keys]) => {
+        const group = permissionCatalog.filter(permission => keys.includes(permission.key));
+        if (!group.length) return '';
+        const chosen = group.filter(permission => selected.includes(permission.key)).length;
+        return '<details class="permission-group"><summary>' + title + '<span>' + (chosen ? fa(chosen) + ' انتخاب شده' : 'بدون انتخاب') + '</span></summary><div class="choice-options">' + group.map(permission => '<label class="check"><input type="checkbox" name="permissions" value="' + esc(permission.key) + '"' + (selected.includes(permission.key) ? ' checked' : '') + '>' + esc(permission.label) + '</label>').join('') + '</div></details>';
+    }).join('');
     const permissionHint = '<p class="small">برای استفاده از ثبت شواهد Jira در میز تیکت، مجوز دیدن تیکت و Jira نیز لازم است. بازبینی دانش هم به مجوز دیدن تیکت نیاز دارد؛ این مجوزها می‌توانند از نقش دیگری برسند.</p>';
     const createUser = canManageUsers && currentUser.loginMode !== 'oidc'
-        ? '<section class="panel"><h2>افزودن حساب ورود محلی</h2><p>برای هر نفر یک حساب بسازید و نقش‌های لازم را به او اختصاص دهید. رمز عبور فقط به‌صورت هش ذخیره می‌شود.</p>'
+        ? '<section class="panel access-create"><div class="access-section-heading"><div><span class="eyebrow">حساب‌های محلی</span><h2>افزودن کاربر</h2><p>حساب بسازید و نقش‌های موردنیاز را به او بدهید.</p></div><span class="step-number">۱</span></div>'
             + '<form id="user-create-form"><div class="settings-line"><div class="field"><label for="user-username">نام کاربری</label><input id="user-username" name="username" required minlength="3" maxlength="160" pattern="[A-Za-z0-9._@-]+" autocomplete="off"></div>'
-            + '<div class="field"><label for="user-password">رمز عبور اولیه</label><input id="user-password" name="password" type="password" required minlength="12" maxlength="72" autocomplete="new-password"></div></div><fieldset><legend>نقش‌های اولیه</legend>' + choices([]) + '</fieldset><button class="primary" type="submit">ساخت کاربر</button><p class="small">رمز اولیه باید دست‌کم ۱۲ نویسه و حداکثر ۷۲ بایت در UTF-8 باشد.</p></form></section>' : '';
-    const users = canManageUsers ? '<section class="panel"><div class="row-meta"><div><h2>کاربران ثبت‌شده</h2><p>' + fa(userAccounts.length) + ' حساب</p></div><button class="secondary" data-users-refresh>به‌روزرسانی</button></div>'
+            + '<div class="field"><label for="user-password">رمز عبور اولیه</label><input id="user-password" name="password" type="password" required minlength="12" maxlength="72" autocomplete="new-password"></div></div><div class="field"><span class="field-label">نقش‌های کاربر</span>' + choices([], 'انتخاب نقش برای کاربر') + '</div><button class="primary" type="submit">ساخت کاربر</button><p class="small">رمز اولیه باید دست‌کم ۱۲ نویسه و حداکثر ۷۲ بایت در UTF-8 باشد.</p></form></section>' : '';
+    const refreshIcon = '<svg class="refresh-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-4L4 9m0-5v5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    const users = canManageUsers ? '<section class="panel access-users"><div class="access-section-heading"><div><span class="eyebrow">حساب‌ها</span><h2>کاربران</h2><p>برای هر کاربر یک یا چند نقش انتخاب کنید.</p></div><div class="access-heading-actions"><span class="count-pill">' + fa(userAccounts.length) + ' کاربر</span><button class="secondary icon-button" aria-label="تازه‌سازی فهرست کاربران" title="تازه‌سازی" data-users-refresh>' + refreshIcon + '</button></div></div>'
         + (userAccounts.length ? '<div class="users-list">' + userAccounts.map(user => '<article class="user-row"><div><h3>' + esc(user.username) + (user.username === currentUser.username ? ' <span class="badge">شما</span>' : '') + '</h3><p>ایجاد توسط ' + esc(user.createdBy || 'سامانه') + ' · آخرین تغییر توسط ' + esc(user.updatedBy || 'سامانه') + '</p></div>'
-            + '<form class="user-role-form" data-username="' + esc(user.username) + '"><fieldset' + (user.username === currentUser.username ? ' disabled' : '') + '><legend>نقش‌ها</legend>' + choices(user.roles || (user.role ? [user.role] : [])) + '</fieldset><button class="secondary" type="submit"' + (user.username === currentUser.username ? ' disabled title="نقش حساب فعال را نمی‌توان از همین حساب تغییر داد."' : '') + '>ذخیره نقش‌ها</button></form></article>').join('') + '</div>' : '<p class="empty">هنوز حسابی ایجاد نشده است.</p>')
+            + '<form class="user-role-form" data-username="' + esc(user.username) + '"><fieldset' + (user.username === currentUser.username ? ' disabled' : '') + '><legend>دسترسی کاربر</legend>' + choices(user.roles || (user.role ? [user.role] : []), 'انتخاب نقش‌ها') + '</fieldset><button class="secondary" type="submit"' + (user.username === currentUser.username ? ' disabled title="نقش حساب فعال را نمی‌توان از همین حساب تغییر داد."' : '') + '>ذخیره نقش‌ها</button></form></article>').join('') + '</div>' : '<p class="empty">هنوز حسابی ایجاد نشده است.</p>')
         + '<p class="small">تغییر دسترسی در درخواست بعدی اعمال می‌شود. سامانه باید دست‌کم یک مدیر سیستم داشته باشد.</p></section>' : '';
-    const roles = canManageRoles ? '<section class="panel"><div class="row-meta"><div><h2>نقش‌ها و مجوزها</h2><p>چهار نقش اولیه قابل استفاده‌اند و می‌توانید نقش جدید تعریف کنید.</p></div><button class="secondary" data-roles-refresh>به‌روزرسانی</button></div>' + permissionHint
-        + '<form id="role-create-form"><h3>نقش جدید</h3><div class="settings-line"><div class="field"><label for="role-id">شناسه نقش</label><input id="role-id" name="id" required maxlength="60" pattern="[A-Za-z][A-Za-z0-9_]*" placeholder="SUPPORT_LEAD"></div><div class="field"><label for="role-name">عنوان نقش</label><input id="role-name" name="name" required maxlength="160"></div></div><fieldset><legend>مجوزهای نقش</legend>' + permissionChoices([]) + '</fieldset><button class="primary" type="submit">ساخت نقش</button></form>'
-        + '<div class="users-list">' + roleCatalog.map(role => role.id === 'SYSTEM_ADMIN'
-            ? '<article class="user-row"><div><h3>' + esc(role.name) + ' <span class="badge">محافظت‌شده</span></h3><code>' + esc(role.id) + '</code></div><p>مجوزهای مدیر سیستم برای جلوگیری از قطع دسترسی قابل تغییر نیستند.</p></article>'
-            : '<form class="role-edit-form user-row" data-role-id="' + esc(role.id) + '"><div><h3><code>' + esc(role.id) + '</code></h3><div class="field"><label>عنوان نقش<input name="name" required maxlength="160" value="' + esc(role.name) + '"></label></div></div><fieldset><legend>مجوزها</legend>' + permissionChoices(role.permissions || []) + '</fieldset><button class="secondary" type="submit">ذخیره مجوزها</button></form>').join('') + '</div></section>' : '';
+    const roles = canManageRoles ? '<section class="panel access-roles"><div class="access-section-heading"><div><span class="eyebrow">کنترل دسترسی</span><h2>نقش‌ها</h2><p>نقش‌ها در پایگاه داده نگهداری می‌شوند؛ مجوز هر نقش را جداگانه تنظیم کنید.</p></div><div class="access-heading-actions"><span class="count-pill">' + fa(roleCatalog.length) + ' نقش</span><button class="secondary icon-button" aria-label="تازه‌سازی فهرست نقش‌ها" title="تازه‌سازی" data-roles-refresh>' + refreshIcon + '</button></div></div>' + permissionHint
+        + '<form id="role-create-form"><h3>تعریف نقش</h3><div class="settings-line"><div class="field"><label for="role-id">شناسهٔ سیستمی</label><input id="role-id" name="id" required minlength="3" maxlength="80" pattern="' + roleIdPattern + '" placeholder="SUPPORT_LEAD"><small>برای شناسه از حروف لاتین و زیرخط استفاده کنید.</small></div><div class="field"><label for="role-name">نام نمایشی نقش</label><input id="role-name" name="name" required maxlength="160" placeholder="سرپرست پشتیبانی"></div></div><div class="field"><span class="field-label">دسترسی‌های این نقش</span><div class="permission-groups">' + permissionChoices([]) + '</div></div><button class="primary" type="submit">افزودن نقش</button></form>'
+        + '<div class="role-cards">' + roleCatalog.map(role => role.id === 'SYSTEM_ADMIN'
+            ? '<article class="role-card role-card-protected"><div class="role-card-title"><div><span class="eyebrow">نقش پایه</span><h3>' + esc(role.name) + '</h3></div><span class="badge">قفل‌شده</span></div><p>این نقش برای حفظ دسترسی مدیریتی سامانه قابل ویرایش نیست.</p></article>'
+            : '<form class="role-edit-form role-card" data-role-id="' + esc(role.id) + '"><div class="role-card-title"><div><span class="eyebrow">نقش</span><code>' + esc(role.id) + '</code></div><button class="secondary" type="submit">ذخیره</button></div><label class="field">نام نمایشی<input name="name" required maxlength="160" value="' + esc(role.name) + '"></label><div class="permission-groups">' + permissionChoices(role.permissions || []) + '</div></form>').join('') + '</div></section>' : '';
     return createUser + users + roles;
 }
 
@@ -563,16 +575,19 @@ document.addEventListener('click', async e => {
             $('#knowledge-results').innerHTML = knowledgeRows();
             return;
         }
-        if (e.target.closest('[data-users-refresh]')) {
-            await loadAccessAdmin();
-            render();
-            toast('فهرست کاربران به‌روز شد.');
-            return;
-        }
-        if (e.target.closest('[data-roles-refresh]')) {
-            await loadAccessAdmin();
-            render();
-            toast('فهرست نقش‌ها به‌روز شد.');
+        const accessRefresh = e.target.closest('[data-users-refresh], [data-roles-refresh]');
+        if (accessRefresh) {
+            if (accessRefresh.disabled) return;
+            accessRefresh.disabled = true;
+            accessRefresh.classList.add('is-loading');
+            try {
+                await loadAccessAdmin();
+                render();
+                toast(accessRefresh.matches('[data-users-refresh]') ? 'فهرست کاربران به‌روز شد.' : 'فهرست نقش‌ها به‌روز شد.');
+            } finally {
+                accessRefresh.classList.remove('is-loading');
+                accessRefresh.disabled = false;
+            }
             return;
         }
         const row = e.target.closest("[data-ticket]");
