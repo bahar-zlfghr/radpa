@@ -29,6 +29,8 @@ public class UserAdminController {
 
   @PostMapping
   UserView create(@RequestBody CreateUser request, HttpSession session) {
+    if (request.roles() != null)
+      return service.create(request.username(), request.password(), request.roles(), actor(session));
     return service.create(request.username(), request.password(), request.role(), actor(session));
   }
 
@@ -37,11 +39,17 @@ public class UserAdminController {
     return service.changeRole(username, request.role(), actor(session));
   }
 
+  @PutMapping("/{username}/roles")
+  UserView assignRoles(@PathVariable String username, @RequestBody ChangeRoles request, HttpSession session) {
+    return service.assignRoles(username, request.roles(), actor(session));
+  }
+
   private static String actor(HttpSession session) {
     Object username = session.getAttribute(SessionController.USERNAME);
     return username instanceof String value ? value : "unknown";
   }
 
-  record CreateUser(String username, String password, RadpaRole role) {}
+  record CreateUser(String username, String password, RadpaRole role, List<String> roles) {}
   record ChangeRole(RadpaRole role) {}
+  record ChangeRoles(List<String> roles) {}
 }

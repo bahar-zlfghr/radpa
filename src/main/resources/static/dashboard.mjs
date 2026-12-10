@@ -1,4 +1,5 @@
 import { dashboardQueue, nextAction, ticketTitle } from "./desk.mjs";
+import { hasPermission } from "./access.mjs";
 
 const queues = [
   ["attention", "نیازمند اقدام", "inbox", "teal"],
@@ -7,8 +8,17 @@ const queues = [
   ["resolved", "بسته‌شده", "check", "green"],
 ];
 
-export function renderDashboard(tickets, { esc, fa, badge, icon, role, localMode = true, knowledge = [] }) {
-  if (role === "KNOWLEDGE_REVIEWER") {
+export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowledge = [] }) {
+  if (!hasPermission(identity, 'TICKETS_READ')) {
+    const manageAccess = hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE');
+    const manageSettings = hasPermission(identity, 'SETTINGS_MANAGE');
+    return `<section class="panel"><h2>دسترسی‌های حساب شما</h2><p>امکانات موجود بر اساس مجوزهای نقش‌های فعلی نمایش داده می‌شوند.</p><div class="actions">
+      ${manageAccess ? `<button type="button" class="secondary" data-nav="users">مدیریت دسترسی ${icon('arrow')}</button>` : ''}
+      ${manageSettings ? `<button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon('arrow')}</button>` : ''}
+      ${!manageAccess && !manageSettings ? '<p>در حال حاضر مجوزی برای مشاهدهٔ بخش‌های کاری به این حساب اختصاص داده نشده است.</p>' : ''}
+    </div></section>`;
+  }
+  if (hasPermission(identity, 'KNOWLEDGE_REVIEW') && !hasPermission(identity, 'SETTINGS_MANAGE')) {
     const pending = knowledge.filter(item => !item.verified && !item.originId).length;
     const verified = knowledge.filter(item => item.verified).length;
     return `
@@ -23,7 +33,7 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, role, localMode
         <button type="button" class="dashboard-metric" data-nav="evaluation"><span class="metric-icon blue">${icon("activity")}</span><span class="metric-label">ارزیابی دانش</span><strong>مشاهده</strong></button>
       </section>`;
   }
-  if (role === "JIRA_PUBLISHER") {
+  if (hasPermission(identity, 'JIRA_PUBLISH') && !hasPermission(identity, 'SETTINGS_MANAGE')) {
     return `
       <section class="dashboard-hero"><div>
         <h2>ثبت خلاصهٔ لاگ در Jira</h2>
@@ -38,7 +48,7 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, role, localMode
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.createdAt - a.createdAt);
   const first = actionable[0];
   return `
-      ${role === "SYSTEM_ADMIN" ? `<section class="panel"><div class="row-meta"><div><h2>مدیریت سامانه</h2><p>حساب فعلی دسترسی مدیریتی دارد.</p></div><div class="actions">${localMode ? `<button type="button" class="secondary" data-nav="users">مدیریت کاربران ${icon("arrow")}</button>` : ""}<button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button></div></div></section>` : ""}
+      ${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') || hasPermission(identity, 'SETTINGS_MANAGE') ? `<section class="panel"><div class="row-meta"><div><h2>مدیریت سامانه</h2><p>امکانات مدیریت بر اساس مجوزهای حساب فعلی نمایش داده می‌شوند.</p></div><div class="actions">${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') ? `<button type="button" class="secondary" data-nav="users">مدیریت دسترسی ${icon("arrow")}</button>` : ""}${hasPermission(identity, 'SETTINGS_MANAGE') ? `<button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button>` : ""}</div></div></section>` : ""}
       <section class="dashboard-hero">
       <div>
         <h2>${first ? "رسیدگی را از صف اقدام شروع کنید" : "صف اقدام آمادهٔ بررسی است"}</h2>

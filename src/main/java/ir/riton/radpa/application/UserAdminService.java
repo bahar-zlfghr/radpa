@@ -20,12 +20,14 @@ public class UserAdminService {
   private static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9._@-]{3,160}");
   private final UserAccountRepository users;
   private final PasswordEncoder passwords;
+  private final RbacService rbac;
   private final boolean localMode;
   private final List<DemoUser> demoUsers;
 
   public UserAdminService(
       UserAccountRepository users,
       PasswordEncoder passwords,
+      RbacService rbac,
       @Value("${radpa.auth.mode:local}") String authMode,
       @Value("${radpa.auth.system-admin.username:sysadmin}") String adminUsername,
       @Value("${radpa.auth.system-admin.password:}") String adminPassword,
@@ -37,6 +39,7 @@ public class UserAdminService {
       @Value("${radpa.auth.jira-publisher.password:}") String publisherPassword) {
     this.users = users;
     this.passwords = passwords;
+    this.rbac = rbac;
     localMode = !"oidc".equalsIgnoreCase(authMode);
     demoUsers = List.of(
         new DemoUser(adminUsername, adminPassword, RadpaRole.SYSTEM_ADMIN),
@@ -58,14 +61,14 @@ public class UserAdminService {
         throw new IllegalStateException("نام حساب‌های دمو باید برای هر نقش یکتا باشد.");
       if (users.existsById(demo.username)) continue;
       long now = System.currentTimeMillis();
-      users.save(new UserAccount(demo.username, passwords.encode(demo.password), demo.role,
-          "system", now));
+      UserAccount account = new UserAccount(demo.username, passwords.encode(demo.password), demo.role,
+          "system", now);
+      rbac.attachInitialRole(account, demo.role.name());
     }
   }
 
   @Transactional(readOnly = true)
   public List<UserView> list() {
-    requireLocalMode();
     return users.findAll().stream()
         .sorted((a, b) -> a.username.compareToIgnoreCase(b.username))
         .map(UserView::from)
@@ -74,18 +77,24 @@ public class UserAdminService {
 
   @Transactional
   public UserView create(String username, String password, RadpaRole role, String actor) {
+    return create(username, password, role == null ? null : List.of(role.name()), actor);
+  }
+
+  @Transactional
+  public UserView create(String username, String password, List<String> roleIds, String actor) {
     requireLocalMode();
     validateUsername(username);
     if (password == null || password.length() < 12
         || password.getBytes(StandardCharsets.UTF_8).length > 72)
       throw new IllegalArgumentException("رمز عبور باید دست‌کم ۱۲ نویسه و حداکثر ۷۲ بایت UTF-8 باشد.");
-    if (role == null) throw new IllegalArgumentException("نقش را انتخاب کنید.");
+    if (roleIds == null || roleIds.isEmpty()) throw new IllegalArgumentException("نقش را انتخاب کنید.");
     if (users.existsById(username))
       throw new ResponseStatusException(HttpStatus.CONFLICT, "این نام کاربری قبلاً ثبت شده است.");
     long now = System.currentTimeMillis();
     try {
-      return UserView.from(users.saveAndFlush(new UserAccount(
-          username, passwords.encode(password), role, actor, now)));
+      UserAccount account = users.saveAndFlush(new UserAccount(
+          username, passwords.encode(password), RadpaRole.OPERATOR, actor, now));
+      return UserView.from(rbac.assign(account.username, roleIds, actor));
     } catch (org.springframework.dao.DataIntegrityViolationException duplicate) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "این نام کاربری قبلاً ثبت شده است.");
     }
@@ -93,19 +102,13 @@ public class UserAdminService {
 
   @Transactional
   public UserView changeRole(String username, RadpaRole role, String actor) {
-    requireLocalMode();
     if (role == null) throw new IllegalArgumentException("نقش را انتخاب کنید.");
-    if (username.equals(actor))
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "برای جلوگیری از قطع دسترسی، نقش حساب فعلی را نمی‌توان تغییر داد.");
-    UserAccount user = users.findById(username)
-        .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "کاربر پیدا نشد."));
-    if (user.role == RadpaRole.SYSTEM_ADMIN && role != RadpaRole.SYSTEM_ADMIN
-        && users.findAllByRoleForUpdate(RadpaRole.SYSTEM_ADMIN).size() <= 1)
-      throw new ResponseStatusException(HttpStatus.CONFLICT, "سامانه باید دست‌کم یک مدیر سیستم داشته باشد.");
-    user.role = role;
-    user.updatedBy = actor;
-    user.updatedAt = System.currentTimeMillis();
-    return UserView.from(user);
+    return assignRoles(username, List.of(role.name()), actor);
+  }
+
+  @Transactional
+  public UserView assignRoles(String username, List<String> roleIds, String actor) {
+    return UserView.from(rbac.assign(username, roleIds, actor));
   }
 
   public boolean localMode() {
@@ -125,10 +128,13 @@ public class UserAdminService {
   private record DemoUser(String username, String password, RadpaRole role) {}
 
   public record UserView(
-      String username, String role, String createdBy, long createdAt, String updatedBy, long updatedAt) {
+      String username, String role, List<String> roles, String displayName,
+      String createdBy, long createdAt, String updatedBy, long updatedAt) {
     static UserView from(UserAccount user) {
-      return new UserView(user.username, user.role.name(), user.createdBy, user.createdAt,
-          user.updatedBy, user.updatedAt);
+      List<String> roleIds = user.roles.stream().map(r -> r.id).sorted().toList();
+      return new UserView(user.username, roleIds.isEmpty() ? "" : roleIds.getFirst(), roleIds,
+          user.displayName == null ? user.username : user.displayName,
+          user.createdBy, user.createdAt, user.updatedBy, user.updatedAt);
     }
   }
 }

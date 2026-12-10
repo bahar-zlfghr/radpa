@@ -1,0 +1,56 @@
+package ir.riton.radpa.application;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Stable operations known to this release; roles may only select from this catalog. */
+public final class PermissionCatalog {
+  private PermissionCatalog() {}
+
+  public static final Map<String, String> LABELS = Map.of(
+      "USERS_MANAGE", "مدیریت کاربران",
+      "ROLES_MANAGE", "مدیریت نقش‌ها",
+      "TICKETS_READ", "مشاهدهٔ تیکت‌ها",
+      "TICKETS_WRITE", "رسیدگی به تیکت‌ها",
+      "KNOWLEDGE_REVIEW", "بازبینی دانش",
+      "EVALUATIONS_MANAGE", "ارزیابی‌ها",
+      "JIRA_READ", "مشاهدهٔ Jira",
+      "JIRA_PUBLISH", "ثبت شواهد در Jira",
+      "SETTINGS_MANAGE", "تنظیمات سامانه");
+
+  public static List<PermissionView> list() {
+    return LABELS.entrySet().stream().sorted(Map.Entry.comparingByKey())
+        .map(e -> new PermissionView(e.getKey(), e.getValue())).toList();
+  }
+
+  public static boolean valid(Set<String> permissions) {
+    return permissions != null && LABELS.keySet().containsAll(permissions);
+  }
+
+  public static String required(String path, String method) {
+    if (path.equals("/api/admin/permissions") && method.equals("GET")) return "ROLES_MANAGE";
+    if (path.equals("/api/admin/roles") && Set.of("GET", "POST").contains(method)) return "ROLES_MANAGE";
+    if (path.matches("/api/admin/roles/[^/]+") && method.equals("PUT")) return "ROLES_MANAGE";
+    if (path.equals("/api/admin/users") && Set.of("GET", "POST").contains(method)) return "USERS_MANAGE";
+    if (path.matches("/api/admin/users/[^/]+/(role|roles)") && method.equals("PUT")) return "USERS_MANAGE";
+    if (path.equals("/api/state") && method.equals("GET")) return "TICKETS_READ";
+    if (path.matches("/api/tickets/[^/]+/jira") && method.equals("GET")) return "TICKETS_READ";
+    if (path.equals("/api/tickets") && method.equals("POST")) return "TICKETS_WRITE";
+    if (path.matches("/api/tickets/[^/]+/(analyze|start|handover|reply|resolve)") && method.equals("POST")) return "TICKETS_WRITE";
+    if (path.matches("/api/knowledge/[^/]+/(review|revoke)") && method.equals("POST")) return "KNOWLEDGE_REVIEW";
+    if (path.equals("/api/evaluations") && Set.of("GET", "POST").contains(method)) return "EVALUATIONS_MANAGE";
+    if ((path.equals("/api/integrations/jira/status")
+        || path.matches("/api/integrations/jira/issues(?:/[^/]+)?")
+        || Set.of("/api/integrations/jira/desk", "/api/integrations/jira/desk/options").contains(path))
+        && method.equals("GET")) return "JIRA_READ";
+    if ((path.equals("/api/integrations/jira/log-comment") || path.matches("/api/tickets/[^/]+/jira-log")) && method.equals("POST")) return "JIRA_PUBLISH";
+    if ((path.equals("/api/settings") && method.equals("PUT"))
+        || (path.matches("/api/demo/(advance|reset)") && method.equals("POST"))
+        || (path.equals("/api/ai/status") && method.equals("GET"))
+        || (path.equals("/api/ai/demo") && method.equals("POST"))) return "SETTINGS_MANAGE";
+    return null;
+  }
+
+  public record PermissionView(String key, String label) {}
+}
