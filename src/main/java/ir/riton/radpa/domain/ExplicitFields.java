@@ -26,10 +26,14 @@ public final class ExplicitFields {
       Set.of("نامشخص", "نامعلوم", "ندارم", "نمی دانم", "اعلام نشده", "ارائه نشده", "?", "؟", "-");
 
   public static void extract(Ticket t) {
+    extract(t.fields, t.analysisDescription());
+  }
+
+  public static void extract(Map<String, String> fields, String text) {
     for (var e : LABELS.entrySet()) {
-      if (!t.fields.getOrDefault(e.getKey(), "").isBlank()) continue;
+      if (!fields.getOrDefault(e.getKey(), "").isBlank()) continue;
       var values = new LinkedHashSet<String>();
-      for (var line : t.description.split("\\R")) {
+      for (var line : text.split("\\R")) {
         int colon = line.indexOf(':');
         int equals = line.indexOf('=');
         int separator = colon < 0 ? equals : equals < 0 ? colon : Math.min(colon, equals);
@@ -45,7 +49,7 @@ public final class ExplicitFields {
             && !value.contains(";")
             && !UNKNOWN.contains(Workflow.normalize(value))) values.add(value);
       }
-      if (values.size() == 1) t.fields.put(e.getKey(), values.iterator().next());
+      if (values.size() == 1) fields.put(e.getKey(), values.iterator().next());
     }
   }
 }

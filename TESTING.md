@@ -18,7 +18,7 @@
 | مدیر سیستم (`SYSTEM_ADMIN`) | `sysadmin` | `sysadmin-demo-only` | داشبورد و مدیریت کاربران؛ ساخت حساب آزمایشی، تخصیص یکی از نقش‌ها و غیرفعال‌سازی حساب |
 | اپراتور (`OPERATOR`) | `operator` | `operator-demo-only` | داشبورد و میز کار عملیاتی؛ بدون مدیریت کاربران و بدون ابزارهای ویژهٔ بازبینی دانش یا انتشار Jira |
 | بازبین دانش (`KNOWLEDGE_REVIEWER`) | `reviewer` | `reviewer-demo-only` | دسترسی به بخش دانش/ارزیابی متناسب با نقش؛ بدون مدیریت حساب‌ها |
-| ناشر Jira (`JIRA_PUBLISHER`) | `publisher` | `publisher-demo-only` | تب تیکت‌های Jira و مشاهدهٔ issueهای مجاز؛ بدون مدیریت حساب‌ها |
+| ناشر Jira (`JIRA_PUBLISHER`) | `publisher` | `publisher-demo-only` | پرونده‌های مجاز در میز تیکت‌ها و دکمهٔ ثبت شواهد داخلی؛ بدون مدیریت حساب‌ها |
 
 بررسی کنید مسیرهای غیرمجاز فقط از منو پنهان نشده باشند: با بازکردن مستقیم صفحه یا API مربوط نیز باید دسترسی رد شود. نام دقیق منوها بر اساس متن UI نصب‌شده ثبت شود.
 
@@ -33,12 +33,15 @@
 
 اگر Kibana تازه بالا آمده و data view خودکار وجود ندارد، در **Stack Management → Data Views** همان الگوها را بسازید و `@timestamp` را به‌عنوان time field انتخاب کنید. رویدادهای seed فقط یک بار در هر volume ارسال می‌شوند.
 
-## Jira وب و اتصال شواهد
+## Jira و ثبت شواهد داخلی
 
-1. در Radpa به تب تیکت‌های Jira بروید. فهرست باید مطابق JQL محیط اجرا محدود شده باشد.
-2. issue ساختگی `RADPA-12` را باز کنید و وجود request ID `radpa-demo-42` و trace ID بالا را در شرح تأیید کنید.
-3. endpointهای خواندنی `/api/integrations/jira/status`, `/issues` و `/issues/RADPA-12` باید موفق باشند، مشروط به اعتبارنامهٔ معتبر و مجوز خواندن Jira.
-4. capture/comment را روی Jira Software اجرا نکنید. کامنت داخلی این برنامه از Jira Service Management استفاده می‌کند و تنها وقتی وضعیت integration آن را آماده نشان می‌دهد باید در یک پروژهٔ JSM آزمایشی بررسی شود. پیش‌نیاز JSM و مجوزهایش را ادمین Jira فراهم می‌کند.
+برای این سناریو از یک پروژهٔ آزمایشی Jira Service Management استفاده کنید. در `.env`، `RADPA_JIRA_BASE_URL` و `RADPA_JSM_URL` را روی همان سایت بگذارید، `RADPA_JIRA_JQL` را به پروژهٔ آزمایشی محدود کنید و `RADPA_JIRA_INTAKE_ENABLED=true` بگذارید. برای حالت Compose این متغیرها باید در فایل `.env` باشند. دریافت خودکار لاگ خاموش است؛ ثبت شواهد فقط با دکمه انجام می‌شود.
+
+1. در شرح یک درخواست آزمایشی `Request ID: radpa-demo-42` یا `Trace ID: <id>` بگذارید. اگر شناسه‌ای نیست، `Service`، `Environment` و `Occurred At` را هم اضافه کنید.
+2. پس از ورود درخواست به **میز تیکت‌ها**، آن را باز کنید و شرح/پاسخ Jira را با خود issue مقایسه کنید. endpointهای خواندنی `/api/integrations/jira/status`, `/issues` و `/issues/{key}` باید با حساب publisher موفق باشند.
+3. در تب **لاگ خطا** دکمهٔ **جست‌وجو و ثبت کامنت داخلی** را بزنید. باید لاگ‌ها، traceها، metricها، timeline و تحلیل کوتاه را بازیابی کند و JSON کامل شواهد را به Jira Service Management پیوست کند.
+4. در Jira مطمئن شوید کامنت داخلی (`public=false`) است. بار دوم همان دکمه را بزنید؛ باید همان comment ID برگردد و کامنت تکراری ساخته نشود.
+5. اگر منبع issue از Jira Software است، ثبت شواهد را فعال نکنید؛ این قابلیت به Jira Service Management نیاز دارد. مجوز خواندن، بارگذاری پیوست و ثبت کامنت داخلی را ادمین Jira فراهم می‌کند.
 
 ## ثبت نتیجه
 

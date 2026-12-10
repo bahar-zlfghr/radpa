@@ -12,6 +12,9 @@ public final class EvidenceCapturePorts {
 
   public interface JiraGateway {
     JiraTicket read(String issueKey);
+    default JiraTicket read(String issueKey, String expectedIssueId) {
+      return read(issueKey);
+    }
     Optional<PublishedComment> findExisting(String issueKey, String marker);
     PublishedComment addInternalEvidence(String issueKey, String serviceDeskId, String comment,
         String filename, byte[] attachment);

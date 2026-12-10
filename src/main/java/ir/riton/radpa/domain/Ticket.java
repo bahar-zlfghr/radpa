@@ -2,6 +2,7 @@ package ir.riton.radpa.domain;
 
 import static ir.riton.radpa.domain.Model.*;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.util.*;
 import org.hibernate.annotations.JdbcTypeCode;
@@ -15,6 +16,34 @@ public class Ticket {
 
   @Column(name = "ticket_key", nullable = false, unique = true, length = 64)
   public String key;
+
+  @JsonIgnore
+  @Column(name = "jira_issue_id", unique = true, length = 32)
+  public String jiraIssueId;
+
+  @JsonIgnore
+  @Column(name = "jira_comment_id", length = 32)
+  public String jiraLogCommentId;
+
+  @JsonIgnore
+  @JdbcTypeCode(SqlTypes.JSON)
+  @Column(name = "jira_reply_ids")
+  public Set<String> jiraReplyIds = new LinkedHashSet<>();
+
+  @Transient public String jiraTitle;
+  @Transient @JsonIgnore public String jiraDescription;
+
+  public boolean isJira() {
+    return jiraIssueId != null;
+  }
+
+  String analysisTitle() {
+    return jiraTitle == null ? title : jiraTitle;
+  }
+
+  String analysisDescription() {
+    return jiraDescription == null ? description : jiraDescription;
+  }
 
   @Column(nullable = false, length = 180)
   public String title;

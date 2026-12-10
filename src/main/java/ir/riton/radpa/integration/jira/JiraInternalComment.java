@@ -4,6 +4,7 @@ import static ir.riton.radpa.application.evidence.EvidenceCapturePorts.*;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import ir.riton.radpa.integration.elastic.ErrorLogSearch;
+import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.time.Instant;
@@ -40,10 +41,12 @@ public final class JiraInternalComment implements JiraGateway {
       "(?im)^[ \\t]*(?:occurred[ _-]?at|event[ _-]?time|timestamp)[ \\t]*[:=][ \\t]*([^\\r\\n]{1,80})[ \\t]*$");
   private final RestClient jira;
   private final ErrorLogSearch logs;
+  private final String baseUrl;
 
   public JiraInternalComment(@Value("${radpa.jira.servicedesk-url}") String url,
       @Value("${radpa.jira.email}") String username, @Value("${radpa.jira.api-token}") String token,
       ErrorLogSearch logs) {
+    this.baseUrl = url;
     var factory = new JdkClientHttpRequestFactory(HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(5)).build());
     factory.setReadTimeout(Duration.ofSeconds(12));
@@ -57,12 +60,29 @@ public final class JiraInternalComment implements JiraGateway {
     return jira != null && logs.configured();
   }
 
+  public boolean configuredFor(String readerUrl) {
+    if (!configured() || readerUrl == null || readerUrl.isBlank() || baseUrl == null || baseUrl.isBlank()) return false;
+    try {
+      var reader = URI.create(readerUrl.strip().replaceAll("/+$", ""));
+      var service = URI.create(baseUrl.strip().replaceAll("/+$", ""));
+      return reader.equals(service);
+    } catch (IllegalArgumentException invalid) {
+      return false;
+    }
+  }
+
   @Override
   public JiraTicket read(String key) {
+    return read(key, null);
+  }
+
+  @Override
+  public JiraTicket read(String key, String expectedIssueId) {
     requireConfigured();
     try {
       var request = jira.get().uri(REQUEST, key).retrieve().body(JsonNode.class);
-      if (request == null || !key.equals(request.path("issueKey").asText())) {
+      if (request == null || !key.equals(request.path("issueKey").asText())
+          || expectedIssueId != null && !expectedIssueId.equals(request.path("issueId").asText())) {
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "هویت تیکت در پاسخ جیرا تأیید نشد.");
       }
       String description = "";
@@ -156,6 +176,10 @@ public final class JiraInternalComment implements JiraGateway {
   }
 
   public synchronized Result publish(String key) {
+    return publish(key, null);
+  }
+
+  public synchronized Result publish(String key, String expectedIssueId) {
     if (key == null || !key.matches("[A-Z][A-Z0-9]{1,19}-[1-9][0-9]{0,15}")) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "کلید تیکت جیرا معتبر نیست.");
     }
@@ -164,7 +188,8 @@ public final class JiraInternalComment implements JiraGateway {
     }
     try {
       var request = jira.get().uri(REQUEST, key).retrieve().body(JsonNode.class);
-      if (request == null || !key.equals(request.path("issueKey").asText())) {
+      if (request == null || !key.equals(request.path("issueKey").asText())
+          || expectedIssueId != null && !expectedIssueId.equals(request.path("issueId").asText())) {
         throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "هویت تیکت در پاسخ جیرا تأیید نشد.");
       }
       String requestId = extractRequestId(request);
@@ -212,6 +237,15 @@ public final class JiraInternalComment implements JiraGateway {
           "در شرح تیکت باید دقیقاً یک Request ID در خط جداگانه مشخص شود.");
     }
     return ids.iterator().next();
+  }
+
+  public static boolean hasRequestId(String description) {
+    return description != null
+        && REQUEST_ID.matcher(description).results().map(match -> match.group(1)).distinct().count() == 1;
+  }
+
+  public static boolean hasCorrelationId(String description) {
+    return description != null && (REQUEST_ID.matcher(description).find() || TRACE_ID.matcher(description).find());
   }
 
   private static String temporaryId(JsonNode response) {

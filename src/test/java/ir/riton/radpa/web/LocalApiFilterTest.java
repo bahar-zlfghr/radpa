@@ -11,6 +11,7 @@ class LocalApiFilterTest {
     assertThat(allowed("/api/tickets", "POST", "OPERATOR")).isTrue();
     assertThat(allowed("/api/evaluations", "GET", "OPERATOR")).isFalse();
     assertThat(allowed("/api/integrations/jira/issues", "GET", "OPERATOR")).isFalse();
+    assertThat(allowed("/api/tickets/t1/jira-log", "POST", "OPERATOR")).isFalse();
     assertThat(allowed("/api/admin/users", "GET", "OPERATOR")).isFalse();
   }
 
@@ -20,6 +21,7 @@ class LocalApiFilterTest {
     assertThat(allowed("/api/knowledge/k1/revoke", "POST", "KNOWLEDGE_REVIEWER")).isTrue();
     assertThat(allowed("/api/evaluations", "POST", "KNOWLEDGE_REVIEWER")).isTrue();
     assertThat(allowed("/api/integrations/jira/log-comment", "POST", "KNOWLEDGE_REVIEWER")).isFalse();
+    assertThat(allowed("/api/tickets/t1/jira-log", "POST", "KNOWLEDGE_REVIEWER")).isFalse();
     assertThat(allowed("/api/settings", "PUT", "KNOWLEDGE_REVIEWER")).isFalse();
   }
 
@@ -30,6 +32,8 @@ class LocalApiFilterTest {
     assertThat(allowed("/api/integrations/jira/issues/OPS-20", "GET", "JIRA_PUBLISHER")).isTrue();
     assertThat(allowed("/api/integrations/jira/log-comment", "POST", "JIRA_PUBLISHER")).isTrue();
     assertThat(allowed("/api/integrations/jira/log-comment", "GET", "JIRA_PUBLISHER")).isFalse();
+    assertThat(allowed("/api/tickets/t1/jira-log", "POST", "JIRA_PUBLISHER")).isTrue();
+    assertThat(allowed("/api/tickets/t1/jira-log", "GET", "JIRA_PUBLISHER")).isFalse();
     assertThat(allowed("/api/knowledge/k1/review", "POST", "JIRA_PUBLISHER")).isFalse();
     assertThat(allowed("/api/admin/users", "GET", "JIRA_PUBLISHER")).isFalse();
   }

@@ -87,6 +87,10 @@ radpa:
     evidence-eligible-statuses: ${RADPA_JIRA_EVIDENCE_ELIGIBLE_STATUSES:Open,New,To Do}
     evidence-comment-max-chars: ${RADPA_JIRA_EVIDENCE_COMMENT_MAX_CHARS:28000}
     evidence-max-attachment-bytes: ${RADPA_JIRA_EVIDENCE_MAX_ATTACHMENT_BYTES:52428800}
+    intake-enabled: ${RADPA_JIRA_INTAKE_ENABLED:false}
+    intake-delay-ms: ${RADPA_JIRA_INTAKE_DELAY_MS:10000}
+    intake-human-status-ids: ${RADPA_JIRA_INTAKE_HUMAN_STATUS_IDS:}
+    log-automatic: ${RADPA_JIRA_LOG_AUTOMATIC:false}
   openai:
     enabled: ${RADPA_OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}

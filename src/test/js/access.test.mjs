@@ -3,10 +3,10 @@ import test from 'node:test';
 import {allowedViews, passwordWithinBcryptLimit, roleNames, roleViews} from '../../main/resources/static/access.mjs';
 
 test('role navigation stays within each role capability', () => {
-    assert.deepEqual(roleViews.SYSTEM_ADMIN, ['dashboard', 'inbox', 'knowledge', 'evaluation', 'jira', 'settings', 'users']);
+    assert.deepEqual(roleViews.SYSTEM_ADMIN, ['dashboard', 'inbox', 'knowledge', 'evaluation', 'settings', 'users']);
     assert.deepEqual(roleViews.OPERATOR, ['dashboard', 'inbox', 'knowledge']);
     assert.deepEqual(roleViews.KNOWLEDGE_REVIEWER, ['dashboard', 'inbox', 'knowledge', 'evaluation']);
-    assert.deepEqual(roleViews.JIRA_PUBLISHER, ['dashboard', 'inbox', 'jira']);
+    assert.deepEqual(roleViews.JIRA_PUBLISHER, ['dashboard', 'inbox']);
     assert.equal(Object.keys(roleNames).length, 4);
 });
 

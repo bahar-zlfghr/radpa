@@ -44,11 +44,15 @@ public final class CaptureJiraEvidence {
     this(jira, evidence, evidenceState, windowMinutes, maxCommentChars, 52428800);
   }
 
-  public synchronized CaptureResult capture(String issueKey) {
+  public CaptureResult capture(String issueKey) {
+    return capture(issueKey, null);
+  }
+
+  public synchronized CaptureResult capture(String issueKey, String expectedIssueId) {
     if (issueKey == null || !issueKey.matches("[A-Z][A-Z0-9]{1,19}-[1-9][0-9]{0,15}")) {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "کلید تیکت جیرا معتبر نیست.");
     }
-    var ticket = jira.read(issueKey);
+    var ticket = jira.read(issueKey, expectedIssueId);
     String marker = ticket.marker();
     var previous = jira.findExisting(issueKey, marker);
     if (previous.isPresent()) {
@@ -69,7 +73,7 @@ public final class CaptureJiraEvidence {
     String body = render(marker, snapshot);
 
     // R-06: refresh Jira and local state after remote reads and immediately before the write.
-    var fresh = jira.read(issueKey);
+    var fresh = jira.read(issueKey, expectedIssueId);
     if (!ticket.equals(fresh)) {
       throw new ResponseStatusException(HttpStatus.CONFLICT,
           "تیکت Jira هنگام جست‌وجوی شواهد تغییر کرد؛ برای جلوگیری از ثبت شاهد قدیمی دوباره بررسی کنید.");

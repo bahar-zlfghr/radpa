@@ -1,9 +1,13 @@
 export const roleViews = Object.freeze({
-    SYSTEM_ADMIN: Object.freeze(["dashboard", "inbox", "knowledge", "evaluation", "jira", "settings", "users"]),
+    SYSTEM_ADMIN: Object.freeze(["dashboard", "inbox", "knowledge", "evaluation", "settings", "users"]),
     OPERATOR: Object.freeze(["dashboard", "inbox", "knowledge"]),
     KNOWLEDGE_REVIEWER: Object.freeze(["dashboard", "inbox", "knowledge", "evaluation"]),
-    JIRA_PUBLISHER: Object.freeze(["dashboard", "inbox", "jira"]),
+    JIRA_PUBLISHER: Object.freeze(["dashboard", "inbox"]),
 });
+
+export function canPublishJiraLogs(role) {
+    return role === "SYSTEM_ADMIN" || role === "JIRA_PUBLISHER";
+}
 
 export const roleNames = Object.freeze({
     SYSTEM_ADMIN: 'مدیر سیستم',

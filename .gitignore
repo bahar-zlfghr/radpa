@@ -13,3 +13,4 @@
 *.log
 
 /radpa.sqlite*
+/config/application.properties
