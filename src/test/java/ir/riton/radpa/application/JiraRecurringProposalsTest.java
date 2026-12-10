@@ -41,7 +41,13 @@ class JiraRecurringProposalsTest {
     var summary=new Summary("DEV-10","Improvement","Open");
     when(jira.readForIntake("DEV-10")).thenReturn(new IntakeIssue("10",summary,"","1",false,List.of(),URI.create("https://jira.example.test/browse/DEV-10"),"software"));
     assertThat(service.approve(jira,"a",a.getFirst().id()).jiraKey()).isEqualTo("DEV-10");
-    var b=service.scan(jira,"b");service.approve(jira,"b",b.getFirst().id());
+    // The old anchor leaves the window before another analyst scans; overlap must retain the shared identity.
+    when(jira.recurringSources(90)).thenReturn(List.of(sources().get(1),sources().get(2),
+        new RecurringSource("6","SUP-6","ذخیره پرونده خسارت تایید شکست","A","Customer","SUP")));
+    var b=service.scan(jira,"b");
+    assertThat(b.getFirst().id()).isEqualTo(a.getFirst().id());
+    assertThat(b.getFirst().sources()).noneMatch(ref->ref.key().equals("SUP-1"));
+    service.approve(jira,"b",b.getFirst().id());
     verify(jira,times(1)).createImprovement(anyString(),anyString(),anyString(),anyList(),anyString());
     assertThat(service.list("a").getFirst().linksRecorded()).isTrue();
     assertThat(JiraRecurringProposals.groups(sources(),.65)).hasSize(3);

@@ -77,6 +77,20 @@ class JiraIntakeChangesTest {
     assertThat(stored.deadline).isEqualTo(200_000 + 30 * 60_000L);
   }
 
+  @Test void aFreshReplyBeforeRemoteHandoverCancelsTheExpiredSnapshot() {
+    service.receiveJira(issue("Medium","",List.of()),false);
+    stored.deadline=1000L;stored.waitingSince=0L;
+    assertThat(new Workflow().expire(stored,1000L)).isTrue();
+    var jdbc=mock(org.springframework.jdbc.core.JdbcTemplate.class);
+    org.springframework.test.util.ReflectionTestUtils.setField(service,"jdbc",jdbc);
+    when(jdbc.queryForObject(anyString(),eq(Boolean.class),eq("100"))).thenReturn(true);
+    service.receiveJira(issue("Medium","پاسخ جزئی تازه بدون نمونه رخداد",List.of()),false);
+    assertThat(stored.followupClosed).isFalse();
+    assertThat(stored.phase).isEqualTo("waiting");
+    assertThat(stored.deadline).isNull();
+    verify(jdbc).update(contains("CANCELLED"),eq("100"));
+  }
+
   @Test void sourceEditsDoNotTakeOwnershipFromTheSpecialist() {
     service.receiveJira(issue("Medium", "", List.of()), false);
     new Workflow().start(stored, 1);

@@ -1,3 +1,4 @@
+import {jiraStatusLabel} from "./jira-status-labels.mjs";
 const announced=new Set();
 let lastCheck=0;
 
@@ -5,6 +6,8 @@ export async function checkClosureNotice(helpers) {
     if(Date.now()-lastCheck<15000 || document.querySelector("#modal")?.open)return;
     lastCheck=Date.now();
     const reviews=await helpers.api("GET","/jira-closure");
+    // A user may open another form while the request is in flight. Never replace that form.
+    if(document.querySelector("#modal")?.open)return;
     const next=reviews.find(r=>r.owner===helpers.username && ["PENDING","DRAFT"].includes(r.state) && !announced.has(r.id));
     if(next){announced.add(next.id);await openClosureReview(helpers,next);}
 }
@@ -16,7 +19,7 @@ export async function openJiraClosures(helpers) {
       <p>پاسخ‌ها با ذخیرهٔ پیش‌نویس حفظ می‌شوند. ثبت نهایی، نتیجه را با تأیید شما در کامنت داخلی جیرا منتشر می‌کند.</p>
       ${helpers.canReviewKnowledge?'<button type="button" class="secondary" data-closure-template>تنظیم اقلام چک‌لیست</button>':""}
       ${reviews.map(r=>`<article class="comment"><h3><bdi>${esc(r.issueKey)}</bdi> · دورهٔ ${r.cycle}</h3>
-        <p>مسئول: ${esc(r.owner??"واگذار نشده")} · ${esc(r.state)}</p>
+        <p>مسئول: ${esc(r.owner??"واگذار نشده")} · ${esc(jiraStatusLabel(r.state))}</p>
         ${!r.owner && r.state==="PENDING"?`<button type="button" class="secondary" data-claim-closure="${esc(r.id)}">پذیرش مسئولیت چک‌لیست</button>`:
             r.owner===helpers.username?`<button type="button" class="secondary" data-open-closure="${esc(r.id)}">نمایش نتیجه و چک‌لیست</button>`:""}</article>`).join("") || "<p>چک‌لیست تازه‌ای وجود ندارد.</p>"}`,
         async()=>{});
@@ -39,7 +42,7 @@ export async function openJiraClosures(helpers) {
 
 export function closureFormMarkup(review,esc) {
     const editable=["PENDING","DRAFT"].includes(review.state),a=review.answers;
-    return `<p>نسخهٔ قالب: ${review.templateVersion} · دورهٔ بسته‌شدن: ${review.cycle} · وضعیت: ${esc(review.state)}</p>
+    return `<p>نسخهٔ قالب: ${review.templateVersion} · دورهٔ بسته‌شدن: ${review.cycle} · وضعیت: ${esc(jiraStatusLabel(review.state))}</p>
       <fieldset${editable?"":" disabled"}><legend>بررسی‌های نتیجه</legend>
       ${review.items.map(i=>`<label class="check"><input type="checkbox" name="check:${esc(i.id)}"${a.checks?.[i.id]?" checked":""}${i.required?" required":""}>${esc(i.label)}${i.required?" (الزامی)":""}</label>`).join("")}
       <label class="field">شرح مختصر مسئله بدون اطلاعات حساس<textarea name="problemSummary" required minlength="10" maxlength="500" rows="3">${esc(a.problemSummary)}</textarea></label>
@@ -58,7 +61,11 @@ async function openClosureReview(helpers,initial) {
         if(["PUBLISHED","REOPENED"].includes(review.state))return;
         if(["SUBMITTED","PUBLISHING"].includes(review.state))
             await api("POST","/jira-closure/"+encodeURIComponent(review.id)+"/publish",{});
-        else await api("POST","/jira-closure/"+encodeURIComponent(review.id)+"/submit",{version:review.version,answers:answers(form)});
+        else {
+            const captured=answers(form);
+            review=await api("PUT","/jira-closure/"+encodeURIComponent(review.id)+"/draft",{version:review.version,answers:captured});
+            await api("POST","/jira-closure/"+encodeURIComponent(review.id)+"/submit",{version:review.version,answers:captured});
+        }
         toast("نتیجه ثبت و کامنت داخلی تأیید شد.");
     });
     document.querySelector("#modal-form [type=submit]").textContent=

@@ -132,6 +132,9 @@ public final class JiraCustomerMessages {
     if (claimed == 0) return current(key.issueId(), draft);
     try {
       if (!jira.publishCustomerMessage(issueKey, outgoing)) return delivery(key);
+    } catch (ResponseStatusException notPosted) {
+      update(key, Status.POSTING, Status.REJECTED);
+      throw notPosted;
     } catch (RestClientResponseException error) {
       if (error.getStatusCode().is4xxClientError() && error.getStatusCode().value() != 408) {
         update(key, Status.POSTING, Status.REJECTED);
@@ -163,10 +166,10 @@ public final class JiraCustomerMessages {
     }
     db.update("""
         UPDATE jira_customer_message_delivery SET status = ?, active_issue_id = ?,
-          reconciled_by = ?, reconciled_comment_id = ?, updated_at = ?, posted_at = COALESCE(posted_at, updated_at)
+          reconciled_by = ?, reconciled_comment_id = ?, updated_at = ?, posted_at = COALESCE(posted_at, ?)
         WHERE issue_id = ? AND kind = ? AND reply_id = ? AND status = 'POSTING'
         """, abandon ? "ABANDONED" : "SENT", abandon ? null : reference.issueId(), username,
-        abandon ? null : commentId, System.currentTimeMillis(), reference.issueId(),
+        abandon ? null : commentId, System.currentTimeMillis(), System.currentTimeMillis(), reference.issueId(),
         pending.key().kind().name(), pending.key().replyId());
     return delivery(pending.key());
   }

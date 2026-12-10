@@ -183,7 +183,7 @@ public class OpenAiPreparedClient {
               evidence and omit secrets, personal details, raw comments, and unrelated project
               data. Do not send messages or perform actions.
               """,
-          "input", mapper.writeValueAsString(Map.of("current", current, "candidates", candidates)),
+          "input", mapper.writeValueAsString(Map.of("current", redactContext(current), "candidates", candidates.stream().map(OpenAiPreparedClient::redactContext).toList())),
           "text", Map.of("format", Map.of("type", "json_schema", "strict", true,
               "name", "radpa_ticket_review", "schema", schema))));
       if (!"completed".equals(response.path("status").asText())) return null;
@@ -286,6 +286,11 @@ public class OpenAiPreparedClient {
         "تحلیل AI کامل نشد؛ جست‌وجو فقط از فیلدهای قطعی استخراج‌شده از Jira استفاده می‌کند.");
   }
 
+  private static ReviewContext redactContext(ReviewContext context) {
+    return new ReviewContext(context.key(),redactForAnalysis(context.title()),redactForAnalysis(context.description()),
+        context.comments().stream().map(OpenAiPreparedClient::redactForAnalysis).toList());
+  }
+
   private static String redactForAnalysis(String description) {
     if (description == null) return "";
     String safe = description.substring(0, Math.min(description.length(), 12000));
@@ -293,7 +298,7 @@ public class OpenAiPreparedClient {
         "$1=[REDACTED]");
     safe = safe.replaceAll("(?i)bearer\\s+[A-Za-z0-9._~+/-]+=*", "Bearer [REDACTED]");
     safe = safe.replaceAll("(?i)sk-[A-Za-z0-9_-]{20,}", "[REDACTED-KEY]");
-    safe = safe.replaceAll("[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[REDACTED-EMAIL]");
+    safe = safe.replaceAll("(?i)[A-Z0-9._%+-]+@[A-Z0-9.-]+\\.[A-Z]{2,}", "[REDACTED-EMAIL]");
     return safe;
   }
 

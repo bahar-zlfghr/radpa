@@ -43,6 +43,7 @@ class JiraDeliverySafetyTest {
     when(jira.publicCommentBody("TEST-1", "77")).thenReturn(draft.body());
     assertThat(messages.reconcile(jira, reference, "analyst", "77", false).status())
         .isEqualTo(JiraCustomerMessages.Status.SENT);
+    assertThat(messages.latestClarification("100").postedAt()).isGreaterThan(System.currentTimeMillis()-10_000);
     verify(jira, times(1)).publishCustomerMessage(anyString(), anyString());
     assertThat(db.queryForObject("SELECT reconciled_by FROM jira_customer_message_delivery WHERE kind = 'CLARIFICATION'", String.class))
         .isEqualTo("analyst");
@@ -85,6 +86,16 @@ class JiraDeliverySafetyTest {
     assertThat(messages.latestClarification("100").postedAt()).isPositive();
     coordinator.advance(jira, "analyst", "local", analysis);
     verify(jira, times(2)).publishCustomerMessage(anyString(), anyString());
+  }
+
+  @Test void humanHandlingReturnsTheReviewWithoutAttemptingAutomaticMessages() {
+    var tickets=mock(RadpaService.class);var messages=mock(JiraCustomerMessages.class);
+    when(tickets.jiraHumanStarted("100")).thenReturn(true);
+    var jira=mock(AtlassianJiraReader.class);
+    var source=JiraIntakeChangesTest.issue("Medium","",List.of());
+    var result=new JiraMessageCoordinator(tickets,messages).advance(jira,"analyst","local",
+        new JiraTicketReview.Analysis(source,"suggestions","",List.of(),"r"));
+    assertThat(result.draft()).isNull();verifyNoInteractions(jira);
   }
 
   @Test void explicitStartAndLiveHumanStatusesBothBlockWrites() {

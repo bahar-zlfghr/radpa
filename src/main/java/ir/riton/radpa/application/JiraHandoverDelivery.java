@@ -17,9 +17,10 @@ public final class JiraHandoverDelivery {
   private final AtlassianJiraReader jira;
   private final JiraAutomation automation;
   private final String target;
+  private final RadpaService service;
   public JiraHandoverDelivery(JdbcTemplate db, TicketRepository tickets, AtlassianJiraReader jira,
-      JiraAutomation automation, @Value("${radpa.jira.support-status:}") String target) {
-    this.db=db; this.tickets=tickets; this.jira=jira; this.automation=automation; this.target=target;
+      JiraAutomation automation, RadpaService service, @Value("${radpa.jira.support-status:}") String target) {
+    this.db=db; this.tickets=tickets; this.jira=jira; this.automation=automation; this.target=target; this.service=service;
   }
   @Scheduled(fixedDelayString="${radpa.scheduler-delay-ms:5000}", initialDelay=5000)
   public void deliver() {
@@ -38,6 +39,11 @@ public final class JiraHandoverDelivery {
         }
         var current=jira.readForIntake(ticket.key);
         if (!id.equals(current.id())) { finish(id, token, "CANCELLED"); continue; }
+        service.receiveJira(current,false);
+        ticket=tickets.findByJiraIssueId(id).orElseThrow();
+        if(ticket.humanStarted || ticket.missing.isEmpty() || !ticket.followupClosed) {
+          finish(id,token,"CANCELLED"); continue;
+        }
         jira.requireWritable(ticket.key, id);
         String missing=String.join("، ", ticket.missing.stream().map(Model.FIELD_LABELS::get).toList());
         jira.publishReviewNote(ticket.key, "[RADPA-WAIT-EXPIRED:"+id+"]",

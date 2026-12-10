@@ -24,3 +24,9 @@ jobs:
           cache: maven
       - name: Run Maven verification
         run: bash ./mvnw --batch-mode --no-transfer-progress verify
+      - name: Set up Node for frontend regression checks
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Run frontend regression checks
+        run: node --test src/test/js/*.test.mjs

@@ -27,6 +27,9 @@ public final class JiraIssueLinks {
       jira.createRelatesTo(source,sourceId,target);
       db.update("UPDATE jira_link_delivery SET state='COMPLETE' WHERE source_id=? AND target_key=?",sourceId,target);
       return true;
+    } catch (org.springframework.web.server.ResponseStatusException notPosted) {
+      db.update("UPDATE jira_link_delivery SET state='REJECTED' WHERE source_id=? AND target_key=?",sourceId,target);
+      return false;
     } catch (RestClientResponseException failure) {
       if (failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value()!=408)
         db.update("UPDATE jira_link_delivery SET state='REJECTED' WHERE source_id=? AND target_key=?",sourceId,target);

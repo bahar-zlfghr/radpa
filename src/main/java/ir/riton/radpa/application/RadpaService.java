@@ -151,6 +151,13 @@ public class RadpaService {
     var fingerprint = JiraContent.fingerprint(issue);
     boolean contentChanged = !fingerprint.equals(ticket.jiraContentHash);
     if (contentChanged && !ticket.humanStarted) {
+      if (ticket.followupClosed && jdbc != null && Boolean.TRUE.equals(jdbc.queryForObject(
+          "SELECT COUNT(*)>0 FROM jira_handover_outbox WHERE issue_id=? AND state IN ('PENDING','PROCESSING')",
+          Boolean.class, issue.id()))) {
+        // New source content before remote handover must be reassessed, not overwritten by an expired snapshot.
+        ticket.followupClosed=false;
+        jdbc.update("UPDATE jira_handover_outbox SET state='CANCELLED',lease_token=NULL WHERE issue_id=? AND state IN ('PENDING','PROCESSING')", issue.id());
+      }
       ticket.urgent = urgent(issue);
       if (!issue.summary().product().isBlank()) ticket.module = limit(issue.summary().product(), 100);
       // Rebuild from the current source, including edits and deleted replies. Never retain stale values.
@@ -327,7 +334,9 @@ public class RadpaService {
         count++;
         if (t.isJira() && jdbc != null) jdbc.update("""
             INSERT INTO jira_handover_outbox(issue_id,state,available_at)
-            VALUES (?,'PENDING',?) ON CONFLICT(issue_id) DO NOTHING
+            VALUES (?,'PENDING',?) ON CONFLICT(issue_id) DO UPDATE
+            SET state='PENDING',available_at=excluded.available_at,lease_token=NULL
+            WHERE jira_handover_outbox.state='CANCELLED'
             """, t.jiraIssueId, System.currentTimeMillis());
       }
     }

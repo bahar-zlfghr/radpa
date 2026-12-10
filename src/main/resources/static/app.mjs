@@ -1,3 +1,4 @@
+import {jiraStatusLabel} from "./jira-status-labels.mjs";
 import {openJiraClosures,checkClosureNotice} from "./jira-closure.mjs";
 import {openJiraAssistance} from "./jira-assistance.mjs";
 import {fieldLabels, phases} from './labels.mjs';
@@ -729,7 +730,7 @@ async function openJiraEmailSettings() {
       </fieldset>
       <details><summary>وضعیت ارسال اعلان‌ها</summary>
       ${deliveries.length ? deliveries.map(d=>`<article class="comment"><bdi>${esc(d.issueId)}</bdi>
-        <p>${esc(d.subject)} · <bdi>${esc(d.recipient)}</bdi></p><p data-delivery-state>${esc(d.status)}</p>
+        <p>${esc(d.subject)} · <bdi>${esc(d.recipient)}</bdi></p><p data-delivery-state>${esc(jiraStatusLabel(d.status))}</p>
         ${["FAILED","SENDING"].includes(d.status) ? `<p>پس از یک دقیقه و بررسی سامانهٔ ایمیل، نتیجه را مشخص کنید؛ ایمیل دوباره ارسال نمی‌شود.</p>
         <button type="button" class="secondary" data-email-reconcile="${esc(d.issueId)}" data-sent="true">ارسال را تأیید می‌کنم</button>
         <button type="button" class="secondary" data-email-reconcile="${esc(d.issueId)}" data-sent="false">پایان پیگیری بدون ارسال مجدد</button>` : ""}</article>`).join("") : "<p>هنوز اعلانی ثبت نشده است.</p>"}
@@ -746,7 +747,7 @@ async function openJiraEmailSettings() {
         try {
             const rows=await api("POST","/jira-email/deliveries/"+encodeURIComponent(button.dataset.emailReconcile)+"/reconcile",{sent:button.dataset.sent==="true"});
             const row=rows.find(r=>r.issueId===button.dataset.emailReconcile);
-            button.closest("article").querySelector("[data-delivery-state]").textContent=row?.status ?? "ثبت شد";
+            button.closest("article").querySelector("[data-delivery-state]").textContent=jiraStatusLabel(row?.status);
             button.closest("article").querySelectorAll("button").forEach(b=>b.disabled=true);
         } catch(error) { toast(error.message,"error");button.disabled=false; }
     });

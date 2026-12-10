@@ -83,6 +83,19 @@ class OpenAiDraftTest {
     assertThat(result.similar()).containsExactly(match);
   }
 
+  @Test
+  void reviewRedactsLowercaseEmailsAndCredentialsBeforeSendingContext() throws Exception {
+    var enabled=spy(new OpenAiPreparedClient(json,"test-key","test-model",true));
+    doAnswer(call->{
+      var request=json.valueToTree(call.getArgument(0,Map.class));
+      String input=request.path("input").asText();
+      assertThat(input).doesNotContain("person@example.test","sensitive-value");
+      assertThat(input).contains("REDACTED");
+      return modelResponse(Map.of("summary","خلاصه","followUp","","similar",List.of()));
+    }).when(enabled).send(anyMap());
+    enabled.reviewJiraTicket(new ReviewContext("QA-1","contact person@example.test","token=sensitive-value",List.of()),List.of());
+  }
+
   private JsonNode response(String question, String text) throws Exception {
     return modelResponse(Map.of("question", question, "text", text));
   }

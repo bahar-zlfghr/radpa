@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {closureFormMarkup} from "../../main/resources/static/jira-closure.mjs";
+import {closureFormMarkup,checkClosureNotice} from "../../main/resources/static/jira-closure.mjs";
 const esc=value=>String(value??"").replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
 const review={state:"DRAFT",templateVersion:1,cycle:1,items:[{id:"result",label:"نتیجه بررسی شد",required:true}],
     answers:{checks:{result:true},problemSummary:"</textarea><script>alert(1)</script>",cause:"",solution:"اقدام انجام شد"}};
@@ -20,4 +20,15 @@ test("submitted and reopened closure records preserve answers without exposing d
         assert.ok(!html.includes("data-closure-draft"));
         assert.ok(html.includes("اقدام انجام شد"));
     }
+});
+
+test("a delayed closure notice never replaces a form the analyst opened meanwhile",async()=>{
+    const before=globalThis.document;let modalOpen=false,shown=0,finish;
+    globalThis.document={querySelector:selector=>selector==="#modal"?{get open(){return modalOpen;}}:null};
+    try{
+        const pending=checkClosureNotice({username:"analyst",api:()=>new Promise(resolve=>{finish=resolve;}),modal:()=>{shown++;}});
+        modalOpen=true;
+        finish([{id:"new-closure",owner:"analyst",state:"PENDING"}]);
+        await pending;assert.equal(shown,0);
+    }finally{globalThis.document=before;}
 });

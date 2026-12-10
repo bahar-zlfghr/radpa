@@ -111,7 +111,7 @@ public class JiraClosureReviews {
         throw conflict("انتشار در حال انجام است.");
       try{jira.publishClosureNote(r.issueKey(),r.issueId(),marker,render(r,username));}
       catch(ResponseStatusException failure){
-        if(failure.getStatusCode().value()==409)db.update("UPDATE jira_closure_reviews SET state='SUBMITTED' WHERE id=? AND state='PUBLISHING'",id);
+        if(failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value()!=408)db.update("UPDATE jira_closure_reviews SET state='SUBMITTED' WHERE id=? AND state='PUBLISHING'",id);
         throw failure;
       }
     }

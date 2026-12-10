@@ -49,6 +49,26 @@ class DynamicRbacIntegrationTest {
   }
 
   @Test
+  void jiraFeatureRoutesKeepReadWriteAndKnowledgeReviewPermissionsIndependent() throws Exception {
+    var admin=login("sysadmin","integration-admin");
+    rbac.createRole("JIRA_FEATURE_VIEW","مشاهدهٔ جیرا",java.util.Set.of("JIRA_READ"),"sysadmin");
+    mvc.perform(post("/api/admin/users").session(admin).header("X-Radpa-Client","mvp")
+        .contentType(MediaType.APPLICATION_JSON).content("{\"username\":\"jira-feature-view\",\"password\":\"viewer-integration\",\"roles\":[\"JIRA_FEATURE_VIEW\"]}"))
+        .andExpect(status().isOk());
+    var viewer=login("jira-feature-view","viewer-integration");
+    mvc.perform(get("/api/jira-assistance/settings").session(viewer)).andExpect(status().isOk());
+    mvc.perform(get("/api/jira-closure").session(viewer)).andExpect(status().isOk());
+    mvc.perform(put("/api/jira-assistance/settings").session(viewer).header("X-Radpa-Client","mvp")
+        .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+    mvc.perform(post("/api/jira-assistance/training-rules").session(viewer).header("X-Radpa-Client","mvp")
+        .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+    mvc.perform(get("/api/jira-email/deliveries").session(viewer)).andExpect(status().isForbidden());
+    mvc.perform(get("/api/jira-closure")).andExpect(status().isUnauthorized());
+    mvc.perform(put("/api/jira-desk/preferences").session(viewer).contentType(MediaType.APPLICATION_JSON).content("{}"))
+        .andExpect(status().isForbidden());
+  }
+
+  @Test
   void rolePermissionEditsTakeEffectInExistingSessionAndUnknownRoutesStayClosed() throws Exception {
     var admin = login("sysadmin", "integration-admin");
     mvc.perform(post("/api/admin/users").session(admin)

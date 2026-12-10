@@ -572,6 +572,9 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
       if (posted != null && posted.path("public").isBoolean() && !posted.path("public").asBoolean()
           && !posted.path("id").asText().isBlank()) return;
     } catch (RestClientException failure) {
+      if (failure instanceof RestClientResponseException rejected && rejected.getStatusCode().is4xxClientError()
+          && rejected.getStatusCode().value()!=408)
+        throw new ResponseStatusException(rejected.getStatusCode(), jiraReview("publishFailed"));
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraReview("publishFailed"));
     }
     throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraReview("publishFailed"));

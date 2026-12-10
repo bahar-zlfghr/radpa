@@ -69,6 +69,9 @@ public final class JiraTrainingSuggestions {
     try{
       if(jira.publishCustomerMessage(suggestion.issueKey(),suggestion.body()))
         db.update("UPDATE jira_training_suggestions SET state='SENT' WHERE id=?",id);
+    }catch(org.springframework.web.server.ResponseStatusException notPosted){
+      db.update("UPDATE jira_training_suggestions SET state='REJECTED' WHERE id=?",id);
+      throw notPosted;
     }catch(RestClientResponseException failure){
       if(failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value()!=408)
         db.update("UPDATE jira_training_suggestions SET state='REJECTED' WHERE id=?",id);

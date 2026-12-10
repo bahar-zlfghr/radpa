@@ -54,6 +54,21 @@ class JiraClosureReviewsTest {
     reviews.publish(jira,"analyst",r.id());
     verify(jira,times(1)).publishClosureNote(eq("SUP-1"),eq("100"),anyString(),contains("ثبت نشده"));
   }
+  @Test void ambiguousInternalPublicationIsReconciledWithoutAnotherPost() {
+    reviews.observe(issue(false),local);reviews.observe(issue(true),local);var r=reviews.list("analyst").getFirst();
+    var checks=new HashMap<String,Boolean>();r.items().forEach(i->checks.put(i.id(),true));
+    reviews.submit("analyst",r.id(),r.version(),new JiraClosureReviews.Answers(checks,"مسئله ثبت اطلاعات پرونده","","اقدام انجام شد"),issue(true));
+    var jira=mock(AtlassianJiraReader.class);
+    doThrow(new org.springframework.web.client.RestClientException("unknown"))
+        .when(jira).publishClosureNote(anyString(),anyString(),anyString(),anyString());
+    assertThatThrownBy(()->reviews.publish(jira,"analyst",r.id())).isNotNull();
+    assertThat(reviews.get("analyst",r.id()).state()).isEqualTo("PUBLISHING");
+    assertThatThrownBy(()->reviews.publish(jira,"analyst",r.id())).isNotNull();
+    when(jira.hasInternalNote(anyString(),anyString())).thenReturn(true);
+    assertThat(reviews.publish(jira,"analyst",r.id()).state()).isEqualTo("PUBLISHED");
+    verify(jira,times(1)).publishClosureNote(anyString(),anyString(),anyString(),anyString());
+  }
+
   @Test void initialClosedHistoryDoesNotFloodTheAnalystAndTemplatesAreVersioned(){
     reviews.observe(issue(true),local);assertThat(reviews.list("analyst")).isEmpty();
     var original=reviews.template();

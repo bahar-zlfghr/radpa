@@ -31,11 +31,16 @@ public final class JiraRecurringProposals {
       if(cluster.size()<policy.minimumOccurrences()) continue;
       var first=cluster.getFirst();String scope=JiraContent.bodyHash(scope(first));
       var refs=cluster.stream().map(s->new Source(s.id(),s.key())).toList();
-      var existing=list(username).stream().filter(p->p.sources().stream().anyMatch(s->refs.contains(s)))
-          .filter(p->p.product().equals(first.product())).toList();
+      var shared=db.query("SELECT id,product,sources,state,jira_key,internal_recorded,links_recorded FROM jira_recurring_proposals WHERE scope_hash=?",
+          (row,index)->new Proposal(row.getString(1),row.getString(2),parse(row.getString(3)),row.getString(4),row.getString(5),row.getBoolean(6),row.getBoolean(7)),scope);
+      var byId=new LinkedHashMap<String,Proposal>();
+      shared.stream().filter(p->p.sources().stream().anyMatch(refs::contains)).forEach(p->byId.putIfAbsent(p.id(),p));
+      var existing=List.copyOf(byId.values());
       if(existing.size()>1) continue; // Never merge distinct analyst-reviewed groups implicitly.
       String id=existing.isEmpty()?JiraContent.bodyHash(scope+"|"+first.id()):existing.getFirst().id();
-      var merged=new LinkedHashSet<Source>();if(!existing.isEmpty())merged.addAll(existing.getFirst().sources());merged.addAll(refs);
+      var merged=new LinkedHashSet<Source>();
+      list(username).stream().filter(p->p.id().equals(id)).findFirst().ifPresent(p->merged.addAll(p.sources()));
+      merged.addAll(refs);
       db.update("""
           INSERT INTO jira_recurring_proposals(id,username,scope_hash,product,sources,state,updated_at)
           VALUES (?,?,?,?,?,'NEW',?) ON CONFLICT(id,username) DO UPDATE

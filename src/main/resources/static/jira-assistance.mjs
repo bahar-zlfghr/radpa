@@ -1,8 +1,12 @@
+import {jiraStatusLabel} from "./jira-status-labels.mjs";
 export async function openJiraAssistance({api,esc,modal,toast,canReviewKnowledge=false,issueKey=""}) {
     const helpers={api,esc,modal,toast,canReviewKnowledge,issueKey};
-    const [policy,proposals,training]=await Promise.all([api("GET","/jira-assistance/settings"),api("GET","/jira-assistance/recurring"),api("GET","/jira-assistance/training")]);
+    const [policy,proposals,training,connection]=await Promise.all([api("GET","/jira-assistance/settings"),api("GET","/jira-assistance/recurring"),api("GET","/jira-assistance/training"),api("GET","/jira-review/session")]);
     const modes=(name,value)=>`<select name="${name}"><option value="MANUAL"${value==="MANUAL"?" selected":""}>با تأیید پشتیبان</option><option value="AUTOMATIC"${value==="AUTOMATIC"?" selected":""}>خودکار</option></select>`;
     modal("پیشنهادها و تنظیمات ردپا",`
+      ${connection.connected?"<p>حساب کارشناس به جیرا متصل است.</p>":!connection.configured?"<p class=\"notice\">اتصال حساب کارشناس روی سرور تنظیم نشده است؛ تنظیمات و پیشنهادهای ذخیره‌شده قابل مشاهده‌اند.</p>":
+        `<label class="field">کلید یک تیکت مجاز برای اتصال حساب<input data-connection-key dir="ltr" maxlength="80" value="${esc(issueKey||proposals[0]?.sources[0]?.key||"")}"></label>
+        <button type="button" class="secondary" data-assistance-connect>اتصال حساب کارشناس به جیرا</button>`}
       <fieldset><legend>پیشنهاد بهبود برای گزارش‌های پرتکرار</legend>
         <p>گروه‌بندی، پیشنهاد بررسی است و علت مشترک را اثبات نمی‌کند. مقادیر اولیه قابل تغییرند.</p>
         <label class="field">روش ساخت تسک${modes("improvementMode",policy.improvementMode)}</label>
@@ -23,7 +27,7 @@ export async function openJiraAssistance({api,esc,modal,toast,canReviewKnowledge
         <label class="field">کلید تیکت برای بررسی نیاز آموزشی<input name="trainingIssueKey" dir="ltr" value="${esc(issueKey)}" maxlength="80"></label>
         <button type="button" class="secondary" data-training-evaluate>بررسی نیاز آموزشی</button>
         ${canReviewKnowledge?`<button type="button" class="secondary" data-training-rules>قواعد آموزشی و ثبت شاهد تأییدشده</button>`:""}
-        ${training.map(t=>`<article class="comment"><h4><bdi>${esc(t.issueKey)}</bdi> · ${esc(t.state)}</h4>
+        ${training.map(t=>`<article class="comment"><h4><bdi>${esc(t.issueKey)}</bdi> · ${esc(jiraStatusLabel(t.state))}</h4>
           <p>سابقه: <bdi>${esc(t.sourceKey)}</bdi></p><blockquote>${esc(t.sourceQuote)}</blockquote><p>${esc(t.body)}</p>
           ${["NEW","REJECTED"].includes(t.state)?`<button type="button" class="secondary" data-training-id="${esc(t.id)}" data-hash="${esc(t.bodyHash)}" data-training-operation="approve">تأیید و ثبت طبق تنظیمات</button>
           <button type="button" class="secondary" data-training-id="${esc(t.id)}" data-training-operation="dismiss">رد پیشنهاد</button>`:""}
@@ -34,7 +38,7 @@ export async function openJiraAssistance({api,esc,modal,toast,canReviewKnowledge
         <button type="button" class="secondary" data-assistance-scan>جست‌وجوی گزارش‌های پرتکرار</button>
         <p data-assistance-result role="status">در حالت خودکار، جست‌وجو می‌تواند طبق تنظیمات ذخیره‌شده تسک بسازد.</p>
         ${proposals.map(p=>`<article class="comment"><h4>${esc(p.product)}</h4><p>منابع: ${p.sources.map(s=>`<bdi>${esc(s.key)}</bdi>`).join("، ")}</p>
-          <p>${esc(p.state)} ${p.jiraKey?`· <bdi>${esc(p.jiraKey)}</bdi> · ثبت داخلی: ${p.internalRecorded?"انجام شد":"نیازمند پیگیری"} · روابط: ${p.linksRecorded?"انجام شد":"نیازمند پیگیری"}`:""}</p>
+          <p>${esc(jiraStatusLabel(p.state))} ${p.jiraKey?`· <bdi>${esc(p.jiraKey)}</bdi> · ثبت داخلی: ${p.internalRecorded?"انجام شد":"نیازمند پیگیری"} · روابط: ${p.linksRecorded?"انجام شد":"نیازمند پیگیری"}`:""}</p>
           ${p.state!=="DISMISSED"?`<button type="button" class="secondary" data-proposal="${esc(p.id)}" data-operation="approve">${p.jiraKey?"تطبیق و تکمیل ثبت‌ها":"تأیید یا پیگیری ساخت تسک"}</button>`:""}
           ${["NEW","REJECTED"].includes(p.state)?`<button type="button" class="secondary" data-proposal="${esc(p.id)}" data-operation="dismiss">رد پیشنهاد</button>`:""}</article>`).join("") || "<p>پیشنهادی ثبت نشده است.</p>"}
       </section>`,async form=>{
@@ -47,8 +51,16 @@ export async function openJiraAssistance({api,esc,modal,toast,canReviewKnowledge
     });
     const run=async(button,path,body={})=>{
         button.disabled=true;
-        try {await api("POST",path,body);document.querySelector("#modal").close();await openJiraAssistance(helpers);}
+        try {await api("POST",path,body);
+            if(!button.isConnected || !document.querySelector("#modal").open)return;
+            document.querySelector("#modal").close();await openJiraAssistance(helpers);}
         catch(error){toast(error.status===428?"برای این اقدام، ابتدا حساب Jira را از بخش بررسی یک پرونده متصل کنید.":error.message,"error");button.disabled=false;}
+    };
+    const connect=document.querySelector("[data-assistance-connect]");
+    if(connect)connect.onclick=()=>{
+        const key=document.querySelector("[data-connection-key]").value.trim();
+        if(!/^[A-Z][A-Z0-9_]*-[0-9]+$/.test(key)){toast("کلید یک تیکت مجاز را وارد کنید.","error");return;}
+        location.assign("/jira-review/connect?ticket="+encodeURIComponent(key));
     };
     document.querySelector("[data-assistance-scan]").onclick=e=>run(e.currentTarget,"/jira-assistance/recurring/scan");
     document.querySelector("[data-training-evaluate]").onclick=e=>run(e.currentTarget,"/jira-assistance/training/evaluate",{
