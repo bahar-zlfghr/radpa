@@ -174,7 +174,6 @@
 .flow-track .gold { background: #ba8c35; }
 .flow-track .blue { background: #5a91b5; }
 .flow-track .green { background: #459b80; }
-.row-next { display: block; margin-block-start: 6px; color: var(--teal); font-size: .76rem; }
 .desk-next { border-inline-start-width: 4px; background-color: #edf6f7; }
 .ticket-list, .detail, .panel { box-shadow: var(--shell-shadow); }
 

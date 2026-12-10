@@ -2,6 +2,7 @@ package ir.riton.radpa.web;
 
 import ir.riton.radpa.integration.jira.JiraReader;
 import ir.riton.radpa.integration.jira.JiraInternalComment;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
@@ -18,18 +19,32 @@ import org.springframework.web.server.ResponseStatusException;
 public class JiraReadController {
   private final JiraReader reader;
   private final JiraInternalComment internalComments;
+  private final String readerUrl;
+  private final boolean logAutomatic;
 
   public JiraReadController(List<JiraReader> readers, JiraInternalComment internalComments,
-      @Value("${radpa.jira.provider}") String provider) {
+      @Value("${radpa.jira.provider}") String provider,
+      @Value("${radpa.jira.base-url}") String readerUrl,
+      @Value("${radpa.jira.log-automatic:false}") boolean logAutomatic) {
     var matches = readers.stream().filter(adapter -> provider.equals(adapter.provider())).toList();
     if (matches.size() != 1) throw new IllegalArgumentException("Select exactly one Jira reader provider.");
     reader = matches.getFirst();
     this.internalComments = internalComments;
+    this.readerUrl = readerUrl;
+    this.logAutomatic = logAutomatic;
   }
 
   @GetMapping("/status")
-  public Map<String, Boolean> status() {
-    return Map.of("configured", reader.configured(), "internalCommentsConfigured", internalComments.configured());
+  public Map<String, Boolean> status(@RequestParam(defaultValue = "false") boolean verify) {
+    var status = new LinkedHashMap<String, Boolean>();
+    status.put("configured", reader.configured());
+    status.put("internalCommentsConfigured", internalComments.configuredFor(readerUrl));
+    status.put("logAutomatic", logAutomatic);
+    if (verify && reader.configured()) {
+      reader.list(null);
+      status.put("reachable", true);
+    }
+    return status;
   }
 
   @GetMapping("/issues")

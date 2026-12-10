@@ -79,6 +79,10 @@ radpa:
     auth-mode: ${RADPA_JIRA_AUTH_MODE:basic}
     username: ${RADPA_JIRA_USERNAME:${JIRA_EMAIL:}}
     token: ${JIRA_API_TOKEN:}
+    intake-enabled: ${RADPA_JIRA_INTAKE_ENABLED:false}
+    intake-delay-ms: ${RADPA_JIRA_INTAKE_DELAY_MS:10000}
+    intake-human-status-ids: ${RADPA_JIRA_INTAKE_HUMAN_STATUS_IDS:}
+    log-automatic: ${RADPA_JIRA_LOG_AUTOMATIC:false}
   openai:
     enabled: ${RADPA_OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}

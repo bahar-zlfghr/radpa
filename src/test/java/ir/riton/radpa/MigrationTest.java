@@ -12,6 +12,34 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 
 class MigrationTest {
   @Test
+  void jiraStorageMigrationKeepsWorkflowAndReplyIdsWithoutSourceText(
+      @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+    var url = "jdbc:sqlite:" + directory.resolve("jira-desk.sqlite");
+    Flyway.configure().dataSource(url, null, null).locations("classpath:db/sqlite").target("3").load().migrate();
+    try (var connection = DriverManager.getConnection(url);
+        var statement = connection.createStatement()) {
+      statement.executeUpdate("""
+          insert into tickets(id,version,ticket_key,title,description,module,urgent,phase,queue,
+            human_started,followup_closed,created_at,jira_issue_id,comments)
+          values('fixture',4,'RADPA-9','raw title','raw description','صدور',false,'waiting','awaiting',
+            false,false,1,'10011','[{"id":"jira:10004","kind":"user","text":"raw reply"},
+            {"id":"bot-1","kind":"bot","text":"workflow message"}]')
+          """);
+    }
+    Flyway.configure().dataSource(url, null, null).locations("classpath:db/sqlite").load().migrate();
+    try (var connection = DriverManager.getConnection(url);
+        var statement = connection.createStatement();
+        var row = statement.executeQuery("select title,description,phase,jira_reply_ids,comments from tickets")) {
+      assertThat(row.next()).isTrue();
+      assertThat(row.getString("title")).isEqualTo("RADPA-9");
+      assertThat(row.getString("description")).isEmpty();
+      assertThat(row.getString("phase")).isEqualTo("waiting");
+      assertThat(row.getString("jira_reply_ids")).isEqualTo("[\"10004\"]");
+      assertThat(row.getString("comments")).contains("workflow message").doesNotContain("raw reply");
+    }
+  }
+
+  @Test
   void repairsExistingV3JsonWithoutLosingHistoryOrReviewedData() throws Exception {
     var url = "jdbc:h2:mem:upgradecheck;DB_CLOSE_DELAY=-1";
     var mapper = new ObjectMapper();

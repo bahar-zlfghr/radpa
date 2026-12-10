@@ -1,6 +1,7 @@
 package ir.riton.radpa.web;
 
 import ir.riton.radpa.application.RadpaService;
+import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import java.util.*;
@@ -42,6 +43,14 @@ public class RadpaController {
     return service.snapshot();
   }
 
+  @GetMapping("/tickets/{id}/jira")
+  public IntakeIssue jiraContent(@PathVariable String id) {
+    var issue = service.jiraContent(id);
+    if (issue == null)
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND, "این پرونده منبع جیرا ندارد.");
+    return issue;
+  }
+
   @GetMapping("/health")
   public Map<String, Object> health() {
     return Map.of("status", "UP", "java", Runtime.version().feature(), "storage", "JPA/SQLite");
@@ -68,7 +77,8 @@ public class RadpaController {
         c.cause,
         c.solution,
         c.requirements == null ? List.of() : c.requirements,
-        c.route == null ? "support" : c.route);
+        c.route == null ? "support" : c.route,
+        "analyze".equals(action) ? service.jiraContent(id) : null);
     return service.snapshot();
   }
 
