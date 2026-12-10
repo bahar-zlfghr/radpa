@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+.openidea
+data
+target
+*.log
+*.sqlite
+*.sqlite-*
