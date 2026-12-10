@@ -29,7 +29,10 @@
                     <button th:replace="~{fragments :: nav('users','users','مدیریت کاربران')}"></button>
                 </div>
             </nav>
-            <div class="side-bottom"><img th:replace="~{fragments :: logo('riton')}"></div>
+            <div class="side-bottom">
+                <div id="build-info" class="build-info" aria-label="نسخهٔ برنامه"></div>
+                <img th:replace="~{fragments :: logo('riton')}">
+            </div>
         </aside>
         <main class="workspace" id="workspace-main"><div class="workspace-inner"></div></main>
     </div>
@@ -37,5 +40,6 @@
 <dialog id="modal"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" th:src="@{/app.mjs}"></script>
+<script type="module" th:src="@{/build-info.mjs}"></script>
 </body>
 </html>

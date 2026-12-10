@@ -5,7 +5,9 @@ services:
       context: .
       dockerfile: Dockerfile
       network: host
-    image: radpa/app:local
+      args:
+        BUILD_REVISION: ${BUILD_REVISION:-dev}
+    image: ${RADPA_APP_IMAGE:-radpa/app:local}
     restart: unless-stopped
     environment:
       SERVER_ADDRESS: 0.0.0.0

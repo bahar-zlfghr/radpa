@@ -1,16 +1,11 @@
 # GitHub Codespaces
 
-Create a Codespace for this repository's `master` branch. The Java 21 dev container starts Elasticsearch and Kibana automatically. GitLab is intentionally excluded from this lightweight test environment because the Radpa application does not require it at runtime.
+Each Codespace runs the newest commit on `origin/master` in a separate runtime worktree when it starts or resumes. The startup script pulls the GHCR image tagged with that exact master commit. If the image has not been published yet, it builds the same commit locally. The source checkout remains available for development.
 
-In the Codespaces terminal, run Radpa:
+The app is forwarded on port 8781, Kibana on 5601, and Elasticsearch on 9200. APM Server listens on 8200. The app sidebar and login page show the release version, the first 12 characters of the Git commit, and the build time in UTC; `/api/version` returns the full revision and timestamp.
 
-```bash
-RADPA_ELASTIC_URL=http://host.docker.internal:9200 \
-RADPA_SYSTEM_ADMIN_PASSWORD=sysadmin-demo-only \
-RADPA_JIRA_PUBLISHER_PASSWORD=publisher-demo-only \
-bash ./mvnw spring-boot:run
-```
+The demo logins are `sysadmin / sysadmin-demo-only`, `operator / operator-demo-only`, `reviewer / reviewer-demo-only`, and `publisher / publisher-demo-only`. Set the matching `RADPA_*_PASSWORD` Codespaces secrets to override them. These defaults are only for evaluation.
 
-Open the forwarded application port 8781. Kibana is on port 5601. The demo logins are `sysadmin / sysadmin-demo-only` and `publisher / publisher-demo-only`. These credentials are for temporary evaluation only; do not use real customer data.
+To connect the app to the existing Jira web site, set these Codespaces secrets: `RADPA_JIRA_BASE_URL`, `RADPA_JIRA_USERNAME` (or `JIRA_EMAIL`), and `JIRA_API_TOKEN`. Optionally set `RADPA_JIRA_JQL` and `RADPA_JSM_URL`. No Jira or Oracle container is started here. Jira intake and automatic comments remain disabled by default; set `RADPA_JIRA_INTAKE_ENABLED=true` only when the intended project and workflow are configured.
 
-Each teammate creates their own Codespace from the repository. This gives each tester an isolated copy of the app and data. To stop the supporting services, run `docker compose down` in the Codespaces terminal.
+Do not put secret values in Git, this file, logs, or Notion. Codespaces may suspend after inactivity, so the latest master is available when the Codespace starts or resumes; this is not a continuously running 24/7 service. Each teammate can use a separate Codespace with isolated app and Elasticsearch data.

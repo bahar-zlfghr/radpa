@@ -1,7 +1,8 @@
 FROM maven:3.9.12-eclipse-temurin-21 AS build
 WORKDIR /workspace
+ARG BUILD_REVISION=dev
 COPY . .
-RUN --mount=type=cache,target=/root/.m2 mvn -B -DskipTests package
+RUN --mount=type=cache,target=/root/.m2 mvn -B -DskipTests -Dbuild.revision=${BUILD_REVISION} package
 
 FROM eclipse-temurin:21-jre@sha256:deee19a121792ea973a52def16ed7c845f981a594df0d6a2720023b0d1ea256b
 RUN groupadd --system --gid 10001 radpa \
