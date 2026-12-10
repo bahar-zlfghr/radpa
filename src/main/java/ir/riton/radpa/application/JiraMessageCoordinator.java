@@ -15,6 +15,8 @@ public final class JiraMessageCoordinator {
   }
 
   public Outcome advance(AtlassianJiraReader jira, String username, String id, JiraTicketReview.Analysis analysis) {
+    if (tickets.jiraHumanStarted(analysis.source().id()))
+      return new Outcome(messages.current(analysis.source().id(), null), null);
     JiraCustomerMessages.Message current = null;
     JiraCustomerMessages.Draft draft = null;
     for (int step = 0; step < 2; step++) {

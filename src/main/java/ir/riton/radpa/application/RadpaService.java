@@ -30,6 +30,7 @@ public class RadpaService {
   private final Map<String, String> jiraTitles = new ConcurrentHashMap<>();
   private final JiraIntakeReader jiraReader;
   private final boolean jiraDesk;
+  @org.springframework.beans.factory.annotation.Autowired private JiraClosureReviews closureReviews;
   @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
   @Value("${radpa.jira.urgent-priorities:Highest}")
   private List<String> urgentPriorities = List.of("Highest");
@@ -112,7 +113,10 @@ public class RadpaService {
     var s = lock();
     var ticket = tickets.findByJiraIssueId(issue.id()).orElse(null);
     boolean newTicket = ticket == null;
-    if (newTicket && issue.closed()) return;
+    if (newTicket && issue.closed()) {
+      if (closureReviews != null) closureReviews.observe(issue, null);
+      return;
+    }
     jiraTitles.put(issue.id(), issue.summary().title());
 
     long at = now(s);
@@ -125,7 +129,14 @@ public class RadpaService {
       ticket.audit("درخواست از جیرا دریافت شد.", at, "internal");
     }
 
-    if ("resolved".equals(ticket.phase)) return;
+    if (closureReviews != null) closureReviews.observe(issue, ticket);
+    if ("resolved".equals(ticket.phase)) {
+      if (issue.closed()) return;
+      // A reopened case remains under explicit human ownership; never silently restart the bot.
+      ticket.phase="handling"; ticket.humanStarted=true; ticket.followupClosed=true;
+      ticket.queue="support"; ticket.deadline=null;
+      ticket.audit("تیکت در جیرا بازگشایی شد؛ رسیدگی در اختیار کارشناس باقی ماند.", now(s), "internal");
+    }
     boolean started = (inHumanWorkflow || issue.closed()) && !ticket.humanStarted;
     if (started) workflow.start(ticket, at);
 
@@ -181,6 +192,12 @@ public class RadpaService {
   }
 
   public record JiraReference(String key, String issueId) {}
+
+  @Transactional(readOnly = true)
+  public boolean jiraHumanStarted(String issueId) {
+    return tickets.findByJiraIssueId(issueId).map(t->t.humanStarted || "resolved".equals(t.phase)).orElse(false);
+  }
+
 
   @Transactional
   public void confirmJiraClarification(String issueId, JiraCustomerMessages.WaitReceipt receipt) {
@@ -253,6 +270,12 @@ public class RadpaService {
   public void command(
       String id, long version, String command, String text, Map<String, String> fields,
       String cause, String solution, List<String> required, String route, IntakeIssue source) {
+    command(id,version,command,text,fields,cause,solution,required,route,source,null);
+  }
+
+  @Transactional
+  public void command(String id,long version,String command,String text,Map<String,String> fields,
+      String cause,String solution,List<String> required,String route,IntakeIssue source,String actor) {
     var s = lock();
     var t = ticket(id, version);
     long at = now(s);
@@ -266,7 +289,12 @@ public class RadpaService {
         }
         workflow.review(t, knowledge.findAllByOrderByCreatedAtDesc(), s.waitMinutes, at);
       }
-      case "start" -> workflow.start(t, at);
+      case "start" -> {
+        if(t.handledBy!=null && actor!=null && !t.handledBy.equals(actor))
+          throw new ResponseStatusException(HttpStatus.CONFLICT,"رسیدگی این پرونده به کارشناس دیگری تعلق دارد.");
+        workflow.start(t, at);
+        if(actor!=null)t.handledBy=actor;
+      }
       case "handover" -> workflow.handover(t, at);
       case "reply" -> {
         if (t.isJira()) throw new IllegalArgumentException("پاسخ این پرونده از جیرا دریافت می‌شود.");

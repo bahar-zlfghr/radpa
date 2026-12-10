@@ -1,0 +1,70 @@
+package ir.riton.radpa.application;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import ir.riton.radpa.domain.*;
+import ir.riton.radpa.integration.jira.*;
+import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
+import ir.riton.radpa.persistence.KnowledgeRepository;
+import java.nio.file.Path;
+import java.util.*;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.*;
+import org.junit.jupiter.api.io.TempDir;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+
+class JiraClosureReviewsTest {
+  JiraClosureReviews reviews;KnowledgeRepository knowledge;Ticket local;
+  @BeforeEach void setup(@TempDir Path temp){
+    var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("closure.sqlite"));
+    Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
+    knowledge=mock(KnowledgeRepository.class);reviews=new JiraClosureReviews(new JdbcTemplate(source),new ObjectMapper(),knowledge);
+    local=Ticket.create("SUP-1","","A",false,0);local.jiraIssueId="100";local.handledBy="analyst";
+  }
+  @Test void replaysDoNotDuplicateAndReopeningPreservesDraftAndCreatesANewCycle(){
+    reviews.observe(issue(false),local);reviews.observe(issue(true),local);reviews.observe(issue(true),local);
+    var first=reviews.list("analyst").getFirst();assertThat(first.cycle()).isEqualTo(1);
+    var draft=new JiraClosureReviews.Answers(Map.of(),"شرح ناقص","","");
+    var saved=reviews.draft("analyst",first.id(),first.version(),draft);
+    assertThat(reviews.get("analyst",first.id()).answers()).isEqualTo(draft);
+    assertThatThrownBy(()->reviews.draft("analyst",first.id(),first.version(),draft)).isNotNull();
+    reviews.observe(issue(false),local);
+    assertThat(reviews.get("analyst",first.id()).state()).isEqualTo("REOPENED");
+    assertThat(reviews.get("analyst",first.id()).answers()).isEqualTo(draft);
+    reviews.observe(issue(true),local);
+    assertThat(reviews.list("analyst")).hasSize(2);
+    assertThat(reviews.list("analyst").stream().anyMatch(r->r.cycle()==2)).isTrue();
+    assertThatThrownBy(()->reviews.get("other",saved.id())).isNotNull();
+  }
+  @Test void finalSubmissionRequiresChecksButNeverInventsAnUnknownCause(){
+    reviews.observe(issue(false),local);reviews.observe(issue(true),local);var r=reviews.list("analyst").getFirst();
+    assertThatThrownBy(()->reviews.submit("analyst",r.id(),r.version(),new JiraClosureReviews.Answers(Map.of(),"مسئله ثبت پرونده","","اقدام ثبت‌شده"),issue(true))).isNotNull();
+    var checks=new HashMap<String,Boolean>();r.items().forEach(i->checks.put(i.id(),true));
+    var answer=new JiraClosureReviews.Answers(checks,"مسئله ثبت اطلاعات پرونده","","آموزش استفاده از فرم ارائه شد.");
+    var submitted=reviews.submit("analyst",r.id(),r.version(),answer,issue(true));
+    assertThat(submitted.state()).isEqualTo("SUBMITTED");
+    var captured=ArgumentCaptor.forClass(Knowledge.class);verify(knowledge).save(captured.capture());
+    assertThat(captured.getValue().cause).isEmpty();assertThat(captured.getValue().verified).isFalse();
+    assertThat(captured.getValue().solution).isEqualTo(answer.solution());
+    var jira=mock(AtlassianJiraReader.class);
+    assertThat(reviews.publish(jira,"analyst",r.id()).state()).isEqualTo("PUBLISHED");
+    reviews.publish(jira,"analyst",r.id());
+    verify(jira,times(1)).publishClosureNote(eq("SUP-1"),eq("100"),anyString(),contains("ثبت نشده"));
+  }
+  @Test void initialClosedHistoryDoesNotFloodTheAnalystAndTemplatesAreVersioned(){
+    reviews.observe(issue(true),local);assertThat(reviews.list("analyst")).isEmpty();
+    var original=reviews.template();
+    var next=reviews.saveTemplate("reviewer",original.version(),List.of(new JiraClosureReviews.Item("result","نتیجه ثبت شده است.",true)));
+    reviews.observe(issue(false),local);reviews.observe(issue(true),local);
+    var r=reviews.list("analyst").getFirst();assertThat(r.templateVersion()).isEqualTo(next.version());
+    reviews.saveTemplate("reviewer",next.version(),original.items());
+    assertThat(reviews.get("analyst",r.id()).items()).hasSize(1);
+  }
+  static IntakeIssue issue(boolean closed){
+    var open=JiraTrainingTest.issue("SUP-1","100","مسئله ثبت اطلاعات پرونده");
+    return new IntakeIssue(open.id(),open.summary(),open.description(),closed?"99":"1",closed,List.of(),open.browseUrl(),"service_desk");
+  }
+}

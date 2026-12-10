@@ -536,17 +536,36 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     return "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
   }
 
+  public void requireClosedForReview(String key,String expectedId) {
+    var issue=readIssue(key,"status,project");
+    if(!expectedId.equals(issue.path("id").asText())
+        || !closedCustomerMessageIssue(issue.path("fields").path("status"))
+        || !"service_desk".equals(issue.path("fields").path("project").path("projectTypeKey").asText()))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"ثبت نتیجهٔ داخلی فقط برای درخواست بسته‌شدهٔ متناظر در JSM مجاز است.");
+  }
+
+  public void publishClosureNote(String key,String expectedId,String marker,String note) {
+    publishInternalNote(key,marker,note,true,expectedId);
+  }
+
   public void publishReviewNote(String key, String marker, String note) {
-    boolean exists = visitRequestComments(key, entries -> {
+    publishInternalNote(key,marker,note,false,null);
+  }
+
+  public boolean hasInternalNote(String key,String marker) {
+    return visitRequestComments(key, entries -> {
       for (var entry : entries) {
         if (entry.path("public").isBoolean() && !entry.path("public").asBoolean()
             && entry.path("body").asText().startsWith(marker + "\n")) return true;
       }
       return false;
     });
-    if (exists) return;
+  }
+
+  private void publishInternalNote(String key,String marker,String note,boolean closure,String expectedId) {
+    if (hasInternalNote(key,marker)) return;
     try {
-      requireWritable(key, null);
+      if (closure) requireClosedForReview(key,expectedId); else requireWritable(key, null);
       var posted = client.post().uri(reviewCommentsEndpoint(key).build().toUri())
           .contentType(MediaType.APPLICATION_JSON).body(Map.of("public", false, "body", marker + "\n" + note))
           .retrieve().body(JsonNode.class);

@@ -66,6 +66,9 @@ public class Ticket {
   @Column(nullable = false, length = 24)
   public String queue;
 
+  @Column(name="handled_by",length=255)
+  public String handledBy;
+
   public boolean humanStarted;
   public boolean followupClosed;
 

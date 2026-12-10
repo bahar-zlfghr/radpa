@@ -65,7 +65,7 @@ public class RadpaController {
 
   @PostMapping("/tickets/{id}/{action}")
   public RadpaService.State command(
-      @PathVariable String id, @PathVariable String action, @Valid @RequestBody Command c) {
+      @PathVariable String id, @PathVariable String action, @Valid @RequestBody Command c, jakarta.servlet.http.HttpServletRequest request) {
     if (!Set.of("analyze", "start", "handover", "reply", "resolve").contains(action))
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, "عملیات پیدا نشد.");
     service.command(
@@ -78,7 +78,8 @@ public class RadpaController {
         c.solution,
         c.requirements == null ? List.of() : c.requirements,
         c.route == null ? "support" : c.route,
-        "analyze".equals(action) ? service.jiraContent(id) : null);
+        "analyze".equals(action) ? service.jiraContent(id) : null,
+        (String)request.getSession(false).getAttribute(SessionController.USERNAME));
     return service.snapshot();
   }
 

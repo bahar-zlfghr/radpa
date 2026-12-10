@@ -16,6 +16,7 @@ public final class JiraEventProcessor {
   private final JiraAutomation automation;
   private final JiraEmailNotifications email;
   private final Set<String> humanStatuses;
+  @org.springframework.beans.factory.annotation.Autowired private ir.riton.radpa.persistence.TicketRepository tickets;
   public JiraEventProcessor(JiraEventInbox inbox, AtlassianJiraReader jira, RadpaService service,
       JiraAutomation automation, JiraEmailNotifications email,
       @Value("${radpa.jira.intake-human-status-ids:}") String statuses) {
@@ -34,6 +35,12 @@ public final class JiraEventProcessor {
           service.receiveJira(issue, humanStatuses.contains(issue.statusId()));
           email.enqueue(issue, email.subscriptions());
           automation.onIntake(jira, issue);
+        } else if (tickets != null) {
+          var tracked=tickets.findByKey(event.key()).orElse(null);
+          if(tracked!=null) {
+            var live=jira.readForIntake(event.key(),true);
+            if(tracked.jiraIssueId.equals(live.id()))service.receiveJira(live,humanStatuses.contains(live.statusId()));
+          }
         }
         inbox.finish(event, token, true);
       } catch (RuntimeException failure) {

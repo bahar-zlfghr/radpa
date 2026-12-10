@@ -90,7 +90,7 @@ export function renderJiraDesk(desk, body, {esc, jiraMessage}) {
         <div class="list-head">
           <div class="queue-heading"><h2 id="queue-title">${label("listTitle")}</h2>
             <div class="actions">
-              ${desk.emailSettingsLabel ? `<button type="button" class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button>` : ""}
+              ${desk.assistanceEnabled ? `<button type="button" class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button><button type="button" class="secondary" data-action="jira-closures">نتیجهٔ تیکت‌های بسته‌شده</button>` : ""}
               ${desk.emailSettingsLabel ? `<button type="button" class="secondary" data-action="jira-email-settings">${esc(desk.emailSettingsLabel)}</button>` : ""}
               <button type="button" class="secondary" data-jira-refresh>${label("refresh")}</button>
             </div></div>

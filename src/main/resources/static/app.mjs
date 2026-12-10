@@ -1,3 +1,4 @@
+import {openJiraClosures,checkClosureNotice} from "./jira-closure.mjs";
 import {openJiraAssistance} from "./jira-assistance.mjs";
 import {fieldLabels, phases} from './labels.mjs';
 import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog, jiraReviewConnectUrl, takeJiraReviewIntent} from "./jira.mjs";
@@ -179,7 +180,7 @@ const pages = {
 
 const content = {
     dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge})
-        + (hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE") ? '<section class="panel"><button class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button></section>' : ""),
+        + (hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE") ? '<section class="panel"><button class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button><button class="secondary" data-action="jira-closures">نتیجهٔ تیکت‌های بسته‌شده</button></section>' : ""),
     inbox: () => state.jiraDesk ? renderJiraInbox() : renderDesk(deskTickets(), deskState(), deskHelpers),
     knowledge: knowledgeView,
     evaluation: evaluationView,
@@ -389,6 +390,7 @@ function jiraRows() {
 function renderJiraInbox() {
     if (!jiraOpenKey) return renderJiraDesk({...deskState(), draft: jiraDraft,
         options: jiraCatalog, optionStatus: jiraOptionStatus,
+        assistanceEnabled: hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE"),
         emailSettingsLabel: hasPermission(currentUser, "JIRA_READ") ? emailMessage("title") : ""
     }, jiraRows(), deskHelpers);
     const ticket = deskTickets().find(t => t.key === jiraOpenKey);
@@ -957,6 +959,10 @@ document.addEventListener('click', async e => {
             await analyzeJiraFeature(jiraOpenKey);
             return;
         }
+        if (action === "jira-closures") {
+            await openJiraClosures({api,esc,modal,toast,username:currentUser.username,canReviewKnowledge:hasPermission(currentUser,"KNOWLEDGE_REVIEW")});
+            return;
+        }
         if (action === "jira-assistance") {
             await openJiraAssistance({api,esc,modal,toast,canReviewKnowledge:hasPermission(currentUser,"KNOWLEDGE_REVIEW"),issueKey:jiraOpenKey ?? ""});
             return;
@@ -1250,6 +1256,8 @@ async function pollState() {
         }
         if (!hasPermission(currentUser, 'TICKETS_READ')) return;
         const before = state;
+        if (hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE"))
+            void checkClosureNotice({api,esc,modal,toast,username:currentUser.username,canReviewKnowledge:hasPermission(currentUser,"KNOWLEDGE_REVIEW")}).catch(error=>toast(error.message,"warning"));
         const next = await api("GET", "/state");
         if (state !== before || pendingTicketCommands.size) return;
         if (JSON.stringify([next.tickets, next.knowledge, next.settings, next.offset])
