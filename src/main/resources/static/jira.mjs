@@ -14,7 +14,7 @@ export function jiraSettingsView({data, error, pending}, intakeEnabled, esc) {
         ${data ? `<ul>
           <li>اتصال خواندنی: ${data.configured ? "تنظیم شده" : "تنظیم نشده"}</li>
           <li>دریافت خودکار در میز: ${intakeEnabled ? "فعال" : "غیرفعال"}</li>
-          <li>پیکربندی ثبت خلاصهٔ لاگ: ${data.internalCommentsConfigured ? "تکمیل شده" : "تکمیل نشده"}</li>
+          <li>پیکربندی ثبت شواهد: ${data.internalCommentsConfigured ? "تکمیل شده" : "تکمیل نشده"}</li>
           <li>شیوهٔ ثبت خلاصهٔ لاگ: ${data.logAutomatic ? "خودکار" : "دستی"}</li>
         </ul>` : ""}
         ${data?.reachable && !error ? '<p class="notice green" role="status">خواندن از جیرا موفق بود.</p>' : ""}
@@ -30,7 +30,7 @@ export function jiraLogView({pending, result}, status, projectType, esc) {
     const available = projectType === "service_desk";
     return `
       <h3 class="section-title">خلاصهٔ لاگ خطا</h3>
-      <p>ردپا با Request ID این پرونده، لاگ را جست‌وجو می‌کند و خلاصهٔ مرتبط را به‌صورت کامنت داخلی در Jira ثبت می‌کند.</p>
+      <p>با فشردن دکمه، ردپا لاگ‌ها، traceها و متریک‌های مرتبط با Request ID یا Trace ID پرونده را جست‌وجو می‌کند؛ خلاصه را در کامنت داخلی می‌گذارد و JSON کامل شواهد را پیوست می‌کند.</p>
       ${projectType && !available ? '<p class="notice">ثبت کامنت داخلی برای درخواست‌های Jira Service Management در دسترس است.</p>' : ""}
       ${configured === false ? '<p class="notice">برای این کار اتصال Jira Service Management و Elasticsearch را تنظیم کنید.</p>' : ""}
       ${configured === undefined ? '<p class="notice">وضعیت اتصال ثبت لاگ هنوز تأیید نشده است.</p>' : ""}

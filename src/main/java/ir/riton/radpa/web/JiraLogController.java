@@ -1,6 +1,7 @@
 package ir.riton.radpa.web;
 
 import ir.riton.radpa.application.RadpaService;
+import ir.riton.radpa.application.evidence.CaptureJiraEvidence;
 import ir.riton.radpa.integration.jira.JiraInternalComment;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
@@ -13,14 +14,16 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 public class JiraLogController {
+  private final CaptureJiraEvidence capture;
   private final JiraInternalComment comments;
   private final RadpaService tickets;
   private final boolean logAutomatic;
   private final String readerUrl;
 
-  public JiraLogController(JiraInternalComment comments, RadpaService tickets,
+  public JiraLogController(CaptureJiraEvidence capture, JiraInternalComment comments, RadpaService tickets,
       @Value("${radpa.jira.log-automatic:false}") boolean logAutomatic,
       @Value("${radpa.jira.base-url}") String readerUrl) {
+    this.capture = capture;
     this.comments = comments;
     this.tickets = tickets;
     this.logAutomatic = logAutomatic;
@@ -28,25 +31,39 @@ public class JiraLogController {
   }
 
   @PostMapping(value = "/api/integrations/jira/log-comment", consumes = MediaType.APPLICATION_JSON_VALUE)
-  public JiraInternalComment.Result publish(@RequestBody Ticket request) {
+  public CaptureJiraEvidence.CaptureResult publish(@RequestBody Ticket request) {
     requireManual();
-    return comments.publish(request.issueKey());
+    if (request == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "کلید تیکت لازم است.");
+    }
+    requireMatchingJiraSite();
+    return capture.capture(request.issueKey());
   }
 
   @PostMapping("/api/tickets/{id}/jira-log")
-  public JiraInternalComment.Result publishForTicket(@PathVariable String id) {
+  public CaptureJiraEvidence.CaptureResult publishForTicket(@PathVariable String id) {
     requireManual();
     var issue = tickets.jiraReference(id);
-    if (!comments.configuredFor(readerUrl))
-      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "اتصال ثبت لاگ برای همین سایت جیرا تنظیم نشده است.");
-    var result = comments.publish(issue.key(), issue.issueId());
+    requireMatchingJiraSite();
+    if (issue.issueId() == null || issue.issueId().isBlank()) {
+      throw new ResponseStatusException(HttpStatus.CONFLICT, "شناسهٔ تیکت در منبع Jira موجود نیست.");
+    }
+    var result = capture.capture(issue.key(), issue.issueId());
     tickets.recordJiraLog(issue.issueId(), result.commentId());
     return result;
   }
 
   private void requireManual() {
-    if (logAutomatic)
+    if (logAutomatic) {
       throw new ResponseStatusException(HttpStatus.CONFLICT, "ثبت خلاصهٔ لاگ در حالت خودکار است.");
+    }
+  }
+
+  private void requireMatchingJiraSite() {
+    if (!comments.configuredFor(readerUrl)) {
+      throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+          "اتصال ثبت شواهد برای همین سایت Jira تنظیم نشده است.");
+    }
   }
 
   public record Ticket(String issueKey) {}

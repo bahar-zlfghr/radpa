@@ -13,6 +13,8 @@
 .sidebar .nav { gap: 20px; }
 .sidebar .nav button { padding: 10px 12px; font-size: .9rem; }
 .side-bottom { padding-block-start: 18px; }
+.build-info { color: var(--muted); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; margin-block-end: 10px; }
+.login-build-info { color: #d7e9ed; margin-block-start: 18px; max-width: 290px; }
 .menu-toggle { display: none; }
 .workspace { width: 100%; max-width: none; margin: 0; padding: clamp(20px, 3vw, 42px); }
 .workspace-inner { max-width: 1330px; margin-inline: auto; }

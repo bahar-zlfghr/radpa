@@ -38,7 +38,7 @@ public class LocalApiFilter extends OncePerRequestFilter {
         response.getWriter().write("{\"message\":\"درخواست از رابط ردپا ارسال نشده است.\"}");
         return;
       }
-      if (!Set.of("/api/health", "/api/session/status", "/api/session/login", "/api/session/logout").contains(path)) {
+      if (!Set.of("/api/health", "/api/version", "/api/session/status", "/api/session/login", "/api/session/logout").contains(path)) {
         HttpSession session = request.getSession(false);
         if (session == null || !Boolean.TRUE.equals(session.getAttribute(SessionController.SIGNED_IN))) {
           reject(response, 401, "برای ادامه وارد ردپا شوید.");
