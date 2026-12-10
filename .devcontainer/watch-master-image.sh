@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IMAGE=ghcr.io/bahar-zlfghr/radpa:latest
-CONTAINER=radpa-app
-NETWORK=radpa_default
+repo_root="$(git rev-parse --show-toplevel)"
+runtime_dir="${HOME}/.cache/radpa-master-runtime"
 
 while sleep 60; do
-  docker pull "$IMAGE" || continue
-  image_id=$(docker image inspect --format '{{.Id}}' "$IMAGE")
-  running_id=$(docker inspect --format '{{.Image}}' "$CONTAINER" 2>/dev/null || true)
-  if [[ -n "$running_id" && "$image_id" == "$running_id" ]]; then
+  git -C "$repo_root" fetch --quiet origin master || continue
+  target_revision="$(git -C "$repo_root" rev-parse origin/master)"
+  current_revision="$(git -C "$runtime_dir" rev-parse HEAD 2>/dev/null || true)"
+  if [[ "$target_revision" == "$current_revision" ]]; then
     continue
   fi
-  docker compose up -d elasticsearch kibana
-  docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-  docker run -d --name "$CONTAINER" --restart unless-stopped \
-    --network "$NETWORK" -p 0.0.0.0:8781:8781 \
-    -e ELASTICSEARCH_URL=http://elasticsearch:9200 "$IMAGE"
+  echo "Master moved to $target_revision; refreshing the Codespace runtime."
+  bash "$repo_root/.devcontainer/start-latest-master.sh" || echo "Refresh failed; will retry next interval." >&2
 done
