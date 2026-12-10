@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 import com.sun.net.httpserver.HttpServer;
+import ir.riton.radpa.application.evidence.CaptureJiraEvidence;
 import ir.riton.radpa.application.JiraIntakeScheduler;
 import ir.riton.radpa.application.RadpaService;
 import ir.riton.radpa.integration.elastic.ErrorLogSearch;
@@ -92,27 +93,32 @@ class JiraInternalCommentTest {
     var comments = mock(JiraInternalComment.class);
     var summary = new JiraReader.Summary("RADPA-123", "Ticket", "To Do");
     var base = "https://jira.example.test";
-    var issue = new JiraIntakeReader.IntakeIssue("10001", summary, "Request ID: radpa-demo-42",
+    var issue = new JiraIntakeReader.IntakeIssue("10001", summary,
+        "Trace ID: 00000000000000000000000000000042",
         "10003", false, List.of(), URI.create(base + "/browse/RADPA-123"), "service_desk");
+    var capture = mock(CaptureJiraEvidence.class);
     when(reader.provider()).thenReturn("atlassian");
     when(reader.configured()).thenReturn(true);
     when(reader.list(null)).thenReturn(new JiraReader.Page(List.of(summary), null));
     when(reader.readForIntake(summary.key())).thenReturn(issue);
     when(comments.configuredFor(base)).thenReturn(true);
-    when(comments.publish(summary.key(), issue.id())).thenReturn(
-        new JiraInternalComment.Result(summary.key(), "radpa-demo-42", "991", "Summary", false));
+    when(capture.capture(summary.key(), issue.id())).thenReturn(
+        new CaptureJiraEvidence.CaptureResult(summary.key(), null,
+            "00000000000000000000000000000042", "991", "Evidence", false));
     when(service.jiraLogPending(issue.id())).thenReturn(true, false);
 
-    var manual = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(), comments, false, base);
+    var manual = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(),
+        comments, capture, false, base);
     manual.ready();
     manual.poll();
-    verify(comments, never()).publish(summary.key(), issue.id());
+    verify(capture, never()).capture(summary.key(), issue.id());
 
-    var automatic = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(), comments, true, base);
+    var automatic = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(),
+        comments, capture, true, base);
     automatic.ready();
     automatic.poll();
     automatic.poll();
-    verify(comments, times(1)).publish(summary.key(), issue.id());
+    verify(capture, times(1)).capture(summary.key(), issue.id());
     verify(service).recordJiraLog(issue.id(), "991");
   }
 }

@@ -1,5 +1,6 @@
 package ir.riton.radpa.application;
 
+import ir.riton.radpa.application.evidence.CaptureJiraEvidence;
 import ir.riton.radpa.integration.jira.JiraIntakeReader;
 import ir.riton.radpa.integration.jira.JiraInternalComment;
 import java.util.HashSet;
@@ -23,6 +24,7 @@ public class JiraIntakeScheduler {
   private final RadpaService service;
   private final List<String> humanStatusIds;
   private final JiraInternalComment logComments;
+  private final CaptureJiraEvidence capture;
   private final boolean logAutomatic;
   private final String readerUrl;
   private volatile boolean ready;
@@ -30,13 +32,15 @@ public class JiraIntakeScheduler {
   public JiraIntakeScheduler(List<JiraIntakeReader> readers, RadpaService service,
       @Value("${radpa.jira.provider}") String provider,
       @Value("${radpa.jira.intake-human-status-ids:}") List<String> humanStatusIds,
-      JiraInternalComment logComments, @Value("${radpa.jira.log-automatic:false}") boolean logAutomatic,
+      JiraInternalComment logComments, CaptureJiraEvidence capture,
+      @Value("${radpa.jira.log-automatic:false}") boolean logAutomatic,
       @Value("${radpa.jira.base-url}") String readerUrl) {
     this.reader = readers.stream().filter(adapter -> provider.equals(adapter.provider())).findFirst()
         .orElseThrow(() -> new IllegalArgumentException("The selected Jira provider does not support intake."));
     this.service = service;
     this.humanStatusIds = humanStatusIds;
     this.logComments = logComments;
+    this.capture = capture;
     this.logAutomatic = logAutomatic;
     this.readerUrl = readerUrl;
   }
@@ -79,10 +83,10 @@ public class JiraIntakeScheduler {
 
   private void publishLogIfPending(JiraIntakeReader.IntakeIssue issue) {
     if (!logAutomatic || issue.closed() || !"service_desk".equals(issue.projectType())
-        || !logComments.configuredFor(readerUrl) || !JiraInternalComment.hasRequestId(issue.description())
+        || !logComments.configuredFor(readerUrl) || !JiraInternalComment.hasCorrelationId(issue.description())
         || !service.jiraLogPending(issue.id())) return;
     try {
-      var result = logComments.publish(issue.summary().key(), issue.id());
+      var result = capture.capture(issue.summary().key(), issue.id());
       service.recordJiraLog(issue.id(), result.commentId());
     } catch (ResponseStatusException e) {
       LOG.warn("Automatic log publication for {} could not be completed ({}).",

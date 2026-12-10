@@ -1,39 +1,62 @@
-# Radpa and its local Elasticsearch/Kibana demo stack.
+# Local demo stack. Ports bind to loopback; demo credentials are not for deployment.
 services:
   app:
-    restart: unless-stopped
     build:
       context: .
+      dockerfile: Dockerfile
+      network: host
       args:
         BUILD_REVISION: ${BUILD_REVISION:-dev}
-    image: radpa:${BUILD_REVISION:-dev}
+    image: ${RADPA_APP_IMAGE:-radpa/app:local}
+    restart: unless-stopped
     environment:
       SERVER_ADDRESS: 0.0.0.0
+      RADPA_PORT: 8781
       RADPA_DB_URL: jdbc:sqlite:/app/data/radpa.sqlite
-      RADPA_SYSTEM_ADMIN_PASSWORD: ${RADPA_SYSTEM_ADMIN_PASSWORD:-radpa-demo-only}
-      RADPA_OPERATOR_PASSWORD: ${RADPA_OPERATOR_PASSWORD:-radpa-demo-only}
-      RADPA_KNOWLEDGE_REVIEWER_PASSWORD: ${RADPA_KNOWLEDGE_REVIEWER_PASSWORD:-radpa-demo-only}
-      RADPA_JIRA_PUBLISHER_PASSWORD: ${RADPA_JIRA_PUBLISHER_PASSWORD:-radpa-demo-only}
+      RADPA_AUTH_MODE: local
+      RADPA_SYSTEM_ADMIN_USERNAME: ${RADPA_SYSTEM_ADMIN_USERNAME:-sysadmin}
+      RADPA_SYSTEM_ADMIN_PASSWORD: ${RADPA_SYSTEM_ADMIN_PASSWORD:-sysadmin-demo-only}
+      RADPA_OPERATOR_USERNAME: ${RADPA_OPERATOR_USERNAME:-operator}
+      RADPA_OPERATOR_PASSWORD: ${RADPA_OPERATOR_PASSWORD:-operator-demo-only}
+      RADPA_KNOWLEDGE_REVIEWER_USERNAME: ${RADPA_KNOWLEDGE_REVIEWER_USERNAME:-reviewer}
+      RADPA_KNOWLEDGE_REVIEWER_PASSWORD: ${RADPA_KNOWLEDGE_REVIEWER_PASSWORD:-reviewer-demo-only}
+      RADPA_JIRA_PUBLISHER_USERNAME: ${RADPA_JIRA_PUBLISHER_USERNAME:-publisher}
+      RADPA_JIRA_PUBLISHER_PASSWORD: ${RADPA_JIRA_PUBLISHER_PASSWORD:-publisher-demo-only}
       RADPA_ELASTIC_URL: http://elasticsearch:9200
-      RADPA_ELASTIC_INDEX: ${RADPA_ELASTIC_INDEX:-radpa-demo-error-logs}
-      RADPA_JSM_URL: ${RADPA_JSM_URL:-}
+      RADPA_ELASTIC_LOGS_INDEX: radpa-demo-error-logs
+      RADPA_ELASTIC_TRACES_INDEX: radpa-demo-traces,traces-apm-*
+      RADPA_ELASTIC_METRICS_INDEX: radpa-demo-metrics,metrics-apm.app.*-default
+      RADPA_ELASTIC_WINDOW_MINUTES: 5
+      RADPA_JIRA_PROVIDER: ${RADPA_JIRA_PROVIDER:-atlassian}
+      RADPA_JIRA_API_VERSION: ${RADPA_JIRA_API_VERSION:-3}
+      RADPA_JIRA_AUTH_MODE: ${RADPA_JIRA_AUTH_MODE:-basic}
       RADPA_JIRA_BASE_URL: ${RADPA_JIRA_BASE_URL:-}
-      RADPA_JIRA_BROWSE_URL: ${RADPA_JIRA_BROWSE_URL:-}
-      RADPA_JIRA_JQL: ${RADPA_JIRA_JQL:-}
-      JIRA_EMAIL: ${JIRA_EMAIL:-}
+      RADPA_JIRA_BROWSE_URL: ${RADPA_JIRA_BROWSE_URL:-${RADPA_JIRA_BASE_URL:-}}
+      RADPA_JIRA_JQL: '${RADPA_JIRA_JQL:-project = RADPA AND labels = "radpa-demo" ORDER BY created DESC}'
+      RADPA_JIRA_USERNAME: ${RADPA_JIRA_USERNAME:-${JIRA_EMAIL:-}}
       JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
+      RADPA_JSM_URL: ${RADPA_JSM_URL:-}
+      JIRA_EMAIL: ${JIRA_EMAIL:-}
       RADPA_JIRA_INTAKE_ENABLED: ${RADPA_JIRA_INTAKE_ENABLED:-false}
+      RADPA_JIRA_INTAKE_DELAY_MS: ${RADPA_JIRA_INTAKE_DELAY_MS:-10000}
+      RADPA_JIRA_INTAKE_HUMAN_STATUS_IDS: ${RADPA_JIRA_INTAKE_HUMAN_STATUS_IDS:-}
+      RADPA_JIRA_LOG_AUTOMATIC: ${RADPA_JIRA_LOG_AUTOMATIC:-false}
+      RADPA_OPENAI_ENABLED: "false"
     ports:
-      - "8781:8781"
+      - "127.0.0.1:8781:8781"
     volumes:
-      - radpa-data:/app/data
+      - radpa-app-data:/app/data
     depends_on:
       elasticsearch:
         condition: service_healthy
+      kibana:
+        condition: service_healthy
+      demo-seed:
+        condition: service_completed_successfully
 
   elasticsearch:
-    restart: unless-stopped
     image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    restart: unless-stopped
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
@@ -49,9 +72,23 @@ services:
       start_period: 30s
       retries: 12
 
+  demo-seed:
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    entrypoint: ["/bin/bash", "/workspace/seed-elastic-demo.sh"]
+    environment:
+      ELASTIC_URL: http://elasticsearch:9200
+    volumes:
+      - ./scripts/seed-elastic-demo.sh:/workspace/seed-elastic-demo.sh:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      apm-server:
+        condition: service_started
+    restart: "no"
+
   kibana:
-    restart: unless-stopped
     image: docker.elastic.co/kibana/kibana:9.6.0
+    restart: unless-stopped
     environment:
       ELASTICSEARCH_HOSTS: '["http://elasticsearch:9200"]'
     ports:
@@ -66,6 +103,54 @@ services:
       start_period: 60s
       retries: 18
 
+  apm-server:
+    image: docker.elastic.co/apm/apm-server:9.6.0
+    restart: unless-stopped
+    command:
+      - -e
+      - --strict.perms=false
+      - -E
+      - 'output.elasticsearch.hosts=["http://elasticsearch:9200"]'
+      - -E
+      - apm-server.host=0.0.0.0:8200
+      - -E
+      - apm-server.auth.anonymous.enabled=true
+    ports:
+      - "127.0.0.1:8200:8200"
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      kibana:
+        condition: service_healthy
+
+  gitlab:
+    image: gitlab/gitlab-ce:19.6.3-ce.0
+    hostname: gitlab.local
+    restart: unless-stopped
+    environment:
+      GITLAB_OMNIBUS_CONFIG: |
+        external_url 'http://127.0.0.1:8929'
+        gitlab_rails['gitlab_shell_ssh_port'] = 2424
+        nginx['listen_port'] = 8929
+        nginx['listen_https'] = false
+    ports:
+      - "127.0.0.1:8929:8929"
+      - "127.0.0.1:2424:22"
+    volumes:
+      - gitlab-config:/etc/gitlab
+      - gitlab-logs:/var/log/gitlab
+      - gitlab-data:/var/opt/gitlab
+    shm_size: "256m"
+    healthcheck:
+      test: ["CMD-SHELL", "curl --fail --silent http://localhost:8929/-/health"]
+      interval: 30s
+      timeout: 10s
+      start_period: 5m
+      retries: 10
+
 volumes:
+  radpa-app-data:
   elasticsearch-data:
-  radpa-data:
+  gitlab-config:
+  gitlab-logs:
+  gitlab-data:
