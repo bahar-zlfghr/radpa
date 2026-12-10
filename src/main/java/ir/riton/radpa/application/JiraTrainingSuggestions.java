@@ -33,7 +33,9 @@ public final class JiraTrainingSuggestions {
     var rule=matched.getFirst();var policy=policies.get(username);
     String body=policy.trainingTemplate().replace("{guidance}",rule.guidance());
     if(body.length()>4000)throw new IllegalArgumentException("پیام آموزشی بیش از حد طولانی است.");
-    String id=JiraContent.bodyHash(issue.id()+"|"+rule.id());
+    String id=db.query("SELECT id FROM jira_training_suggestions WHERE issue_id=? AND rule_id=? AND username=?",
+        (row,index)->row.getString(1),issue.id(),rule.id(),username).stream().findFirst()
+        .orElseGet(()->JiraContent.bodyHash(issue.id()+"|"+rule.id()+"|"+username));
     db.update("""
         INSERT INTO jira_training_suggestions(id,username,issue_id,issue_key,rule_id,content_hash,body,body_hash,state,updated_at)
         VALUES (?,?,?,?,?,?,?,?,'NEW',?) ON CONFLICT(id) DO UPDATE SET content_hash=excluded.content_hash,
@@ -56,7 +58,7 @@ public final class JiraTrainingSuggestions {
         || matching.stream().map(JiraTrainingRules.Rule::guidance).distinct().count()!=1)
       throw new IllegalArgumentException("شاهد آموزشی دیگر معتبر یا یکتا نیست.");
     jira.requireWritable(issue.summary().key(),issue.id());
-    jira.publishReviewNote(suggestion.issueKey(),"[RADPA-TRAINING:"+id+"]",
+    jira.publishReviewNote(suggestion.issueKey(),"[RADPA-TRAINING:"+JiraContent.bodyHash(issue.id()+"|"+suggestion.ruleId())+"]",
         "پیشنهاد آموزشی بر پایهٔ سابقهٔ "+suggestion.sourceKey()+"\nشاهد: "+suggestion.sourceQuote()
             +"\nراهنمای تأییدشده: "+suggestion.body());
     db.update("UPDATE jira_training_suggestions SET internal_recorded=TRUE WHERE id=?",id);
@@ -64,33 +66,60 @@ public final class JiraTrainingSuggestions {
       db.update("UPDATE jira_training_suggestions SET state='RECORDED' WHERE id=? AND state IN ('NEW','REJECTED')",id);
       return owned(username,id);
     }
-    if(db.update("UPDATE jira_training_suggestions SET state='POSTING',updated_at=? WHERE id=? AND state IN ('NEW','REJECTED')",
-        System.currentTimeMillis(),id)!=1)return owned(username,id);
-    try{
-      if(jira.publishCustomerMessage(suggestion.issueKey(),suggestion.body()))
-        db.update("UPDATE jira_training_suggestions SET state='SENT' WHERE id=?",id);
-    }catch(org.springframework.web.server.ResponseStatusException notPosted){
-      db.update("UPDATE jira_training_suggestions SET state='REJECTED' WHERE id=?",id);
-      throw notPosted;
-    }catch(RestClientResponseException failure){
-      if(failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value()!=408)
-        db.update("UPDATE jira_training_suggestions SET state='REJECTED' WHERE id=?",id);
-    }catch(RuntimeException unknown){ /* POSTING is intentionally retained until verified reconciliation. */ }
+    int claimed=db.update("""
+        INSERT INTO jira_training_delivery(issue_id,rule_id,state,body_hash,updated_at)
+        VALUES (?,?,'POSTING',?,?) ON CONFLICT(issue_id,rule_id) DO UPDATE
+        SET state='POSTING',body_hash=excluded.body_hash,updated_at=excluded.updated_at
+        WHERE jira_training_delivery.state='REJECTED'
+        """,issue.id(),suggestion.ruleId(),suggestion.bodyHash(),System.currentTimeMillis());
+    if(claimed==1) {
+      try {
+        if(jira.publishCustomerMessage(suggestion.issueKey(),suggestion.body()))
+          deliveryState(issue.id(),suggestion.ruleId(),"SENT");
+      } catch(org.springframework.web.server.ResponseStatusException notPosted) {
+        deliveryState(issue.id(),suggestion.ruleId(),"REJECTED");
+        syncDelivery(username,id,issue.id(),suggestion);
+        throw notPosted;
+      } catch(RestClientResponseException failure) {
+        if(failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value()!=408)
+          deliveryState(issue.id(),suggestion.ruleId(),"REJECTED");
+      } catch(RuntimeException unknown) { /* Keep the shared POSTING receipt; never resend an unknown outcome. */ }
+    }
+    return syncDelivery(username,id,issue.id(),suggestion);
+  }
+  private void deliveryState(String issueId,String ruleId,String state) {
+    db.update("UPDATE jira_training_delivery SET state=? WHERE issue_id=? AND rule_id=?",state,issueId,ruleId);
+  }
+  private Suggestion syncDelivery(String username,String id,String issueId,Suggestion suggestion) {
+    var receipt=db.queryForMap("SELECT state,body_hash FROM jira_training_delivery WHERE issue_id=? AND rule_id=?",issueId,suggestion.ruleId());
+    if(!suggestion.bodyHash().equals(receipt.get("body_hash")))
+      throw new IllegalArgumentException("پیام دیگری برای این راهنما ارسال شده یا در انتظار تعیین نتیجه است؛ ارسال دوباره مجاز نیست.");
+    db.update("UPDATE jira_training_suggestions SET state=? WHERE id=? AND username=?",receipt.get("state"),id,username);
     return owned(username,id);
   }
   public Suggestion reconcile(AtlassianJiraReader jira,String username,String id,String commentId){
-    var s=owned(username,id);
-    Long at=db.queryForObject("SELECT updated_at FROM jira_training_suggestions WHERE id=?",Long.class,id);
-    if(!"POSTING".equals(s.state()) || at==null || at>System.currentTimeMillis()-60_000
-        || !s.bodyHash().equals(JiraContent.bodyHash(jira.publicCommentBody(s.issueKey(),commentId))))
+    var suggestion=owned(username,id);
+    String issueId=db.queryForObject("SELECT issue_id FROM jira_training_suggestions WHERE id=?",String.class,id);
+    var receipts=db.queryForList("SELECT state,body_hash,updated_at FROM jira_training_delivery WHERE issue_id=? AND rule_id=?",issueId,suggestion.ruleId());
+    if(receipts.isEmpty())throw new IllegalArgumentException("رسید ارسال پیدا نشد.");
+    var receipt=receipts.getFirst();
+    if("SENT".equals(receipt.get("state")))return syncDelivery(username,id,issueId,suggestion);
+    if(!"POSTING".equals(receipt.get("state")) || ((Number)receipt.get("updated_at")).longValue()>System.currentTimeMillis()-60_000
+        || !suggestion.bodyHash().equals(receipt.get("body_hash"))
+        || !suggestion.bodyHash().equals(JiraContent.bodyHash(jira.publicCommentBody(suggestion.issueKey(),commentId))))
       throw new IllegalArgumentException("کامنت متناظر قابل تأیید نیست.");
-    db.update("UPDATE jira_training_suggestions SET state='SENT',public_comment_id=? WHERE id=? AND username=? AND state='POSTING'",commentId,id,username);
-    return owned(username,id);
+    db.update("UPDATE jira_training_delivery SET state='SENT',public_comment_id=? WHERE issue_id=? AND rule_id=? AND state='POSTING'",commentId,issueId,suggestion.ruleId());
+    return syncDelivery(username,id,issueId,suggestion);
   }
   public void dismiss(String username,String id){
     if(db.update("UPDATE jira_training_suggestions SET state='DISMISSED' WHERE username=? AND id=? AND state IN ('NEW','REJECTED')",username,id)!=1)
       throw new IllegalArgumentException("پیشنهاد قابل رد کردن نیست.");
   }
-  private Suggestion owned(String username,String id){return list(username).stream().filter(s->s.id().equals(id)).findFirst()
-      .orElseThrow(()->new IllegalArgumentException("پیشنهاد پیدا نشد یا متعلق به کارشناس دیگری است."));}
+  private Suggestion owned(String username,String id) {
+    return db.query("SELECT s.*,r.source_key,r.source_quote FROM jira_training_suggestions s JOIN jira_training_rules r ON r.id=s.rule_id WHERE s.id=? AND s.username=?",
+        (row,index)->new Suggestion(row.getString("id"),row.getString("issue_key"),row.getString("rule_id"),
+            row.getString("body"),row.getString("body_hash"),row.getString("state"),row.getBoolean("internal_recorded"),
+            row.getString("source_key"),row.getString("source_quote")),id,username).stream().findFirst()
+        .orElseThrow(()->new IllegalArgumentException("پیشنهاد پیدا نشد یا متعلق به کارشناس دیگری است."));
+  }
 }

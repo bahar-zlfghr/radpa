@@ -10,3 +10,7 @@ Scope: preserve agreed workflows and disabled live integrations. Notion coordina
 6. Run full Java/frontend verification, update delivery evidence and push the final documentation. Real Jira acceptance and deployment remain separately pending.
 
 Acceptance: old drafts remain actionable; analysts do not block one another or duplicate public guidance; controllers do not depend on controllers; application use cases depend on Jira capability interfaces; SQL lifecycle operations have a dedicated persistence owner; unknown writes are never blindly resent. Every stage has a separate commit and push.
+
+Progress:
+- Stage 1: committed 6ad0b18 and pushed; 10 Java tests and 26 frontend tests passed.
+- Stage 2: separate analyst proposals, shared public-delivery receipt, preserved legacy unknown outcomes; 10 focused training/migration tests passed (SQLite and H2).

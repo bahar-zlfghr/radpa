@@ -60,6 +60,35 @@ class JiraTrainingTest {
     assertThatThrownBy(()->training.evaluate(jira,"analyst","SUP-1")).hasMessageContaining("متعارض");
     verify(jira,never()).publishCustomerMessage(anyString(),anyString());
   }
+  @Test void analystsHaveIndependentSuggestionsButShareOnePublicDelivery() {
+    rules.approve(jira,"reviewer",new JiraTrainingRules.Input("A",List.of("ثبت اطلاعات","پرونده"),"OLD-1",QUOTE,"راهنما"));
+    for(String user:List.of("first","second")) {
+      var p=policies.get(user);policies.save(user,new JiraAssistancePolicies.Policy(p.improvementMode(),JiraAssistancePolicies.Mode.MANUAL,
+          p.improvementProject(),p.improvementType(),p.minimumOccurrences(),p.windowDays(),p.similarity(),p.trainingTemplate(),true));
+    }
+    var first=training.evaluate(jira,"first","SUP-1").getFirst();
+    var second=training.evaluate(jira,"second","SUP-1").getFirst();
+    assertThat(first.id()).isNotEqualTo(second.id());
+    assertThatThrownBy(()->training.approve(jira,"second",first.id(),first.bodyHash())).isNotNull();
+    when(jira.publishCustomerMessage(anyString(),anyString())).thenReturn(false);
+    assertThat(training.approve(jira,"first",first.id(),first.bodyHash()).state()).isEqualTo("POSTING");
+    assertThat(training.approve(jira,"second",second.id(),second.bodyHash()).state()).isEqualTo("POSTING");
+    verify(jira,times(1)).publishCustomerMessage(anyString(),anyString());
+    db.update("UPDATE jira_training_delivery SET updated_at=0");
+    when(jira.publicCommentBody("SUP-1","comment-1")).thenReturn(first.body());
+    assertThat(training.reconcile(jira,"second",second.id(),"comment-1").state()).isEqualTo("SENT");
+    assertThat(training.reconcile(jira,"first",first.id(),"comment-1").state()).isEqualTo("SENT");
+    verify(jira,times(1)).publishCustomerMessage(anyString(),anyString());
+  }
+  @Test void upgradePreservesUnknownLegacyDeliveryAndOriginalOwner(@TempDir Path temp) {
+    var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("legacy.sqlite"));
+    Flyway.configure().dataSource(source).locations("classpath:db/sqlite").target("18").load().migrate();
+    var legacy=new JdbcTemplate(source);
+    legacy.update("INSERT INTO jira_training_suggestions(id,username,issue_id,issue_key,rule_id,content_hash,body,body_hash,state,updated_at) VALUES ('old','first','100','SUP-1','rule','hash','body','bodyhash','POSTING',7)");
+    Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
+    assertThat(legacy.queryForObject("SELECT state FROM jira_training_delivery WHERE issue_id='100' AND rule_id='rule'",String.class)).isEqualTo("POSTING");
+    assertThat(legacy.queryForObject("SELECT username FROM jira_training_suggestions WHERE id='old'",String.class)).isEqualTo("first");
+  }
   static IntakeIssue issue(String key,String id,String text){
     var url=URI.create("https://jira.example.test/browse/"+key);
     return new IntakeIssue(id,new Summary(key,text,"Open","A","Medium","Support","SUP","Customer",List.of(),url,false),text,"1",false,List.of(),url,"service_desk");
