@@ -73,19 +73,19 @@ services:
       retries: 12
 
   demo-seed:
-    image: docker.elastic.co/elasticsearch/elasticsearch:9.6.0
+    build:
+      context: .
+      dockerfile: Dockerfile.seed
+    image: radpa/demo-seed:local
     entrypoint: ["/bin/bash", "/workspace/seed-elastic-demo.sh"]
     environment:
       ELASTIC_URL: http://elasticsearch:9200
-    volumes:
-      - ./scripts/seed-elastic-demo.sh:/workspace/seed-elastic-demo.sh:ro
     depends_on:
       elasticsearch:
         condition: service_healthy
       apm-server:
         condition: service_started
     restart: "no"
-
   kibana:
     image: docker.elastic.co/kibana/kibana:9.6.0
     restart: unless-stopped
