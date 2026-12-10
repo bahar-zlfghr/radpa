@@ -224,7 +224,8 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, j
         <div class="missing">${ticket.missing.map(id => `<span>${esc(fieldLabels[id])}</span>`).join("")}</div>` : ""}
       <h3 class="section-title">سوابق و شواهد</h3>
       ${evidence.length ? evidenceCards(evidence) : '<p class="empty">شاهد مرتبطی برای نمایش وجود ندارد.</p>'}`;
-    if (!ticket.jira || !canReviewJira || source?.data?.projectType && source.data.projectType !== "service_desk") return analysis;
+    if (review?.supportLinks || !ticket.jira || !canReviewJira
+        || source?.data?.projectType && source.data.projectType !== "service_desk") return analysis;
     return analysis + renderCustomerMessage(ticket, jiraCustomerMessage?.(ticket.id), esc, reviewMessage)
       + renderJiraMessageSettings(jiraMessageSettings?.(), esc, reviewMessage);
   }
@@ -294,14 +295,15 @@ function renderJiraMessageSettings(settings, esc, message) {
   </details>`;
 }
 
-function renderJiraReview(review, esc, message) {
+export function renderJiraReview(review, esc, message) {
   return `
     <h3 class="section-title">${esc(message("heading"))}</h3>
     <p class="description">${esc(review.summary)}</p>
     ${review.followUp ? `<h4>${esc(message("followUp"))}</h4><p class="description">${esc(review.followUp)}</p>` : ""}
-    <h4>${esc(message("similar"))}</h4>
+    <h4>${esc(message(review.supportLinks ? "supportLinks" : "similar"))}</h4>
     ${review.similar.length ? `<ul>${review.similar.map(match => `
       <li><a href="${esc(match.url)}" target="_blank" rel="noopener noreferrer"><bdi>${esc(match.key)}</bdi></a>
+        ${review.supportLinks ? `<span> ${esc(match.title)}</span><small> ${esc(match.status)}</small>` : ""}
         <p>${esc(match.reason)}</p>${match.resolution ? `<p>${esc(match.resolution)}</p>` : ""}</li>`).join("")}</ul>`
-        : `<p class="empty">${esc(message("empty"))}</p>`}`;
+        : `<p class="empty">${esc(message(review.supportLinks ? "supportLinksEmpty" : "empty"))}</p>`}`;
 }

@@ -61,6 +61,7 @@ public final class PermissionCatalog {
   public static boolean jiraReviewMethod(String path, String method) {
     return path.equals("/api/jira-review/session") && method.equals("GET")
         || path.equals("/api/jira-review/message-settings") && Set.of("GET", "PUT").contains(method)
+        || path.matches("/api/jira-review/features/[^/]+") && method.equals("POST")
         || path.matches("/api/tickets/[^/]+/jira-review") && method.equals("POST")
         || path.matches("/api/tickets/[^/]+/jira-review/customer-message") && Set.of("GET", "POST").contains(method);
   }

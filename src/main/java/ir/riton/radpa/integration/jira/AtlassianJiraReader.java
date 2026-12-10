@@ -299,7 +299,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
   public record ReviewIssue(IntakeIssue issue, List<String> comments) {}
 
   public ReviewIssue reviewIssue(String key) {
-    var result = readIssue(key, "summary,status,description,project,reporter");
+    var result = readIssue(key, "summary,status,description,project,reporter,issuetype");
     var fields = result.path("fields");
     var summary = summary(result);
     String id = result.path("id").asText();
@@ -372,10 +372,18 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
   }
 
   public List<String> reviewCandidates(String key, List<String> statuses, List<String> terms) {
+    return reviewCandidates(key, statuses, terms, "");
+  }
+
+  public List<String> supportReviewCandidates(String key, List<String> statuses, List<String> terms) {
+    return reviewCandidates(key, statuses, terms, " AND issuetype = " + jqlLiteral("Support"));
+  }
+
+  private List<String> reviewCandidates(String key, List<String> statuses, List<String> terms, String typeFilter) {
     if (!validKey(key) || statuses.isEmpty() || terms.isEmpty()) return List.of();
     String allowed = statuses.stream().map(AtlassianJiraReader::jqlLiteral).collect(Collectors.joining(", "));
     String textFilter = terms.stream().map(term -> "text ~ " + jqlLiteral(term)).collect(Collectors.joining(" OR "));
-    String jql = "key != " + jqlLiteral(key) + " AND status IN (" + allowed + ") AND (" + textFilter
+    String jql = "key != " + jqlLiteral(key) + " AND status IN (" + allowed + ")" + typeFilter + " AND (" + textFilter
         + ") ORDER BY updated DESC";
     var uri = endpoint("search", "jql").queryParam("jql", "{jql}").queryParam("fields", "summary")
         .queryParam("maxResults", 8).encode().buildAndExpand(jql).toUri();
@@ -431,7 +439,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
 
   @Override
   public Issue read(String key) {
-    var result = readIssue(key, "summary,status,description");
+    var result = readIssue(key, "summary,status,description,issuetype");
     var summary = summary(result);
     var browse = browseUrl(summary.key());
     String description = text(result.path("fields").path("description"));
@@ -593,7 +601,9 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     String key = issue.path("key").asText();
     if (!validKey(key) || !issue.path("fields").isObject()) throw upstreamFailure();
     var fields = issue.path("fields");
-    return new Summary(key, fields.path("summary").asText(), fields.path("status").path("name").asText());
+    var status = fields.path("status");
+    return new Summary(key, fields.path("summary").asText(), status.path("name").asText(),
+        "", "", display(fields.path("issuetype")), "", "", List.of(), null, closedCustomerMessageIssue(status));
   }
 
   private static boolean validKey(String key) {

@@ -1,9 +1,9 @@
 import {fieldLabels, phases} from './labels.mjs';
 import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog, jiraReviewConnectUrl, takeJiraReviewIntent} from "./jira.mjs";
-import {deskSelection, filterTickets, renderDesk, renderDeskFilters, renderRows, renderTicket} from "./desk.mjs";
+import {deskSelection, filterTickets, renderDesk, renderDeskFilters, renderJiraReview, renderRows, renderTicket} from "./desk.mjs";
 import {jiraDeskPage, jiraOptionsMarkup, renderJiraDesk, renderJiraRows} from "./jira-desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
-import {jiraOpenLink} from "./ticket-icons.mjs";
+import {jiraOpenLink, ticketIcon} from "./ticket-icons.mjs";
 import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleIdPattern, roleNames} from "./access.mjs";
 
 const $ = selector => document.querySelector(selector);
@@ -120,8 +120,8 @@ async function command(t, action, body = {}, {resumeReview = false} = {}) {
                         accept(next);
                         jiraReviewRuns.set(t.id, result);
                         jiraCustomerMessages.set(t.id, result.customerMessage);
-                        toast(result.published ? reviewMessage("analyzed") : reviewMessage("publishFailed"),
-                            result.published ? "info" : "warning");
+                        const completed = result.published || result.supportLinks;
+                        toast(reviewMessage(completed ? "analyzed" : "publishFailed"), completed ? "info" : "warning");
                         if (result.customerMessage?.status !== "COMPLETE") notifyCustomerMessage(result.customerMessage);
                         return "jira-review";
                     } catch (error) {
@@ -328,6 +328,7 @@ let activeJiraSource;
 const jiraStatus = {};
 const jiraLogRuns = new Map();
 const jiraReviewRuns = new Map();
+const jiraFeatureRuns = new Map();
 const jiraCustomerMessages = new Map();
 let jiraMessageSettings;
 const customerMessagePath = id => "/tickets/" + encodeURIComponent(id) + "/jira-review/customer-message";
@@ -373,6 +374,7 @@ let jiraListSource = newJiraListSource();
 let jiraListResult, jiraListError, jiraListPending = true;
 let jiraListWork = Promise.resolve();
 let jiraCatalog, jiraOptionsPending, jiraOptionStatus = "";
+let jiraFeaturePreview;
 
 function newJiraListSource() {
     return {cursor: null, finished: false, issues: [], keys: new Set(), cursors: new Set()};
@@ -388,13 +390,64 @@ function renderJiraInbox() {
         emailSettingsLabel: hasPermission(currentUser, "JIRA_READ") ? emailMessage("title") : ""
     }, jiraRows(), deskHelpers);
     const ticket = deskTickets().find(t => t.key === jiraOpenKey);
-    const issue = jiraListSource.issues.find(row => row.key === jiraOpenKey);
-    const fallback = '<div class="detail-main"><h2>' + esc(issue?.title || jiraOpenKey) + '</h2>'
-        + '<p>' + esc(jiraMessage("noCase")) + '</p>'
-        + (issue?.browseUrl ? jiraOpenLink(issue.browseUrl, esc) : '') + '</div>';
+    const preview = jiraFeaturePreview?.key === jiraOpenKey ? jiraFeaturePreview.issue : null;
+    const issue = jiraListSource.issues.find(row => row.key === jiraOpenKey) ?? preview;
+    const result = jiraFeatureRuns.get(jiraOpenKey);
+    const eligible = result || issue?.closed && issue.type?.toLowerCase() === "feature";
+    const running = pendingTicketCommands.has(jiraOpenKey);
+    const label = esc(reviewMessage("featureReviewAction"));
+    const fallback = `<div class="detail-main">
+        <h2 tabindex="-1" id="active-ticket-title">${esc(issue?.title || jiraOpenKey)}</h2>
+        <div class="actions">
+            ${issue?.browseUrl ? jiraOpenLink(issue.browseUrl, esc) : ""}
+            ${eligible && deskHelpers.canReviewJira ? `<button class="primary ticket-icon" type="button"
+                data-action="analyze-jira-feature" aria-label="${label}" title="${label}" ${running ? "disabled" : ""}>${ticketIcon("analyze")}</button>` : ""}
+        </div>
+        ${result ? `<section id="desk-tab-content">${renderJiraReview(result, esc, reviewMessage)}</section>` : ""}
+        ${!eligible ? `<p>${esc(jiraMessage("noCase"))}</p>` : ""}
+    </div>`;
     return '<button type="button" class="secondary jira-back" data-back-to-queue>' + esc(jiraMessage("backToList")) + '</button>'
         + '<section class="detail" id="detail" aria-label="' + esc(jiraMessage("caseLabel")) + '">'
         + (ticket ? renderTicket(ticket, detailTab, deskHelpers) : fallback) + '</section>';
+}
+
+async function loadJiraFeaturePreview(key) {
+    if (jiraFeaturePreview?.key === key || jiraListSource.issues.some(row => row.key === key)) return;
+    const source = {key};
+    jiraFeaturePreview = source;
+    try {
+        const {summary, browseUrl} = await api("GET", "/integrations/jira/issues/" + encodeURIComponent(key));
+        source.issue = {...summary, browseUrl};
+        if (view === "inbox" && jiraOpenKey === key && jiraFeaturePreview === source) render();
+    } catch (error) {
+        if (view === "inbox" && jiraOpenKey === key) toast(error.message, "error");
+        if (jiraFeaturePreview === source) jiraFeaturePreview = undefined;
+    }
+}
+
+async function analyzeJiraFeature(key, resume = false) {
+    if (!key || pendingTicketCommands.has(key)) return;
+    pendingTicketCommands.add(key);
+    try {
+        render();
+        const session = await api("GET", "/jira-review/session");
+        if (!session.configured) throw Error(reviewMessage("unavailable"));
+        if (session.connected) {
+            try {
+                const result = await api("POST", "/jira-review/features/" + encodeURIComponent(key));
+                jiraFeatureRuns.set(key, result);
+                toast(reviewMessage("analyzed"));
+                return;
+            } catch (error) {
+                if (error.status !== 428) throw error;
+            }
+        }
+        if (resume) throw Error(reviewMessage("connectionFailed"));
+        location.assign(jiraReviewConnectUrl({key}, currentUser.username));
+    } finally {
+        pendingTicketCommands.delete(key);
+        if (view === "inbox" && jiraOpenKey === key) render();
+    }
 }
 
 function readJiraPage(cursor) {
@@ -595,6 +648,8 @@ async function applyRoute() {
     if (view === "inbox" && state.jiraDesk && !jiraOpenKey) {
         void loadJiraList();
         void loadJiraOptions();
+    } else if (view === "inbox" && state.jiraDesk && !selected && deskHelpers.canReviewJira) {
+        void loadJiraFeaturePreview(jiraOpenKey);
     }
     if (view === "settings" || view === "inbox" && canPublishJiraLogs(currentUser) && !jiraStatus.data) {
         await updateJiraStatus();
@@ -879,6 +934,10 @@ document.addEventListener('click', async e => {
         }
         const button = e.target.closest('[data-action]'), action = button?.dataset.action;
         if (!action) return;
+        if (action === "analyze-jira-feature") {
+            await analyzeJiraFeature(jiraOpenKey);
+            return;
+        }
         if (action === "jira-email-settings") {
             button.disabled = true;
             try {
@@ -1155,6 +1214,8 @@ async function pollState() {
             || JSON.stringify(session.roles) !== JSON.stringify(currentUser.roles)
             || JSON.stringify(session.permissions) !== JSON.stringify(currentUser.permissions)) {
             jiraReviewRuns.clear();
+            jiraFeatureRuns.clear();
+            jiraFeaturePreview = undefined;
             jiraCustomerMessages.clear();
             jiraMessageSettings = undefined;
             currentUser = session;
@@ -1212,10 +1273,12 @@ async function initialize() {
         const ticket = view === "inbox"
             ? deskTickets().find(t => t.jira && t.id === selected && url.hash === "#inbox/" + t.key)
             : null;
-        const resume = takeJiraReviewIntent(ticket, currentUser.username);
+        const featureKey = !ticket && view === "inbox" && state.jiraDesk && jiraOpenKey;
+        const resume = takeJiraReviewIntent(ticket || (featureKey ? {key: featureKey} : null), currentUser.username);
         if (reviewConnection === "connected" && resume && deskHelpers.canReviewJira) {
             try {
-                await analyzeTicket(ticket, true);
+                if (ticket) await analyzeTicket(ticket, true);
+                else await analyzeJiraFeature(featureKey, true);
             } catch (error) {
                 toast(error.message, "error");
             }

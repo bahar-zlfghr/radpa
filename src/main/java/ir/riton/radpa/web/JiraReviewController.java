@@ -107,13 +107,10 @@ public final class JiraReviewController {
     try {
       analysis = review.analyze(jira, reference);
     } catch (ResponseStatusException failure) {
-      if (failure.getCause() instanceof RestClientResponseException upstream
-          && upstream.getStatusCode().value() == 401) {
-        session.removeAttribute(ACCESS);
-        throw connectRequired();
-      }
-      throw failure;
+      throw checkAuthorization(session, failure);
     }
+    if (analysis.supportLinks())
+      return new Result(tickets.snapshot(), analysis.summary(), "", analysis.similar(), false, null, true);
     tickets.command(id, command.version(), "analyze", null, null, null, null,
         List.of(), "support", analysis.source());
     boolean published = review.publish(jira, analysis);
@@ -134,7 +131,29 @@ public final class JiraReviewController {
             customerMessage.target(), customerMessage.token(), customerMessage.body());
       }
     }
-    return new Result(tickets.snapshot(), analysis.summary(), analysis.followUp(), analysis.similar(), published, customerMessage);
+    return new Result(tickets.snapshot(), analysis.summary(), analysis.followUp(), analysis.similar(),
+        published, customerMessage, false);
+  }
+
+  @PostMapping("/api/jira-review/features/{key}")
+  FeatureResult reviewFeature(@PathVariable String key, HttpServletRequest request) {
+    var session = request.getSession(false);
+    var jira = authorization.reader(requireGrant(session));
+    try {
+      var analysis = review.analyzeCompletedFeature(jira, key);
+      return new FeatureResult(analysis.summary(), analysis.similar(), true);
+    } catch (ResponseStatusException failure) {
+      throw checkAuthorization(session, failure);
+    }
+  }
+
+  private static ResponseStatusException checkAuthorization(HttpSession session, ResponseStatusException failure) {
+    if (failure.getCause() instanceof RestClientResponseException upstream
+        && upstream.getStatusCode().value() == 401) {
+      session.removeAttribute(ACCESS);
+      return connectRequired();
+    }
+    return failure;
   }
 
   @GetMapping("/api/jira-review/message-settings")
@@ -216,6 +235,8 @@ public final class JiraReviewController {
   public record ReviewCommand(@NotNull @PositiveOrZero Long version) {}
   public record MessageCommand(String token, String body, boolean retryTransition) {}
   public record MessageResult(Message message) {}
+  public record FeatureResult(String summary, List<JiraTicketReview.Match> similar, boolean supportLinks) {}
   public record Result(RadpaService.State state, String summary, String followUp,
-                       List<JiraTicketReview.Match> similar, boolean published, Message customerMessage) {}
+                       List<JiraTicketReview.Match> similar, boolean published, Message customerMessage,
+                       boolean supportLinks) {}
 }

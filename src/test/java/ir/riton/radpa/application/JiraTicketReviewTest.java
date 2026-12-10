@@ -1,6 +1,7 @@
 package ir.riton.radpa.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -15,6 +16,7 @@ import ir.riton.radpa.integration.jira.JiraReader.Summary;
 import java.net.URI;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.springframework.web.server.ResponseStatusException;
 
 class JiraTicketReviewTest {
   @Test
@@ -46,6 +48,49 @@ class JiraTicketReviewTest {
     assertThat(review.publish(jira, result)).isTrue();
     verify(jira).publishReviewNote(eq("MAIN-1"), endsWith(":overview]"), contains("Summary"));
     verify(jira).publishReviewNote(eq("MAIN-1"), endsWith(":similar]"), contains("OTHER-2"));
+  }
+
+  @Test
+  void aCompletedFeatureFindsOnlyEligibleSupportLinksAndPublishesNothing() {
+    var ai = mock(OpenAiPreparedClient.class);
+    var jira = mock(AtlassianJiraReader.class);
+    var review = new JiraTicketReview(ai, new ObjectMapper(), "Closed,Customer Delivery");
+    when(jira.reviewIssue("DEV-1")).thenReturn(typedIssue("DEV-1", "Feature", "Done", true));
+    when(jira.supportReviewCandidates(eq("DEV-1"), eq(List.of("Closed", "Customer Delivery")), anyList()))
+        .thenReturn(List.of("SUP-2", "DEV-3", "SUP-4"));
+    when(jira.reviewIssue("SUP-2")).thenReturn(typedIssue("SUP-2", "Support", "Closed", true));
+    when(jira.reviewIssue("DEV-3")).thenReturn(typedIssue("DEV-3", "Feature", "Closed", true));
+    when(jira.reviewIssue("SUP-4")).thenReturn(typedIssue("SUP-4", "Support", "Open", false));
+    when(ai.reviewJiraTicket(any(), anyList())).thenAnswer(call -> {
+      List<OpenAiPreparedClient.ReviewContext> candidates = call.getArgument(1);
+      assertThat(candidates).extracting(OpenAiPreparedClient.ReviewContext::key).containsExactly("SUP-2");
+      return new TicketReview("Feature review", "An unrelated follow-up", List.of(
+          new RelatedIssue("SUP-2", "Same failure", ""), new RelatedIssue("DEV-3", "Wrong type", "")));
+    });
+
+    var result = review.analyzeCompletedFeature(jira, "DEV-1");
+    assertThat(result.supportLinks()).isTrue();
+    assertThat(result.followUp()).isEmpty();
+    assertThat(result.similar()).singleElement().satisfies(link -> {
+      assertThat(link.key()).isEqualTo("SUP-2");
+      assertThat(link.title()).isEqualTo("Invoice save timeout");
+      assertThat(link.status()).isEqualTo("Closed");
+      assertThat(link.url()).isEqualTo(URI.create("https://jira.example.test/browse/SUP-2"));
+    });
+    assertThat(review.publish(jira, result)).isFalse();
+    verify(jira, never()).publishReviewNote(anyString(), anyString(), anyString());
+
+    when(jira.reviewIssue("DEV-1")).thenReturn(typedIssue("DEV-1", "Feature", "In Progress", false));
+    assertThatThrownBy(() -> review.analyzeCompletedFeature(jira, "DEV-1"))
+        .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode().value()).isEqualTo(400));
+    verify(jira, times(1)).supportReviewCandidates(eq("DEV-1"), anyList(), anyList());
+  }
+
+  private static ReviewIssue typedIssue(String key, String type, String status, boolean closed) {
+    var url = URI.create("https://jira.example.test/browse/" + key);
+    return new ReviewIssue(new IntakeIssue(key, new Summary(key, "Invoice save timeout", status,
+        "", "", type, "", "", List.of(), url, closed), "Saving an approved invoice fails",
+        "1", closed, List.of(), url, "service_desk"), List.of("Observed after approval"));
   }
 
   private static ReviewIssue issue(String key, String id, String status, String... comments) {
