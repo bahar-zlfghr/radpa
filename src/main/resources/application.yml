@@ -14,6 +14,18 @@ server:
 spring:
   application:
     name: radpa
+  mail:
+    host: ${RADPA_SMTP_HOST:}
+    port: ${RADPA_SMTP_PORT:587}
+    username: ${RADPA_SMTP_USERNAME:}
+    password: ${RADPA_SMTP_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${RADPA_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${RADPA_SMTP_STARTTLS:true}
+      mail.smtp.starttls.required: ${RADPA_SMTP_STARTTLS:true}
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 8000
+      mail.smtp.writetimeout: 8000
   task:
     scheduling:
       pool:
@@ -100,6 +112,8 @@ radpa:
       statuses: ${RADPA_JIRA_REVIEW_STATUSES:تحویل به مشتری,بسته شده}
       acknowledgement-status: ${RADPA_JIRA_REVIEW_ACKNOWLEDGEMENT_STATUS:منتظر تأیید کارشناس لایه یک پشتیبانی}
       clarification-status: ${RADPA_JIRA_REVIEW_CLARIFICATION_STATUS:منتظر مشتری}
+    notifications:
+      from: ${RADPA_JIRA_NOTIFICATION_FROM:}
   openai:
     enabled: ${RADPA_OPENAI_ENABLED:false}
     api-key: ${OPENAI_API_KEY:}

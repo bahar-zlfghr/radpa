@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 import com.sun.net.httpserver.HttpServer;
 import ir.riton.radpa.application.evidence.CaptureJiraEvidence;
 import ir.riton.radpa.application.JiraIntakeScheduler;
+import ir.riton.radpa.application.JiraEmailNotifications;
 import ir.riton.radpa.application.RadpaService;
 import ir.riton.radpa.integration.elastic.ErrorLogSearch;
 import java.net.InetSocketAddress;
@@ -97,6 +98,7 @@ class JiraInternalCommentTest {
         "Trace ID: 00000000000000000000000000000042",
         "10003", false, List.of(), URI.create(base + "/browse/RADPA-123"), "service_desk");
     var capture = mock(CaptureJiraEvidence.class);
+    var email = mock(JiraEmailNotifications.class);
     when(reader.provider()).thenReturn("atlassian");
     when(reader.configured()).thenReturn(true);
     when(reader.list(null)).thenReturn(new JiraReader.Page(List.of(summary), null));
@@ -108,13 +110,13 @@ class JiraInternalCommentTest {
     when(service.jiraLogPending(issue.id())).thenReturn(true, false);
 
     var manual = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(),
-        comments, capture, false, base);
+        comments, capture, email, false, base);
     manual.ready();
     manual.poll();
     verify(capture, never()).capture(summary.key(), issue.id());
 
     var automatic = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(),
-        comments, capture, true, base);
+        comments, capture, email, true, base);
     automatic.ready();
     automatic.poll();
     automatic.poll();

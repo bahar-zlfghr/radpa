@@ -74,6 +74,7 @@ class JiraReadIntegrationTest {
         .andExpect(jsonPath("$.project[0]").value("Demo"))
         .andExpect(jsonPath("$.type[1]").value("Task"))
         .andExpect(jsonPath("$.status[1]").value("Ready for delivery"))
+        .andExpect(jsonPath("$.priority[0]").value("High"))
         .andExpect(jsonPath("$.product[0]").value("محصول بدون تیکت"))
         .andExpect(jsonPath("$.customers[0]").value("باران"))
         .andExpect(jsonPath("$.customers.length()").value(1));
@@ -267,8 +268,10 @@ class JiraReadIntegrationTest {
             ? "{\"fields\":[" + field + "],\"startAt\":" + offset + ",\"total\":2}"
             : "{\"values\":[" + field + "],\"start\":" + offset + ",\"total\":2}";
       }
-      case "/cloud/rest/api/3/issue/createmeta/DEMO/issuetypes/10001",
-           "/cloud/rest/api/3/issue/createmeta/EMPTY/issuetypes/10001" -> "{\"fields\":[],\"total\":0}";
+      case "/cloud/rest/api/3/issue/createmeta/DEMO/issuetypes/10001" -> """
+          {"fields":[{"fieldId":"priority","allowedValues":[{"id":"2","name":"High"}]}],"total":1}
+          """;
+      case "/cloud/rest/api/3/issue/createmeta/EMPTY/issuetypes/10001" -> "{\"fields\":[],\"total\":0}";
       case "/dc/rest/api/2/issue/createmeta/DEMO/issuetypes/10001" -> "{\"values\":[],\"total\":0}";
       case "/cloud/rest/api/3/search/jql" -> uri.getQuery().contains("customfield_10042") ? """
           {"issues":[{"key":"DEMO-42","fields":{"summary":"Synthetic Jira issue","status":{"name":"Open"},

@@ -89,7 +89,10 @@ export function renderJiraDesk(desk, body, {esc, jiraMessage}) {
       <section class="ticket-list jira-desk" aria-labelledby="queue-title">
         <div class="list-head">
           <div class="queue-heading"><h2 id="queue-title">${label("listTitle")}</h2>
-            <button type="button" class="secondary" data-jira-refresh>${label("refresh")}</button></div>
+            <div class="actions">
+              ${desk.emailSettingsLabel ? `<button type="button" class="secondary" data-action="jira-email-settings">${esc(desk.emailSettingsLabel)}</button>` : ""}
+              <button type="button" class="secondary" data-jira-refresh>${label("refresh")}</button>
+            </div></div>
           <form id="jira-search-form" class="jira-search-form" aria-label="${label("searchLabel")}">
             ${jiraFields.map(name => `<label class="jira-search-field" for="jira-filter-${name}">
               <span>${label(filterLabels[name] ?? name)}</span>

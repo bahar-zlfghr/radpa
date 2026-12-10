@@ -116,6 +116,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     var statuses = new LinkedHashSet<String>();
     var products = new LinkedHashSet<String>();
     var customers = new LinkedHashSet<String>();
+    var priorities = new LinkedHashSet<String>();
     var fields = getDeskFields();
     var allowedValues = new HashMap<String, Set<String>>();
     if (!fields.product().isBlank()) allowedValues.put(fields.product(), products);
@@ -136,6 +137,10 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
         try {
           forEachPage(endpoint("issue", "createmeta", key, "issuetypes", typeId), "fields", field -> {
             String id = field.path("fieldId").asText(field.path("key").asText());
+            if ("priority".equals(id)) {
+              for (var option : field.path("allowedValues")) addAllowedOption(priorities, option);
+              return;
+            }
             var options = allowedValues.get(id);
             if (options != null && field.path("allowedValues").isArray()) {
               seenFields.add(id);
@@ -149,7 +154,8 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
       }
     }
     return new DeskOptions(List.copyOf(products), List.copyOf(customers), List.copyOf(types),
-        List.copyOf(projects), List.copyOf(statuses), complete && (types.isEmpty() || seenFields.size() == 2));
+        List.copyOf(projects), List.copyOf(statuses), List.copyOf(priorities),
+        complete && (types.isEmpty() || seenFields.size() == 2));
   }
 
   private List<JsonNode> deskProjects() {
@@ -222,13 +228,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
       if (desk == null) {
         issues.add(basic);
       } else {
-        var fields = item.path("fields");
-        var project = fields.path("project");
-        issues.add(new Summary(basic.key(), basic.title(), basic.status(),
-            display(fields.path(desk.product())), display(fields.path("priority")), display(fields.path("issuetype")),
-            project.path("name").asText(project.path("key").asText()), display(fields.path(desk.customers())),
-            labels(fields.path("labels")), browseUrl(basic.key()),
-            "done".equals(fields.path("status").path("statusCategory").path("key").asText())));
+        issues.add(deskSummary(basic, item.path("fields"), desk));
       }
     }
     String next = cloud ? result.path("nextPageToken").asText("") : "";
@@ -236,6 +236,15 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
       next = Long.toString((long) offset + issues.size());
     }
     return new Page(List.copyOf(issues), next.isBlank() || next.equals(cursor) ? null : next);
+  }
+
+  private Summary deskSummary(Summary basic, JsonNode fields, DeskFields desk) {
+    var project = fields.path("project");
+    return new Summary(basic.key(), basic.title(), basic.status(),
+        display(fields.path(desk.product())), display(fields.path("priority")), display(fields.path("issuetype")),
+        project.path("name").asText(project.path("key").asText()), display(fields.path(desk.customers())),
+        labels(fields.path("labels")), browseUrl(basic.key()),
+        "done".equals(fields.path("status").path("statusCategory").path("key").asText()));
   }
 
   private DeskFields getDeskFields() {
@@ -436,7 +445,21 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
 
   @Override
   public IntakeIssue readForIntake(String key) {
-    var issue = readIssue(key, "summary,status,description,reporter,project");
+    return readForIntake(key, false);
+  }
+
+  @Override
+  public IntakeIssue readForIntake(String key, boolean includeNotificationFields) {
+    DeskFields desk = null;
+    if (includeNotificationFields) {
+      try {
+        desk = getDeskFields();
+      } catch (ResponseStatusException ignored) {
+        // Optional notification metadata can be picked up on a subsequent intake poll.
+      }
+    }
+    var issue = readIssue(key, desk == null ? "summary,status,description,reporter,project"
+        : desk.query() + ",description,reporter,created");
     var fields = issue.path("fields");
     var status = fields.path("status");
     var reporter = actorId(fields.path("reporter"));
@@ -446,8 +469,18 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     boolean closed = "done".equals(status.path("statusCategory").path("key").asText());
     var replies = reporter.isBlank() ? List.<CustomerReply>of() : customerReplies(key, reporter, projectType);
     var summary = summary(issue);
+    if (desk != null) summary = deskSummary(summary, fields, desk);
+    String created = fields.path("created").asText();
+    Instant createdAt = Instant.EPOCH;
+    if (!created.isBlank()) {
+      try {
+        createdAt = commentTime(created);
+      } catch (ResponseStatusException ignored) {
+        // A missing or unreadable creation date excludes the ticket from notification.
+      }
+    }
     return new IntakeIssue(issueId, summary, text(fields.path("description")),
-        status.path("id").asText(), closed, replies, browseUrl(summary.key()), projectType);
+        status.path("id").asText(), closed, replies, browseUrl(summary.key()), projectType, createdAt);
   }
 
   private URI browseUrl(String key) {

@@ -66,6 +66,13 @@
   border-radius: 8px;
 }
 .jira-customer-message .field textarea { min-height: 78px; }
+.jira-email-filters {
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.jira-email-filters p { margin-block-start: 4px; }
 .desk-workflow {
   display: flex;
   flex-wrap: wrap;

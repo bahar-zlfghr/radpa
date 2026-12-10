@@ -60,7 +60,8 @@ public class LocalApiFilter extends OncePerRequestFilter {
             && "GET".equals(request.getMethod());
         boolean granted = needed != null && (snapshot.permissions().contains(needed)
             || (adminRead && snapshot.permissions().contains("USERS_MANAGE")));
-        if (!granted || PermissionCatalog.jiraReviewEndpoint(path) && !snapshot.permissions().contains("JIRA_READ")) {
+        boolean needsJiraAccess = PermissionCatalog.jiraReviewEndpoint(path) || path.equals("/api/jira-email/settings");
+        if (!granted || needsJiraAccess && !snapshot.permissions().contains("JIRA_READ")) {
           reject(response, 403, "برای این عملیات دسترسی ندارید.");
           return;
         }
@@ -72,6 +73,9 @@ public class LocalApiFilter extends OncePerRequestFilter {
   static boolean allowed(String path, String method, String role) {
     if (path.startsWith("/api/admin/")) return "SYSTEM_ADMIN".equals(role);
     if ("SYSTEM_ADMIN".equals(role)) return true;
+    if (path.equals("/api/jira-email/settings"))
+      return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
+          && Set.of("GET", "PUT").contains(method);
     if (Set.of("/api/integrations/jira/desk", "/api/integrations/jira/desk/options").contains(path))
       return "GET".equals(method) && Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role);
     if (path.startsWith("/api/integrations/jira/")) {

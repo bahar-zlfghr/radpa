@@ -12,6 +12,7 @@ const messages = new Map(Array.from($("#workspace-messages").content.querySelect
 const message = key => messages.get(key);
 const jiraMessage = key => message("jira-desk." + key);
 const reviewMessage = key => message("jira-review." + key);
+const emailMessage = key => message("jira-email." + key);
 const notificationDuration = 10_000;
 const htmlEntities = {
     '&': '&amp;',
@@ -383,7 +384,9 @@ function jiraRows() {
 
 function renderJiraInbox() {
     if (!jiraOpenKey) return renderJiraDesk({...deskState(), draft: jiraDraft,
-        options: jiraCatalog, optionStatus: jiraOptionStatus}, jiraRows(), deskHelpers);
+        options: jiraCatalog, optionStatus: jiraOptionStatus,
+        emailSettingsLabel: hasPermission(currentUser, "JIRA_READ") ? emailMessage("title") : ""
+    }, jiraRows(), deskHelpers);
     const ticket = deskTickets().find(t => t.key === jiraOpenKey);
     const issue = jiraListSource.issues.find(row => row.key === jiraOpenKey);
     const fallback = '<div class="detail-main"><h2>' + esc(issue?.title || jiraOpenKey) + '</h2>'
@@ -642,6 +645,37 @@ function modal(title, content, onSubmit) {
     d.showModal();
 }
 
+async function openJiraEmailSettings() {
+    const [{configured, preferences}, options] = await Promise.all([
+        api("GET", "/jira-email/settings"),
+        api("GET", "/integrations/jira/desk/options").catch(() => null)
+    ]);
+    const label = key => esc(emailMessage(key));
+    const fields = ["priority", "type", "product", "project", "customers"];
+    const data = `
+      ${configured ? "" : `<p class="notice">${label("unconfigured")}</p>`}
+      <label class="check"><input type="checkbox" name="enabled"${preferences.enabled ? " checked" : ""}>${label("enabled")}</label>
+      <label class="field">${label("recipient")}<input type="email" name="email" maxlength="254" dir="ltr" value="${esc(preferences.email)}"></label>
+      <label class="field">${label("subject")}<input name="subject" required maxlength="180" value="${esc(preferences.subject)}"></label>
+      <label class="field">${label("body")}<textarea name="body" required maxlength="4000" rows="4">${esc(preferences.body)}</textarea></label>
+      <p class="small">${label("variables")}</p>
+      <fieldset class="jira-email-filters">
+        <legend>${label("filters")}</legend>
+        <p class="small">${label("filterRule")}</p>
+        ${!options?.complete ? `<p class="notice">${label("optionsUnavailable")}</p>` : ""}
+        <div class="form-grid">${fields.map(name => `<label class="field">${esc(jiraMessage(name))}
+          <select name="${name}">${jiraOptionsMarkup(options?.[name] ?? [], preferences.filters[name], esc, jiraMessage)}</select>
+        </label>`).join("")}</div>
+      </fieldset>`;
+    modal(label("title"), data, async form => {
+        await api("PUT", "/jira-email/settings", {
+            enabled: form.has("enabled"), email: form.get("email"), subject: form.get("subject"), body: form.get("body"),
+            filters: Object.fromEntries(fields.map(name => [name, form.get(name)]))
+        });
+        toast(emailMessage("saved"));
+    });
+}
+
 const field = (name, label, type = 'text', value = '') => '<div class="field"><label for="f-' + name + '">' + label + '</label><input id="f-' + name + '" name="' + name + '" type="' + type + '" value="' + esc(value) + '"' + (['title'].includes(name) ? ' required maxlength="180"' : '') + '></div>';
 
 function newModal() {
@@ -845,6 +879,15 @@ document.addEventListener('click', async e => {
         }
         const button = e.target.closest('[data-action]'), action = button?.dataset.action;
         if (!action) return;
+        if (action === "jira-email-settings") {
+            button.disabled = true;
+            try {
+                await openJiraEmailSettings();
+            } finally {
+                button.disabled = false;
+            }
+            return;
+        }
         if (action === 'logout') {
             await api('POST', '/session/logout');
             location.replace('/login.html');

@@ -22,7 +22,7 @@ public interface JiraReader {
   }
   record Page(List<Summary> issues, String nextCursor) {}
   record DeskOptions(List<String> product, List<String> customers, List<String> type,
-                     List<String> project, List<String> status, boolean complete) {}
+                     List<String> project, List<String> status, List<String> priority, boolean complete) {}
   record Comment(String author, String created, String body) {}
   record Issue(Summary summary, String description, List<Comment> comments, int totalComments, boolean commentsAvailable, URI browseUrl) {}
 }
