@@ -37,7 +37,8 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 public final class JiraReviewController {
   private static final String PENDING = JiraReviewController.class.getName() + ".pending";
-  private static final String ACCESS = JiraReviewController.class.getName() + ".access";
+  private static final String ACCESS = JiraConnectedAccount.ACCESS;
+  private final JiraConnectedAccount connection;
   private static final String DRAFT = JiraReviewController.class.getName() + ".draft.";
   private final SecureRandom random = new SecureRandom();
   private final JiraReviewAuthorization authorization;
@@ -47,7 +48,8 @@ public final class JiraReviewController {
   private final ir.riton.radpa.application.JiraMessageCoordinator coordinator;
 
   public JiraReviewController(JiraReviewAuthorization authorization, JiraTicketReview review, RadpaService tickets,
-      JiraCustomerMessages messages) {
+      JiraCustomerMessages messages, JiraConnectedAccount connection) {
+    this.connection = connection;
     this.authorization = authorization;
     this.review = review;
     this.tickets = tickets;
@@ -212,24 +214,16 @@ public final class JiraReviewController {
     return (String) session.getAttribute(SessionController.USERNAME);
   }
 
-  public ir.riton.radpa.integration.jira.AtlassianJiraReader connectedReader(HttpServletRequest request) {
-    return authorization.reader(requireGrant(request.getSession(false)));
-  }
-
   private Grant requireGrant(HttpSession session) {
-    if (!configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, jiraReview("unavailable"));
-    var grant = grant(session);
-    if (grant == null) throw connectRequired();
-    return grant;
+    return connection.requireGrant(session);
   }
 
   private boolean configured() {
     return authorization.configured();
   }
 
-  private static Grant grant(HttpSession session) {
-    if (!signedIn(session) || !(session.getAttribute(ACCESS) instanceof Grant grant) || !grant.active()) return null;
-    return grant;
+  private Grant grant(HttpSession session) {
+    return connection.grant(session);
   }
 
   private static boolean signedIn(HttpSession session) {

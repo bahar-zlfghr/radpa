@@ -109,7 +109,7 @@ class JiraCustomerMessageFlowTest {
       session.setAttribute(SessionController.class.getName() + ".SIGNED_IN", true);
       session.setAttribute(SessionController.class.getName() + ".USERNAME", "analyst");
       session.setAttribute(JiraReviewController.class.getName() + ".access", grant);
-      var mvc = MockMvcBuilders.standaloneSetup(new JiraReviewController(auth, review, tickets, deliveries)).build();
+      var mvc = MockMvcBuilders.standaloneSetup(new JiraReviewController(auth, review, tickets, deliveries, new ir.riton.radpa.web.JiraConnectedAccount(auth))).build();
       var base = "/api/tickets/case-1/jira-review";
 
       var result = mvc.perform(post(base).session(session).contentType("application/json").content("{\"version\":0}"))
@@ -134,7 +134,7 @@ class JiraCustomerMessageFlowTest {
 
       // Reopening the case in another application instance recovers the pending transition from the database.
       var reopened = MockMvcBuilders.standaloneSetup(new JiraReviewController(auth, review, tickets,
-          new JiraCustomerMessages(new JdbcTemplate(source), "Review", "Waiting for customer"))).build();
+          new JiraCustomerMessages(new JdbcTemplate(source), "Review", "Waiting for customer"), new ir.riton.radpa.web.JiraConnectedAccount(auth))).build();
       reopened.perform(get(base + "/customer-message").session(session))
           .andExpect(status().isOk()).andExpect(jsonPath("$.message.status").value("SENT"));
       for (int attempt = 0; attempt < 2; attempt++) {

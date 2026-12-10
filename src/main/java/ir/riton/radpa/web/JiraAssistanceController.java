@@ -9,11 +9,11 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/api/jira-assistance")
 public final class JiraAssistanceController {
   private final JiraAssistancePolicies policies; private final JiraRecurringProposals recurring;
-  private final JiraReviewController connection;
-  @org.springframework.beans.factory.annotation.Autowired private JiraTrainingRules rules;
-  @org.springframework.beans.factory.annotation.Autowired private JiraTrainingSuggestions training;
-  public JiraAssistanceController(JiraAssistancePolicies policies,JiraRecurringProposals recurring,JiraReviewController connection) {
-    this.policies=policies;this.recurring=recurring;this.connection=connection;
+  private final JiraConnectedAccount connection;
+  private final JiraTrainingRules rules;
+  private final JiraTrainingSuggestions training;
+  public JiraAssistanceController(JiraAssistancePolicies policies,JiraRecurringProposals recurring,JiraConnectedAccount connection, JiraTrainingRules rules, JiraTrainingSuggestions training) {
+    this.rules=rules;this.training=training;this.policies=policies;this.recurring=recurring;this.connection=connection;
   }
   @GetMapping("/settings") JiraAssistancePolicies.Policy get(HttpServletRequest request){return policies.get(username(request));}
   @PutMapping("/settings") JiraAssistancePolicies.Policy save(@RequestBody JiraAssistancePolicies.Policy policy,HttpServletRequest request){

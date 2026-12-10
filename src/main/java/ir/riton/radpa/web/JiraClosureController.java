@@ -8,8 +8,8 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/jira-closure")
 public final class JiraClosureController {
-  private final JiraClosureReviews reviews;private final JiraReviewController connection;
-  public JiraClosureController(JiraClosureReviews reviews,JiraReviewController connection){this.reviews=reviews;this.connection=connection;}
+  private final JiraClosureReviews reviews;private final JiraConnectedAccount connection;
+  public JiraClosureController(JiraClosureReviews reviews,JiraConnectedAccount connection){this.reviews=reviews;this.connection=connection;}
   @GetMapping List<JiraClosureReviews.Review> list(HttpServletRequest request, @RequestParam(defaultValue="0") int offset){return reviews.list(username(request),offset);}
   @GetMapping("/pending") List<JiraClosureReviews.Review> pending(HttpServletRequest request){return reviews.pending(username(request));}
   @GetMapping("/template") JiraClosureReviews.Template template(){return reviews.template();}

@@ -24,7 +24,7 @@ class JiraReviewControllerTest {
     var review = mock(JiraTicketReview.class);
     var tickets = mock(RadpaService.class);
     var messages = mock(JiraCustomerMessages.class);
-    var controller = new JiraReviewController(authorization, review, tickets, messages);
+    var controller = new JiraReviewController(authorization, review, tickets, messages, new JiraConnectedAccount(authorization));
     var request = new MockHttpServletRequest();
     request.getSession().setAttribute(SessionController.SIGNED_IN, true);
     when(authorization.configured()).thenReturn(true);
