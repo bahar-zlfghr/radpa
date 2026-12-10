@@ -1,6 +1,8 @@
 package ir.riton.radpa.domain;
 
 import jakarta.persistence.*;
+import java.util.HashSet;
+import java.util.Set;
 
 @Entity
 @Table(name = "radpa_users")
@@ -15,6 +17,15 @@ public class UserAccount {
   @Enumerated(EnumType.STRING)
   @Column(nullable = false, length = 40)
   public RadpaRole role;
+
+  @ManyToMany(fetch = FetchType.EAGER)
+  @JoinTable(name = "radpa_user_roles",
+      joinColumns = @JoinColumn(name = "username"),
+      inverseJoinColumns = @JoinColumn(name = "role_id"))
+  public Set<AccessRole> roles = new HashSet<>();
+
+  @Column(name = "display_name", length = 160)
+  public String displayName;
 
   @Column(name = "created_by", nullable = false, length = 160)
   public String createdBy;

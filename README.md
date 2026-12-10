@@ -22,6 +22,8 @@ docker compose up --build -d
 
 این دستور Radpa، Elasticsearch، Kibana، APM Server و GitLab را بالا می‌آورد و دادهٔ ساختگی لاگ، تریس و متریک دمو را در Elasticsearch می‌سازد. تریس‌ها و متریک‌های APM از intake استاندارد Elastic وارد data streamهای APM می‌شوند. Jira و Oracle در این Compose نیستند؛ Radpa برای Jira وب از تنظیمات `.env` استفاده می‌کند. پورت‌ها فقط روی loopback سیستم میزبان منتشر می‌شوند. این رمزها فقط برای دمو روی سیستم محلی هستند؛ پیش از هر نوع انتشار باید تغییر کنند.
 
+با اجرای Compose، سرویس `issue-seed` فایل `initIssue.csv` را در شاخص `radpa-init-issues` وارد می‌کند. در Kibana به **Discover** بروید و نمای **Initial issue events** را انتخاب کنید. برای یافتن رخدادهای مرتبط، عبارت خطا را در فیلد `message` جست‌وجو کنید یا روی مقدار `trace.id` یک رخداد فیلتر بگذارید. این نما محدودیت زمانی پیش‌فرض ندارد. اجرای دوباره، رخدادهای دارای همان شاخص مبدأ و شناسه را به‌روزرسانی می‌کند.
+
 | سرویس | نشانی | ورود دمو |
 |---|---|---|
 | Radpa | <http://127.0.0.1:8781> | `sysadmin` / `sysadmin-demo-only` |
@@ -30,7 +32,7 @@ docker compose up --build -d
 | APM Server intake | <http://127.0.0.1:8200> | ارسال آزمایشی به `/intake/v2/events` |
 | GitLab | <http://127.0.0.1:8929> | رمز اولیه را از volume کانتینر بگیرید |
 
-چهار حساب دمو برای چهار نقش ثابت برنامه ساخته می‌شود: `sysadmin` / `sysadmin-demo-only` برای مدیر سیستم، `operator` / `operator-demo-only` برای اپراتور، `reviewer` / `reviewer-demo-only` برای بازبین دانش، و `publisher` / `publisher-demo-only` برای ناشر Jira. این کاربران نمونه فقط در دیتابیس خالی ساخته می‌شوند؛ تغییر متغیر رمز، رمز حساب موجود را عوض نمی‌کند. در صفحهٔ GitLab، رمز اولیهٔ مدیر را بلافاصله پس از نصب با `docker compose exec gitlab grep 'Password:' /etc/gitlab/initial_root_password` بخوانید؛ GitLab فایل رمز اولیه را پس از نخستین راه‌اندازی مجددی که از ۲۴ ساعت گذشته باشد حذف می‌کند. داده‌ها در volumeهای Docker نگه‌داری می‌شوند. `docker compose down` سرویس‌ها را متوقف می‌کند و داده‌ها را نگه می‌دارد؛ `docker compose down -v` volumeها و داده‌ها را حذف می‌کند.
+چهار حساب دمو با چهار نقش اولیه ساخته می‌شود: `sysadmin` / `sysadmin-demo-only` برای مدیر سیستم، `operator` / `operator-demo-only` برای اپراتور، `reviewer` / `reviewer-demo-only` برای بازبین دانش، و `publisher` / `publisher-demo-only` برای ناشر Jira. مدیر می‌تواند نقش‌های بیشتری با ترکیب دلخواه مجوزهای شناخته‌شده بسازد و به هر کاربر چند نقش بدهد. این کاربران نمونه فقط در دیتابیس خالی ساخته می‌شوند؛ تغییر متغیر رمز، رمز حساب موجود را عوض نمی‌کند. در صفحهٔ GitLab، رمز اولیهٔ مدیر را بلافاصله پس از نصب با `docker compose exec gitlab grep 'Password:' /etc/gitlab/initial_root_password` بخوانید؛ GitLab فایل رمز اولیه را پس از نخستین راه‌اندازی مجددی که از ۲۴ ساعت گذشته باشد حذف می‌کند. داده‌ها در volumeهای Docker نگه‌داری می‌شوند. `docker compose down` سرویس‌ها را متوقف می‌کند و داده‌ها را نگه می‌دارد؛ `docker compose down -v` volumeها و داده‌ها را حذف می‌کند.
 
 برای اجرای smoke test محلی، پس از بالا آمدن سرویس‌ها `./scripts/smoke-test.sh` را اجرا کنید. چک‌لیست دستی نقش‌ها و جریان Jira/Kibana در [راهنمای تستر](TESTING.md) است.
 
@@ -38,11 +40,11 @@ docker compose up --build -d
 
 در حالت محلی، ردپا هنگام راه‌اندازی حساب‌های اختیاری را از تنظیمات چهار نقش در بخش radpa.auth می‌سازد. برای ساخت حساب پیش‌فرض sysadmin، متغیر RADPA_SYSTEM_ADMIN_PASSWORD را تنظیم کنید. اگر حساب از قبل ساخته شده باشد، همان رمز قبلی معتبر است.
 
-مدیر سیستم می‌تواند از منوی **مدیریت کاربران** حساب جدید بسازد و نقش‌ها را تغییر دهد. حساب‌ها و هش رمزهای محلی طبق رفتار مدیریت کاربران در SQLite نگهداری می‌شوند.
+دارندهٔ مجوز `USERS_MANAGE` می‌تواند از منوی **مدیریت دسترسی** حساب محلی بسازد و نقش‌های کاربران را تغییر دهد. دارندهٔ `ROLES_MANAGE` می‌تواند نقش جدید بسازد و مجوزهای نقش‌های قابل ویرایش را تغییر دهد. نقش اولیهٔ `SYSTEM_ADMIN` برای جلوگیری از قطع کامل دسترسی مدیریت، قابل ویرایش نیست. نقش‌های هر کاربر و مجوزهای هر نقش در دیتابیس نگه‌داری می‌شوند و تغییر آن‌ها در درخواست بعدی اعمال می‌شود. حساب‌ها و هش رمزهای محلی نیز در SQLite نگه‌داری می‌شوند.
 
 ### ورود سازمانی
 
-حالت دمو از `local` استفاده می‌کند. در استقرار سازمانی `RADPA_AUTH_MODE=oidc` بگذارید و client ثبت‌شدهٔ `company` را با `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_COMPANY_CLIENT_ID`، `...CLIENT_SECRET`، `...SCOPE=openid,profile` و `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_COMPANY_ISSUER_URI` تنظیم کنید. claim گروه‌ها و نام گروه هر نقش از `RADPA_OIDC_GROUPS_CLAIM` و متغیرهای `RADPA_OIDC_GROUP_*` می‌آیند. هر کاربر سازمانی باید دقیقاً در یک گروه نقش ردپا باشد. IdP حساب‌ها و عضویت‌ها را مدیریت می‌کند و ردپا آن‌ها را به چهار نقش ثابت برنامه نگاشت می‌کند؛ در این حالت ساخت حساب و تغییر نقش از پنل هویت سازمان انجام می‌شود.
+حالت دمو از `local` استفاده می‌کند. در استقرار سازمانی `RADPA_AUTH_MODE=oidc` بگذارید و client ثبت‌شدهٔ `company` را با `SPRING_SECURITY_OAUTH2_CLIENT_REGISTRATION_COMPANY_CLIENT_ID`، `...CLIENT_SECRET`، `...SCOPE=openid,profile` و `SPRING_SECURITY_OAUTH2_CLIENT_PROVIDER_COMPANY_ISSUER_URI` تنظیم کنید. claim گروه‌ها و نام گروه‌های اولیه از `RADPA_OIDC_GROUPS_CLAIM` و متغیرهای `RADPA_OIDC_GROUP_*` می‌آیند. IdP هویت کاربر را تأیید می‌کند؛ ردپا حساب سازمانی را در نخستین ورود با نقش‌های متناظر گروه‌ها ثبت می‌کند و پس از آن نقش‌ها و مجوزها را از دیتابیس خود می‌خواند. در حالت سازمانی، ساخت حساب با رمز محلی غیرفعال است، اما مدیر دارای مجوز می‌تواند نقش‌های کاربران و مجوزهای نقش‌ها را در پنل ردپا مدیریت کند. ورود سازمانی واقعی باید با claimها و تنظیمات IdP همان محیط آزموده شود.
 
 برای اجرای فقط Radpa و اتصال به سرویس‌های از قبل موجود شرکت، `.env.company.example` را به `.env.company` کپی کنید، مقدارهای واقعی را در فایل محلی با دسترسی محدود بگذارید، سپس `docker compose --env-file .env.company -f compose.external.yaml up --build -d` را اجرا کنید. این Compose هیچ Elasticsearch، Kibana، Jira یا دیتابیس خارجی ایجاد نمی‌کند و فقط خود Radpa را اجرا می‌کند. برای برگشت، همان فرمان را با `down` اجرا کنید. پیش از اتصال واقعی، دسترسی‌های شبکه، OIDC redirect URI، مجوز read-only کلید Elasticsearch و JQL محدود به پروژه را با ادمین شرکت هماهنگ کنید. کامنت داخلی به Jira Service Management نیاز دارد؛ Jira Software به‌تنهایی این قابلیت را فراهم نمی‌کند.
 

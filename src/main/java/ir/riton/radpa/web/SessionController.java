@@ -1,11 +1,13 @@
 package ir.riton.radpa.web;
 
 import ir.riton.radpa.persistence.UserAccountRepository;
+import ir.riton.radpa.application.RbacService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,13 +26,24 @@ public class SessionController {
   private final UserAccountRepository users;
   private final PasswordEncoder passwords;
   private final String authMode;
+  private final RbacService rbac;
 
+  @Autowired
   public SessionController(
       UserAccountRepository users,
       PasswordEncoder passwords,
+      RbacService rbac,
       @Value("${radpa.auth.mode:local}") String authMode) {
     this.users = users;
     this.passwords = passwords;
+    this.rbac = rbac;
+    this.authMode = authMode;
+  }
+
+  public SessionController(UserAccountRepository users, PasswordEncoder passwords, String authMode) {
+    this.users = users;
+    this.passwords = passwords;
+    this.rbac = null;
     this.authMode = authMode;
   }
 
@@ -38,7 +51,14 @@ public class SessionController {
   Map<String, Object> status(HttpServletRequest request) {
     HttpSession session = request.getSession(false);
     boolean signedIn = session != null && Boolean.TRUE.equals(session.getAttribute(SIGNED_IN));
-    if (signedIn && !"oidc".equals(authMode)) {
+    RbacService.Snapshot snapshot = null;
+    if (signedIn && rbac != null) {
+      snapshot = rbac.snapshot((String) session.getAttribute(USERNAME));
+      if (snapshot == null) {
+        session.invalidate();
+        signedIn = false;
+      } else session.setAttribute(ROLE, snapshot.primaryRole());
+    } else if (signedIn && !"oidc".equals(authMode)) {
       String username = (String) session.getAttribute(USERNAME);
       var account = username == null ? null : users.findById(username).orElse(null);
       if (account == null) {
@@ -51,12 +71,15 @@ public class SessionController {
     return Map.of("configured", "oidc".equals(authMode) || users.count() > 0,
         "signedIn", signedIn,
         "username", signedIn ? session.getAttribute(USERNAME) : "",
+        "displayName", signedIn && snapshot != null ? snapshot.displayName() : signedIn ? session.getAttribute(USERNAME) : "",
         "role", signedIn ? session.getAttribute(ROLE) : "",
+        "roles", signedIn && snapshot != null ? snapshot.roles() : java.util.List.of(),
+        "permissions", signedIn && snapshot != null ? snapshot.permissions() : java.util.List.of(),
         "loginMode", authMode);
   }
 
   @PostMapping("/login")
-  ResponseEntity<Map<String, String>> login(@RequestBody Credentials credentials, HttpServletRequest request) {
+  ResponseEntity<Map<String, Object>> login(@RequestBody Credentials credentials, HttpServletRequest request) {
     if ("oidc".equals(authMode)) {
       return ResponseEntity.status(HttpStatus.FORBIDDEN)
           .body(Map.of("message", "برای ورود از حساب سازمانی استفاده کنید."));
@@ -68,6 +91,7 @@ public class SessionController {
     var account = credentials.username() == null ? null : users.findById(credentials.username()).orElse(null);
     String supplied = credentials.password();
     if (supplied == null || supplied.getBytes(StandardCharsets.UTF_8).length > 72 || account == null
+        || account.passwordHash.startsWith("!oidc-")
         || !passwords.matches(supplied, account.passwordHash)) {
       return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
           .body(Map.of("message", "نام کاربری یا رمز عبور درست نیست."));
@@ -76,8 +100,12 @@ public class SessionController {
     HttpSession session = request.getSession();
     session.setAttribute(SIGNED_IN, true);
     session.setAttribute(USERNAME, account.username);
-    session.setAttribute(ROLE, account.role.name());
-    return ResponseEntity.ok(Map.of("username", account.username, "role", account.role.name()));
+    RbacService.Snapshot snapshot = rbac == null ? null : rbac.snapshot(account.username);
+    String primary = snapshot == null ? account.role.name() : snapshot.primaryRole();
+    session.setAttribute(ROLE, primary);
+    return ResponseEntity.ok(Map.of("username", account.username, "role", primary,
+        "roles", snapshot == null ? java.util.List.of(primary) : snapshot.roles(),
+        "permissions", snapshot == null ? java.util.List.of() : snapshot.permissions()));
   }
 
   @PostMapping("/logout")

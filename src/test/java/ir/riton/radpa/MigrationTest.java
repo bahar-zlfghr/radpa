@@ -12,6 +12,69 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 
 class MigrationTest {
   @Test
+  void dynamicRbacMigrationPreservesExistingUserAndSeedsRoleMembership(
+      @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+    var url = "jdbc:sqlite:" + directory.resolve("rbac-upgrade.sqlite");
+    Flyway.configure().dataSource(url, null, null).locations("classpath:db/sqlite")
+        .target("5").load().migrate();
+    try (var connection = DriverManager.getConnection(url);
+        var statement = connection.createStatement()) {
+      statement.executeUpdate("""
+          insert into radpa_users(username,password_hash,role,created_by,created_at,updated_by,updated_at)
+          values('existing-user','existing-hash','KNOWLEDGE_REVIEWER','system',1,'system',1)
+          """);
+    }
+
+    Flyway.configure().dataSource(url, null, null).locations("classpath:db/sqlite").load().migrate();
+    try (var connection = DriverManager.getConnection(url);
+        var statement = connection.createStatement()) {
+      try (var row = statement.executeQuery("""
+          select u.password_hash, ur.role_id
+          from radpa_users u join radpa_user_roles ur on ur.username = u.username
+          where u.username = 'existing-user'
+          """)) {
+        assertThat(row.next()).isTrue();
+        assertThat(row.getString(1)).isEqualTo("existing-hash");
+        assertThat(row.getString(2)).isEqualTo("KNOWLEDGE_REVIEWER");
+        assertThat(row.next()).isFalse();
+      }
+      try (var row = statement.executeQuery("""
+          select count(*) from radpa_role_permissions
+          where role_id = 'KNOWLEDGE_REVIEWER' and permission_key = 'KNOWLEDGE_REVIEW'
+          """)) {
+        assertThat(row.next()).isTrue();
+        assertThat(row.getInt(1)).isEqualTo(1);
+      }
+      try (var row = statement.executeQuery("""
+          select count(*) from radpa_role_permissions
+          where role_id = 'OPERATOR' and permission_key = 'JIRA_READ'
+          """)) {
+        assertThat(row.next()).isTrue();
+        assertThat(row.getInt(1)).isEqualTo(1);
+      }
+    }
+  }
+
+  @Test
+  void operatorJiraReadIsAddedWithoutChangingTheDynamicRbacMigration(
+      @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+    var url = "jdbc:h2:mem:operator-jira-read-" + directory.getFileName() + ";DB_CLOSE_DELAY=-1";
+    Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
+        .target("10").load().migrate();
+    Flyway.configure().dataSource(url, "sa", "").locations("classpath:db/migration")
+        .load().migrate();
+    try (var connection = DriverManager.getConnection(url, "sa", "");
+        var statement = connection.createStatement();
+        var row = statement.executeQuery("""
+            select count(*) from radpa_role_permissions
+            where role_id = 'OPERATOR' and permission_key = 'JIRA_READ'
+            """)) {
+      assertThat(row.next()).isTrue();
+      assertThat(row.getInt(1)).isEqualTo(1);
+    }
+  }
+
+  @Test
   void jiraStorageMigrationKeepsWorkflowAndReplyIdsWithoutSourceText(
       @org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
     var url = "jdbc:sqlite:" + directory.resolve("jira-desk.sqlite");

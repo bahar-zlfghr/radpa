@@ -79,3 +79,20 @@ test("places the Radpa review icon next to the analyst's result action", () => {
     assert.match(actions ?? "", /data-action="resolve"[\s\S]*data-action="analyze"/);
     assert.match(actions, /aria-label="بررسی با ردپا".*title="بررسی با ردپا"/);
 });
+
+test("ticket read access never renders write actions", () => {
+    const readOnly = {...helpers, canWriteTicket: false};
+    const handling = {...ticket, phase: 'handling', humanStarted: true};
+    const view = renderTicket(handling, 'overview', readOnly);
+    assert.match(view, /data-tab="analysis"/);
+    assert.doesNotMatch(view, /data-action="resolve"|data-action="analyze"|data-action="reply"/);
+    const local = {...ticket, jira: false, phase: 'support'};
+    assert.doesNotMatch(renderTicket(local, 'comments', readOnly), /data-action="reply"/);
+});
+
+test("Jira review needs Jira access even when the analyst can write tickets", () => {
+    const active = {...ticket, phase: "handling", humanStarted: true};
+    const view = renderTicket(active, "overview", {...helpers, canWriteTicket: true, canReviewJira: false});
+    assert.match(view, /data-action="resolve"/);
+    assert.doesNotMatch(view, /data-action="analyze"/);
+});

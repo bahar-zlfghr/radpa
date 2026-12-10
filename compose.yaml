@@ -93,6 +93,19 @@ services:
         condition: service_started
     restart: "no"
 
+  issue-seed:
+    image: python:3.12-slim
+    command: ["python", "/seed/import-issues.py", "/seed/initIssue.csv"]
+    volumes:
+      - ./scripts/import-issues.py:/seed/import-issues.py:ro
+      - ./initIssue.csv:/seed/initIssue.csv:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+      kibana:
+        condition: service_healthy
+    restart: "no"
+
   kibana:
     image: docker.elastic.co/kibana/kibana:9.6.0
     restart: unless-stopped
