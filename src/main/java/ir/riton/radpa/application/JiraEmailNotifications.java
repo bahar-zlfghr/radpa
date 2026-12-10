@@ -137,11 +137,11 @@ public final class JiraEmailNotifications {
 
   private boolean claim(Delivery delivery) {
     return db.update("""
-        UPDATE jira_email_outbox SET delivery_status = 'SENDING'
+        UPDATE jira_email_outbox SET delivery_status = 'SENDING', attempted_at = ?
         WHERE username = ? AND issue_id = ? AND delivery_status = 'PENDING'
           AND EXISTS (SELECT 1 FROM jira_email_preferences
               WHERE username = ? AND configured_at = ? AND enabled = TRUE)
-        """, delivery.username(), delivery.issueId(), delivery.username(), delivery.configuredAt()) == 1;
+        """, System.currentTimeMillis(), delivery.username(), delivery.issueId(), delivery.username(), delivery.configuredAt()) == 1;
   }
 
   private int update(Delivery delivery, String previous, String status) {
@@ -182,8 +182,28 @@ public final class JiraEmailNotifications {
     return text.strip();
   }
 
+  public List<DeliveryView> deliveries(String username) {
+    return db.query("SELECT issue_id,recipient,subject,delivery_status FROM jira_email_outbox WHERE username=? "
+        + "ORDER BY configured_at DESC,issue_id LIMIT 100",(row,index)->new DeliveryView(row.getString(1),
+        row.getString(2),row.getString(3),row.getString(4)),username);
+  }
+
+  public void reconcile(String username,String issueId,boolean sent) {
+    int changed=db.update("""
+        UPDATE jira_email_outbox SET delivery_status=?,reconciled_by=?,reconciled_at=?
+        WHERE username=? AND issue_id=? AND delivery_status IN ('FAILED','SENDING')
+          AND (attempted_at IS NULL OR attempted_at < ?)
+        """,sent ? "CONFIRMED_SENT" : "ABANDONED",username,System.currentTimeMillis(),username,
+        issueId,System.currentTimeMillis()-60_000);
+    if (changed!=1) throw invalid("invalidPreferences");
+  }
+
+  public record DeliveryView(String issueId,String recipient,String subject,String status) {}
+
   private static String requiredText(String text, int limit) {
     if (text == null || text.isBlank() || text.length() > limit) throw invalid("invalidPreferences");
+    var placeholders=Pattern.compile("\\{[^{}]+}").matcher(text);
+    while (placeholders.find()) if (!VARIABLE.matcher(placeholders.group()).matches()) throw invalid("invalidPreferences");
     return text.strip();
   }
 

@@ -37,6 +37,9 @@ public final class PermissionCatalog {
     if (path.equals("/api/state") && method.equals("GET")) return "TICKETS_READ";
     if (path.matches("/api/tickets/[^/]+/jira") && method.equals("GET")) return "TICKETS_READ";
     if (jiraReviewMethod(path, method)) return "TICKETS_WRITE";
+    if (path.equals("/api/jira-desk/preferences") && Set.of("GET","PUT").contains(method)) return "JIRA_READ";
+    if (path.equals("/api/jira-email/deliveries") && method.equals("GET")
+        || path.matches("/api/jira-email/deliveries/[^/]+/reconcile") && method.equals("POST")) return "TICKETS_READ";
     if (path.equals("/api/jira-email/settings") && Set.of("GET", "PUT").contains(method)) return "TICKETS_READ";
     if (path.equals("/api/tickets") && method.equals("POST")) return "TICKETS_WRITE";
     if (path.matches("/api/tickets/[^/]+/(analyze|start|handover|reply|resolve)") && method.equals("POST")) return "TICKETS_WRITE";

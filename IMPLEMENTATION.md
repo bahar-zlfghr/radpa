@@ -51,3 +51,9 @@ Validation: full suite exposed one obsolete mock of the old one-argument intake 
 Support and development candidates are retrieved separately, statuses rechecked, and earlier Radpa review notes excluded from historical evidence. Similarity must include a contiguous quote found in the supplied candidate; invented/paraphrased fixes are omitted unless the resolution itself is present verbatim. Questions still come only from the verified workflow, not model suggestions. Real symmetric relates-to links use Jira's actual link-type ID, verify target visibility, and claim a durable receipt before POST. Ambiguous POSTs are reconciled by reading the actual link, never blindly repeated. Stale source reviews do not publish.
 
 Validation: 13 focused tests passed, including SQLite/H2 migrations, a synthetic real HTTP Issue Links request, no duplicates, uncertain outcome reconciliation, model schema and source evidence filtering. API references: https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-links/ and https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-link-types/
+
+## P3 verified
+
+Analyst-scoped dashboard filters persist on submitted searches and restore at login. Optional explicit Product/Customers custom-field IDs are checked against Jira metadata. Email settings show only the current analyst's delivery history, allow audited confirmation/abandonment of uncertain results without sending again, and validate template placeholders. Display filters do not pretend to be product authorization; existing RBAC/Jira permissions remain in effect. Existing new-ticket-only subscription semantics are documented.
+
+Validation: full Java suite 92 passed; 9 focused preference/isolation, email and Jira-read tests passed; all 23 frontend tests passed. No source-user email or integration credentials were introduced. Next: product-scoped recurring proposals with analyst-configurable approval/automatic creation.

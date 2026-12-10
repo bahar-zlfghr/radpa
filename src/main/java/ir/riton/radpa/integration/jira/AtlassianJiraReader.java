@@ -45,6 +45,8 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
   private final URI browseBase;
   private final RestClient client;
   private volatile DeskFields deskFields;
+  @org.springframework.beans.factory.annotation.Value("${radpa.jira.product-field:}") private String productField="";
+  @org.springframework.beans.factory.annotation.Value("${radpa.jira.customers-field:}") private String customersField="";
   private JiraWriteGuard writeGuard = new JiraWriteGuard(null, "");
 
   @org.springframework.beans.factory.annotation.Autowired
@@ -278,9 +280,17 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     if (cached != null && System.nanoTime() - cached.loadedAt() < Duration.ofMinutes(5).toNanos()) return cached;
     var fields = getJson(endpoint("field").build().toUri());
     if (!fields.isArray()) throw upstreamFailure();
-    var result = new DeskFields(customField(fields, "Product"), customField(fields, "Customers"), System.nanoTime());
+    var result = new DeskFields(configuredField(productField, fields, "Product"), configuredField(customersField, fields, "Customers"), System.nanoTime());
     deskFields = result;
     return result;
+  }
+
+  private static String configuredField(String configured,JsonNode fields,String name) {
+    if (configured.isBlank()) return customField(fields,name);
+    if (!configured.matches("customfield_[0-9]+") || StreamSupport.stream(fields.spliterator(),false)
+        .noneMatch(f->configured.equals(f.path("id").asText())))
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"نگاشت فیلد "+name+" در Jira معتبر نیست.");
+    return configured;
   }
 
   private static String customField(JsonNode fields, String name) {

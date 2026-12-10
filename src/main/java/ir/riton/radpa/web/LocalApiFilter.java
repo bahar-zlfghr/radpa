@@ -60,7 +60,7 @@ public class LocalApiFilter extends OncePerRequestFilter {
             && "GET".equals(request.getMethod());
         boolean granted = needed != null && (snapshot.permissions().contains(needed)
             || (adminRead && snapshot.permissions().contains("USERS_MANAGE")));
-        boolean needsJiraAccess = PermissionCatalog.jiraReviewEndpoint(path) || path.equals("/api/jira-email/settings");
+        boolean needsJiraAccess = PermissionCatalog.jiraReviewEndpoint(path) || path.startsWith("/api/jira-email/") || path.startsWith("/api/jira-desk/");
         if (!granted || needsJiraAccess && !snapshot.permissions().contains("JIRA_READ")) {
           reject(response, 403, "برای این عملیات دسترسی ندارید.");
           return;
