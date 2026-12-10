@@ -22,6 +22,8 @@ docker compose up --build -d
 
 این دستور Radpa، Elasticsearch، Kibana، APM Server و GitLab را بالا می‌آورد و دادهٔ ساختگی لاگ، تریس و متریک دمو را در Elasticsearch می‌سازد. تریس‌ها و متریک‌های APM از intake استاندارد Elastic وارد data streamهای APM می‌شوند. Jira و Oracle در این Compose نیستند؛ Radpa برای Jira وب از تنظیمات `.env` استفاده می‌کند. پورت‌ها فقط روی loopback سیستم میزبان منتشر می‌شوند. این رمزها فقط برای دمو روی سیستم محلی هستند؛ پیش از هر نوع انتشار باید تغییر کنند.
 
+با اجرای Compose، سرویس `issue-seed` فایل `initIssue.csv` را در شاخص `radpa-init-issues` وارد می‌کند. در Kibana به **Discover** بروید و نمای **Initial issue events** را انتخاب کنید. برای یافتن رخدادهای مرتبط، عبارت خطا را در فیلد `message` جست‌وجو کنید یا روی مقدار `trace.id` یک رخداد فیلتر بگذارید. این نما محدودیت زمانی پیش‌فرض ندارد. اجرای دوباره، رخدادهای دارای همان شاخص مبدأ و شناسه را به‌روزرسانی می‌کند.
+
 | سرویس | نشانی | ورود دمو |
 |---|---|---|
 | Radpa | <http://127.0.0.1:8781> | `sysadmin` / `sysadmin-demo-only` |
