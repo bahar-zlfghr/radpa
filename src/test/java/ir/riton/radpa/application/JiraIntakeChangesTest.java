@@ -1,0 +1,79 @@
+package ir.riton.radpa.application;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import ir.riton.radpa.domain.*;
+import ir.riton.radpa.integration.jira.JiraIntakeReader.*;
+import ir.riton.radpa.integration.jira.JiraReader.Summary;
+import ir.riton.radpa.persistence.*;
+import java.net.URI;
+import java.time.Instant;
+import java.util.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class JiraIntakeChangesTest {
+  TicketRepository tickets = mock(TicketRepository.class);
+  KnowledgeRepository knowledge = mock(KnowledgeRepository.class);
+  SettingsRepository settings = mock(SettingsRepository.class);
+  Ticket stored;
+  RadpaService service;
+
+  @BeforeEach void setup() {
+    when(settings.lockSettings()).thenReturn(Optional.of(new Settings()));
+    when(tickets.findByJiraIssueId("100")).thenAnswer(call -> Optional.ofNullable(stored));
+    when(tickets.save(any())).thenAnswer(call -> stored = call.getArgument(0));
+    var k = new Knowledge();
+    k.id = "evidence"; k.title = "خطای ذخیره پرونده"; k.problem = k.title;
+    k.verified = true; k.sourceQuote = "برای بررسی نمونه رخداد لازم بود.";
+    k.matchTerms = List.of("ذخیره پرونده"); k.requirements = List.of("sample");
+    when(knowledge.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(k));
+    service = new RadpaService(tickets, knowledge, settings, new ObjectMapper(),
+        mock(ImportGuardRepository.class), List.of(), "atlassian", true);
+  }
+
+  @Test void highestPriorityNeverWaitsForMissingInformation() {
+    service.receiveJira(issue("Highest", "", List.of()), false);
+    assertThat(stored.urgent).isTrue();
+    assertThat(stored.phase).isEqualTo("support");
+    assertThat(stored.deadline).isNull();
+    assertThat(stored.comments).isEmpty();
+  }
+
+  @Test void editsAndDeletedRepliesAreReevaluatedButIdenticalPollsAreNoOps() {
+    service.receiveJira(issue("Medium", "", List.of()), false);
+    assertThat(stored.phase).isEqualTo("waiting");
+    service.receiveJira(issue("Medium", "\nنمونه رخداد: synthetic", List.of()), false);
+    assertThat(stored.phase).isEqualTo("ready");
+    assertThat(stored.fields).containsEntry("sample", "synthetic");
+    int events = stored.events.size();
+    service.receiveJira(issue("Medium", "\nنمونه رخداد: synthetic", List.of()), false);
+    assertThat(stored.events).hasSize(events);
+    service.receiveJira(issue("Medium", "", List.of(new CustomerReply("reply", "user",
+        "نمونه رخداد: reply-value", Instant.EPOCH))), false);
+    assertThat(stored.fields).containsEntry("sample", "reply-value");
+    service.receiveJira(issue("Medium", "", List.of()), false);
+    assertThat(stored.fields).doesNotContainKey("sample");
+    assertThat(stored.phase).isEqualTo("waiting");
+  }
+
+  @Test void sourceEditsDoNotTakeOwnershipFromTheSpecialist() {
+    service.receiveJira(issue("Medium", "", List.of()), false);
+    new Workflow().start(stored, 1);
+    var comments = List.copyOf(stored.comments);
+    service.receiveJira(issue("Highest", "\nنمونه رخداد: changed", List.of()), false);
+    assertThat(stored.phase).isEqualTo("handling");
+    assertThat(stored.fields).isEmpty();
+    assertThat(stored.comments).isEqualTo(comments);
+    assertThat(stored.suggestions).isNotEmpty();
+  }
+
+  static IntakeIssue issue(String priority, String extra, List<CustomerReply> replies) {
+    var summary = new Summary("TEST-1", "خطای ذخیره پرونده", "Open", "", priority,
+        "Support", "", "", List.of(), URI.create("https://jira.example.test/browse/TEST-1"), false);
+    return new IntakeIssue("100", summary, "خطای ذخیره پرونده" + extra, "1", false,
+        replies, summary.browseUrl(), "service_desk");
+  }
+}

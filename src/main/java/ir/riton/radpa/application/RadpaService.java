@@ -3,6 +3,7 @@ package ir.riton.radpa.application;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.domain.*;
 import ir.riton.radpa.integration.jira.JiraIntakeReader;
+import ir.riton.radpa.integration.jira.JiraContent;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import ir.riton.radpa.persistence.*;
 import java.io.IOException;
@@ -29,6 +30,8 @@ public class RadpaService {
   private final Map<String, String> jiraTitles = new ConcurrentHashMap<>();
   private final JiraIntakeReader jiraReader;
   private final boolean jiraDesk;
+  @Value("${radpa.jira.urgent-priorities:Highest}")
+  private List<String> urgentPriorities = List.of("Highest");
 
   public RadpaService(
       TicketRepository t,
@@ -115,7 +118,7 @@ public class RadpaService {
     if (newTicket) {
       var product = JIRA_PRODUCT.matcher(issue.description());
       var module = product.find() ? limit(product.group(1).strip(), 100) : "نامشخص";
-      ticket = Ticket.create(issue.summary().key(), "", module, false, at);
+      ticket = Ticket.create(issue.summary().key(), "", module, urgent(issue), at);
       ticket.key = issue.summary().key();
       ticket.jiraIssueId = issue.id();
       ticket.audit("درخواست از جیرا دریافت شد.", at, "internal");
@@ -133,15 +136,26 @@ public class RadpaService {
 
     ticket.jiraTitle = issue.summary().title();
     ticket.jiraDescription = issue.description();
-    if (hasNewReply && !ticket.humanStarted) {
-      ExplicitFields.extract(ticket);
+    var fingerprint = JiraContent.fingerprint(issue);
+    boolean contentChanged = !fingerprint.equals(ticket.jiraContentHash);
+    if (contentChanged && !ticket.humanStarted) {
+      ticket.urgent = urgent(issue);
+      if (!issue.summary().product().isBlank()) ticket.module = limit(issue.summary().product(), 100);
+      // Rebuild from the current source, including edits and deleted replies. Never retain stale values.
+      ticket.fields.clear();
       var replyText = issue.replies().stream().map(JiraIntakeReader.CustomerReply::body)
           .collect(Collectors.joining("\n"));
-      ExplicitFields.extract(ticket.fields, replyText);
+      ExplicitFields.extract(ticket.fields, issue.description() + "\n" + replyText);
     }
-    if (newTicket || hasNewReply || started)
+    ticket.jiraContentHash = fingerprint;
+    if (newTicket || contentChanged || hasNewReply || started)
       workflow.analyze(ticket, knowledge.findAllByOrderByCreatedAtDesc(), s.waitMinutes, at);
     if (newTicket) tickets.save(ticket);
+  }
+
+  private boolean urgent(IntakeIssue issue) {
+    return urgentPriorities.stream().filter(value -> !value.isBlank())
+        .anyMatch(value -> value.strip().equalsIgnoreCase(issue.summary().priority()));
   }
 
   public IntakeIssue jiraContent(String id) {

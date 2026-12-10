@@ -30,6 +30,10 @@ public class Ticket {
   @Column(name = "jira_reply_ids")
   public Set<String> jiraReplyIds = new LinkedHashSet<>();
 
+  @JsonIgnore
+  @Column(name = "jira_content_hash", length = 64)
+  public String jiraContentHash;
+
   @Transient public String jiraTitle;
   @Transient @JsonIgnore public String jiraDescription;
 

@@ -466,7 +466,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
         // Optional notification metadata can be picked up on a subsequent intake poll.
       }
     }
-    var issue = readIssue(key, desk == null ? "summary,status,description,reporter,project"
+    var issue = readIssue(key, desk == null ? "summary,status,description,reporter,project,priority"
         : desk.query() + ",description,reporter,created");
     var fields = issue.path("fields");
     var status = fields.path("status");
@@ -603,7 +603,7 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     var fields = issue.path("fields");
     var status = fields.path("status");
     return new Summary(key, fields.path("summary").asText(), status.path("name").asText(),
-        "", "", display(fields.path("issuetype")), "", "", List.of(), null, closedCustomerMessageIssue(status));
+        "", display(fields.path("priority")), display(fields.path("issuetype")), "", "", List.of(), null, closedCustomerMessageIssue(status));
   }
 
   private static boolean validKey(String key) {
