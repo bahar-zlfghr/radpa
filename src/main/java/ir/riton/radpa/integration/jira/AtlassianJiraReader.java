@@ -428,6 +428,63 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
             .map(AtlassianJiraReader::jqlLiteral).collect(Collectors.joining(",")) + ")");
   }
 
+  public record RecurringSource(String id,String key,String title,String product,String customers,String project) {}
+
+  public List<RecurringSource> recurringSources(int days) {
+    if (days<1 || days>365) throw new IllegalArgumentException("Invalid window");
+    requireConfigured(); var desk=getDeskFields();
+    String scope=settings.jql().replaceFirst("(?is)(?:^|\\s+)order\\s+by\\s+.*$", "").strip();
+    String jql=(scope.isEmpty()?"":"("+scope+") AND ")+"created >= -"+days
+        +"d AND issuetype IN (\"Support\",\"Bug\") ORDER BY created ASC";
+    var result=new ArrayList<RecurringSource>(); String cursor=null; int start=0;
+    var visited=new java.util.HashSet<String>();
+    do {
+      var query=endpoint("search"); if(settings.apiVersion()==3) query.pathSegment("jql");
+      query.queryParam("jql","{jql}").queryParam("fields",desk.query()).queryParam("maxResults",100);
+      if(settings.apiVersion()==3 && cursor!=null) query.queryParam("nextPageToken","{cursor}");
+      if(settings.apiVersion()==2) query.queryParam("startAt",start);
+      var page=get(query.encode().buildAndExpand(Map.of("jql",jql,"cursor",cursor==null?"":cursor)).toUri());
+      var issues=array(page,"issues");
+      for(var item:issues) {
+        var summary=deskSummary(summary(item),item.path("fields"),desk);
+        String id=item.path("id").asText(); if(id.isBlank()) throw upstreamFailure();
+        if(!summary.product().isBlank()) result.add(new RecurringSource(id,summary.key(),summary.title(),
+            summary.product(),summary.customers(),summary.project()));
+      }
+      start+=issues.size();
+      cursor=settings.apiVersion()==3 ? page.path("nextPageToken").asText("")
+          : start<page.path("total").asInt(start)?Integer.toString(start):"";
+      if(!cursor.isBlank() && (!visited.add(cursor) || issues.isEmpty() || start>=500))
+        throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,"دامنه جست‌وجو بزرگ یا ناقص است؛ JQL را محدود کنید.");
+    } while(!cursor.isBlank());
+    return List.copyOf(result);
+  }
+
+  public String findIssueByLabel(String project,String label) {
+    String jql="project = "+jqlLiteral(project)+" AND labels = "+jqlLiteral(label);
+    var query=endpoint("search"); if(settings.apiVersion()==3) query.pathSegment("jql");
+    var page=get(query.queryParam("jql","{jql}").queryParam("fields","summary").queryParam("maxResults",2)
+        .encode().buildAndExpand(jql).toUri());
+    var issues=array(page,"issues");
+    if(issues.size()>1) throw new ResponseStatusException(HttpStatus.CONFLICT,"چند تسک برای یک پیشنهاد پیدا شد؛ بررسی انسانی لازم است.");
+    return issues.isEmpty()?null:issues.get(0).path("key").asText();
+  }
+
+  public String createImprovement(String project,String type,String product,List<String> keys,String label) {
+    if(!project.matches("[A-Z][A-Z0-9_]{0,62}") || type.isBlank() || type.length()>80)
+      throw new IllegalArgumentException("پروژه یا نوع تسک معتبر نیست.");
+    String description="پیشنهاد بررسی گزارش‌های پرتکرار؛ علت مشترک قطعی اعلام نشده است.\nمنابع: "+String.join("، ",keys);
+    Object body=settings.apiVersion()==3 ? Map.of("type","doc","version",1,"content",List.of(
+        Map.of("type","paragraph","content",List.of(Map.of("type","text","text",description))))) : description;
+    var response=client.post().uri(endpoint("issue").build().toUri()).contentType(MediaType.APPLICATION_JSON)
+        .body(Map.of("fields",Map.of("project",Map.of("key",project),"issuetype",Map.of("name",type),
+            "summary",("پیشنهاد بررسی تکرار مسئله در محصول "+product.substring(0,Math.min(180,product.length()))),
+            "description",body,"labels",List.of(label))))
+        .retrieve().body(JsonNode.class);
+    if(response==null || !validKey(response.path("key").asText())) throw upstreamFailure();
+    return response.path("key").asText();
+  }
+
   public boolean hasRelatesTo(String source, String target) {
     var issue = readIssue(source, "issuelinks");
     for (var link : issue.path("fields").path("issuelinks")) {

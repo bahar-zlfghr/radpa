@@ -105,6 +105,7 @@ public final class JiraReviewController {
     if (grant == null) throw connectRequired();
     var jira = authorization.reader(grant);
     var reference = tickets.jiraReference(id);
+    if (!review.configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, jiraReview("modelFailed"));
     JiraTicketReview.Analysis analysis;
     try {
       analysis = review.analyze(jira, reference);
@@ -211,6 +212,10 @@ public final class JiraReviewController {
     return (String) session.getAttribute(SessionController.USERNAME);
   }
 
+  public ir.riton.radpa.integration.jira.AtlassianJiraReader connectedReader(HttpServletRequest request) {
+    return authorization.reader(requireGrant(request.getSession(false)));
+  }
+
   private Grant requireGrant(HttpSession session) {
     if (!configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, jiraReview("unavailable"));
     var grant = grant(session);
@@ -219,7 +224,7 @@ public final class JiraReviewController {
   }
 
   private boolean configured() {
-    return authorization.configured() && review.configured();
+    return authorization.configured();
   }
 
   private static Grant grant(HttpSession session) {

@@ -26,6 +26,8 @@ public final class JiraAutomation {
     var actor = enabled && !username.isBlank() ? rbac.snapshot(username) : null;
     return actor != null && actor.permissions().containsAll(List.of("JIRA_READ", "TICKETS_WRITE", "JIRA_PUBLISH"));
   }
+  public String actor() { return enabled() ? username : null; }
+
   public void onIntake(AtlassianJiraReader jira, IntakeIssue issue) {
     if (!enabled() || issue.closed()) return;
     var local = tickets.findByJiraIssueId(issue.id()).orElse(null);

@@ -1,3 +1,4 @@
+import {openJiraAssistance} from "./jira-assistance.mjs";
 import {fieldLabels, phases} from './labels.mjs';
 import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog, jiraReviewConnectUrl, takeJiraReviewIntent} from "./jira.mjs";
 import {deskSelection, filterTickets, renderDesk, renderDeskFilters, renderJiraReview, renderRows, renderTicket} from "./desk.mjs";
@@ -177,7 +178,8 @@ const pages = {
 };
 
 const content = {
-    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge}),
+    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge})
+        + (hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE") ? '<section class="panel"><button class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button></section>' : ""),
     inbox: () => state.jiraDesk ? renderJiraInbox() : renderDesk(deskTickets(), deskState(), deskHelpers),
     knowledge: knowledgeView,
     evaluation: evaluationView,
@@ -953,6 +955,10 @@ document.addEventListener('click', async e => {
         if (!action) return;
         if (action === "analyze-jira-feature") {
             await analyzeJiraFeature(jiraOpenKey);
+            return;
+        }
+        if (action === "jira-assistance") {
+            await openJiraAssistance({api,esc,modal,toast});
             return;
         }
         if (action === "jira-email-settings") {
