@@ -143,6 +143,8 @@ public class RadpaService {
       if (!issue.summary().product().isBlank()) ticket.module = limit(issue.summary().product(), 100);
       // Rebuild from the current source, including edits and deleted replies. Never retain stale values.
       ticket.fields.clear();
+      ticket.deadline = null;
+      ticket.waitingSince = null;
       var replyText = issue.replies().stream().map(JiraIntakeReader.CustomerReply::body)
           .collect(Collectors.joining("\n"));
       ExplicitFields.extract(ticket.fields, issue.description() + "\n" + replyText);
@@ -178,6 +180,20 @@ public class RadpaService {
   }
 
   public record JiraReference(String key, String issueId) {}
+
+  @Transactional
+  public void confirmJiraClarification(String issueId, JiraCustomerMessages.WaitReceipt receipt) {
+    if (receipt == null) return;
+    var config = lock();
+    tickets.findByJiraIssueId(issueId).ifPresent(t -> {
+      if (t.humanStarted || t.urgent || t.followupClosed || !"waiting".equals(t.phase)
+          || !Objects.equals(t.jiraContentHash, receipt.contentHash())) return;
+      if (t.waitingSince != null && t.waitingSince >= receipt.postedAt()) return;
+      t.waitingSince = receipt.postedAt();
+      t.deadline = Math.addExact(receipt.postedAt(), config.waitMinutes * 60_000L);
+      t.audit("مهلت انتظار از ثبت موفق درخواست تکمیل اطلاعات در جیرا آغاز شد.", now(config), "internal");
+    });
+  }
 
   @Transactional(readOnly = true)
   public JiraTicketReview.Analysis groundedCustomerReview(String id, JiraTicketReview.Analysis analysis) {

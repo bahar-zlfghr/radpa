@@ -63,13 +63,17 @@ public final class JiraCustomerMessages {
 
   public Draft draft(String username, JiraTicketReview.Analysis analysis) {
     var issue = analysis.source();
-    if (issue.closed() || !"service_desk".equals(issue.projectType())
-        || analysis.readiness() == JiraTicketReview.Readiness.INSUFFICIENT_EVIDENCE) return null;
-    var kind = analysis.followUp().isBlank() ? Kind.ACKNOWLEDGEMENT : Kind.CLARIFICATION;
+    if (issue.closed() || !"service_desk".equals(issue.projectType())) return null;
+    boolean acknowledged = Boolean.TRUE.equals(db.queryForObject("""
+        SELECT COUNT(*) > 0 FROM jira_customer_message_delivery
+        WHERE issue_id = ? AND kind = 'ACKNOWLEDGEMENT' AND status = 'COMPLETE'
+        """, Boolean.class, issue.id()));
+    if (acknowledged && analysis.readiness() != JiraTicketReview.Readiness.INCOMPLETE) return null;
+    var kind = acknowledged ? Kind.CLARIFICATION : Kind.ACKNOWLEDGEMENT;
     var preferences = preferences(username);
     var policy = kind == Kind.CLARIFICATION ? preferences.clarification() : preferences.acknowledgement();
     var observedReply = latestReply(issue);
-    var replyId = kind == Kind.CLARIFICATION ? observedReply : "";
+    var replyId = kind == Kind.CLARIFICATION ? ir.riton.radpa.integration.jira.JiraContent.fingerprint(issue) : "";
     var target = kind == Kind.CLARIFICATION ? clarificationStatus : acknowledgementStatus;
     var body = kind == Kind.CLARIFICATION ? policy.template().replace("{question}", analysis.followUp()) : policy.template();
     return new Draft(UUID.randomUUID().toString(), new DeliveryKey(issue.id(), kind, replyId),
@@ -113,13 +117,13 @@ public final class JiraCustomerMessages {
     try {
       claimed = db.update("""
           INSERT INTO jira_customer_message_delivery
-            (issue_id, kind, reply_id, status, target_status, updated_at, active_issue_id, body_hash)
-          VALUES (?, ?, ?, 'POSTING', ?, ?, ?, ?)
+            (issue_id, kind, reply_id, status, target_status, updated_at, active_issue_id, body_hash, source_hash)
+          VALUES (?, ?, ?, 'POSTING', ?, ?, ?, ?, ?)
           ON CONFLICT (issue_id, kind, reply_id) DO UPDATE SET status = 'POSTING',
             target_status = excluded.target_status, updated_at = excluded.updated_at,
-            active_issue_id = excluded.active_issue_id, body_hash = excluded.body_hash
+            active_issue_id = excluded.active_issue_id, body_hash = excluded.body_hash, source_hash = excluded.source_hash
           WHERE jira_customer_message_delivery.status = 'REJECTED'
-          """, key.issueId(), key.kind().name(), key.replyId(), draft.target(), System.currentTimeMillis(), key.issueId(), ir.riton.radpa.integration.jira.JiraContent.bodyHash(outgoing));
+          """, key.issueId(), key.kind().name(), key.replyId(), draft.target(), System.currentTimeMillis(), key.issueId(), ir.riton.radpa.integration.jira.JiraContent.bodyHash(outgoing), draft.contentHash());
     } catch (DataIntegrityViolationException conflict) {
       var concurrent = current(key.issueId(), draft);
       if (concurrent.token() == null) return concurrent;
@@ -159,7 +163,7 @@ public final class JiraCustomerMessages {
     }
     db.update("""
         UPDATE jira_customer_message_delivery SET status = ?, active_issue_id = ?,
-          reconciled_by = ?, reconciled_comment_id = ?, updated_at = ?
+          reconciled_by = ?, reconciled_comment_id = ?, updated_at = ?, posted_at = COALESCE(posted_at, updated_at)
         WHERE issue_id = ? AND kind = ? AND reply_id = ? AND status = 'POSTING'
         """, abandon ? "ABANDONED" : "SENT", abandon ? null : reference.issueId(), username,
         abandon ? null : commentId, System.currentTimeMillis(), reference.issueId(),
@@ -206,11 +210,24 @@ public final class JiraCustomerMessages {
 
   private void update(DeliveryKey key, Status from, Status to) {
     db.update("""
-        UPDATE jira_customer_message_delivery SET status = ?, updated_at = ?, active_issue_id = ?
+        UPDATE jira_customer_message_delivery SET status = ?, updated_at = ?, active_issue_id = ?,
+          posted_at = CASE WHEN ? = 'SENT' THEN COALESCE(posted_at, ?) ELSE posted_at END
         WHERE issue_id = ? AND kind = ? AND reply_id = ? AND status = ?
-        """, to.name(), System.currentTimeMillis(), active(to) ? key.issueId() : null,
+        """, to.name(), System.currentTimeMillis(), active(to) ? key.issueId() : null, to.name(), System.currentTimeMillis(),
         key.issueId(), key.kind().name(), key.replyId(), from.name());
   }
+
+  public WaitReceipt latestClarification(String issueId) {
+    return db.query("""
+        SELECT source_hash, posted_at FROM jira_customer_message_delivery
+        WHERE issue_id = ? AND kind = 'CLARIFICATION' AND posted_at IS NOT NULL
+          AND status IN ('SENT', 'TRANSITIONING', 'COMPLETE')
+        ORDER BY posted_at DESC LIMIT 1
+        """, (row, index) -> new WaitReceipt(row.getString(1), row.getLong(2)), issueId)
+        .stream().findFirst().orElse(null);
+  }
+
+  public record WaitReceipt(String contentHash, long postedAt) {}
 
   private static boolean active(Status status) {
     return status == Status.POSTING || status == Status.SENT || status == Status.TRANSITIONING;

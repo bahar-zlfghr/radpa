@@ -84,6 +84,8 @@ class JiraCustomerMessageFlowTest {
       var source = new DriverManagerDataSource("jdbc:sqlite:" + temp.resolve("ticket.sqlite"));
       Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
       var deliveries = new JiraCustomerMessages(new JdbcTemplate(source), "Review", "Waiting for customer");
+      new JdbcTemplate(source).update("INSERT INTO jira_customer_message_delivery "
+          + "(issue_id,kind,reply_id,status,target_status,updated_at) VALUES ('10001','ACKNOWLEDGEMENT','','COMPLETE','Review',0)");
       var origin = "http://127.0.0.1:" + server.getAddress().getPort();
       var jira = new AtlassianJiraReader(new JiraProperties("atlassian", origin,
           "", 3, "project = TEST", "none", "", ""));

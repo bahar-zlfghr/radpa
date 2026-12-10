@@ -59,6 +59,24 @@ class JiraIntakeChangesTest {
     assertThat(stored.phase).isEqualTo("waiting");
   }
 
+  @Test void jiraTimerStartsAtSuccessfulClarificationAndResetsOnlyForFreshContent() {
+    service.receiveJira(issue("Medium", "", List.of()), false);
+    assertThat(stored.deadline).isNull();
+    String first = stored.jiraContentHash;
+    var receipt = new JiraCustomerMessages.WaitReceipt(first, 100_000);
+    service.confirmJiraClarification("100", receipt);
+    assertThat(stored.deadline).isEqualTo(100_000 + 30 * 60_000L);
+    int events = stored.events.size();
+    service.confirmJiraClarification("100", receipt);
+    assertThat(stored.events).hasSize(events);
+    service.receiveJira(issue("Medium", "توضیح تازه بدون نمونه", List.of()), false);
+    assertThat(stored.deadline).isNull();
+    service.confirmJiraClarification("100", receipt);
+    assertThat(stored.deadline).isNull();
+    service.confirmJiraClarification("100", new JiraCustomerMessages.WaitReceipt(stored.jiraContentHash, 200_000));
+    assertThat(stored.deadline).isEqualTo(200_000 + 30 * 60_000L);
+  }
+
   @Test void sourceEditsDoNotTakeOwnershipFromTheSpecialist() {
     service.receiveJira(issue("Medium", "", List.of()), false);
     new Workflow().start(stored, 1);

@@ -195,8 +195,8 @@ public class Workflow {
         t.audit("درخواست اطلاعات بر اساس سابقه مستند ثبت شد.", at, "comment");
       }
       if (!t.phase.equals("waiting")) {
-        t.waitingSince = at;
-        t.deadline = Math.addExact(at, waitMinutes * 60000L);
+        t.waitingSince = t.isJira() ? null : at;
+        t.deadline = t.isJira() ? null : Math.addExact(at, waitMinutes * 60000L);
         t.phase = "waiting";
         t.queue = "awaiting";
         t.audit("انتقال خودکار به انتظار تکمیل اطلاعات.", at, "transition");
@@ -269,6 +269,12 @@ public class Workflow {
             at,
             List.of()));
     t.fields.putAll(fields);
+    if (!t.humanStarted && !t.followupClosed && "waiting".equals(t.phase)) {
+      t.waitingSince = at;
+      t.deadline = null;
+      t.phase = "new";
+      t.requested.clear();
+    }
   }
 
   public Knowledge resolve(

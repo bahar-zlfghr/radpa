@@ -50,12 +50,12 @@ class WorkflowTest {
   }
 
   @Test
-  void partialReplyPreservesDeadlineAndCompleteIsSuggestionOnly() {
+  void partialReplyRestartsDeadlineAndCompleteIsSuggestionOnly() {
     analyze(at);
     long deadline = t.deadline;
     engine.reply(t, "", Map.of("username", "demo"), at + 1);
     analyze(at + 1);
-    assertThat(t.deadline).isEqualTo(deadline);
+    assertThat(t.deadline).isEqualTo(deadline + 1);
     engine.reply(t, "", Map.of("step", "ثبت"), at + 2);
     analyze(at + 2);
     assertThat(t.phase).isEqualTo("ready");

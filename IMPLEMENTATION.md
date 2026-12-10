@@ -33,3 +33,9 @@ Validation: JiraIntakeChangesTest, JiraReadIntegrationTest and MigrationTest: 13
 Shared write guard checks explicit local ownership and fresh live Jira status before public comments, internal review comments and transitions. Evidence publication also checks explicit local ownership. Customer questions use verified local workflow requirements rather than a second ungrounded model call; unknown evidence is distinct from complete information. Draft freshness includes full effective source content. Ambiguous POST receipts can be reconciled against an exact public comment, with analyst identity recorded and no resend; active transition ownership remains reserved.
 
 Validation: full Java suite after guard/readiness changes: 84 passed; after reconciliation: 12 focused Java tests passed, including SQLite/H2 migrations and uncertain delivery, and all 23 frontend tests passed. P0b changes reviewed with `git diff --check`.
+
+## P1a verified
+
+Confirmed acknowledgement-first sequencing is implemented for both automatic policies and analyst approval. Acknowledgement means receipt, never inferred completeness. Follow-ups are keyed by effective content so partial replies and edits can receive a new grounded request. Jira wait timers start only after a confirmed clarification POST; pending/failed sends do not start them. Fresh partial content clears the old timer; replaying the same receipt does not reset it. The local demo also resets after partial replies, following the user's new decision.
+
+Validation: full Java suite 87 passed, followed by 19 focused tests including explicit acknowledgement-before-clarification ordering, replay suppression, stale receipt rejection and timer restart. No live writes. Next: durable webhook inbox and background coordinator.

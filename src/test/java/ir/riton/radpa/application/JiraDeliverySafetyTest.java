@@ -25,6 +25,8 @@ class JiraDeliverySafetyTest {
     var issue = JiraIntakeChangesTest.issue("Medium", "", List.of());
     var analysis = new JiraTicketReview.Analysis(issue, "summary", "سؤال مستند", List.of(), "revision",
         false, JiraTicketReview.Readiness.INCOMPLETE);
+    db.update("INSERT INTO jira_customer_message_delivery "
+        + "(issue_id,kind,reply_id,status,target_status,updated_at) VALUES ('100','ACKNOWLEDGEMENT','','COMPLETE','Review',0)");
     var draft = messages.draft("analyst", analysis);
     var jira = mock(AtlassianJiraReader.class);
     when(jira.reviewIssue("TEST-1")).thenReturn(new AtlassianJiraReader.ReviewIssue(issue, List.of()));
@@ -42,17 +44,47 @@ class JiraDeliverySafetyTest {
     assertThat(messages.reconcile(jira, reference, "analyst", "77", false).status())
         .isEqualTo(JiraCustomerMessages.Status.SENT);
     verify(jira, times(1)).publishCustomerMessage(anyString(), anyString());
-    assertThat(db.queryForObject("SELECT reconciled_by FROM jira_customer_message_delivery", String.class))
+    assertThat(db.queryForObject("SELECT reconciled_by FROM jira_customer_message_delivery WHERE kind = 'CLARIFICATION'", String.class))
         .isEqualTo("analyst");
   }
 
-  @Test void insufficientEvidenceNeverCreatesAnAcknowledgementFromAnEmptyQuestion(@TempDir Path temp) {
+  @Test void insufficientEvidenceAllowsOnlyReceiptAcknowledgementNotAGuessedClarification(@TempDir Path temp) {
     var source = new DriverManagerDataSource("jdbc:sqlite:" + temp.resolve("draft.sqlite"));
     Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
     var messages = new JiraCustomerMessages(new JdbcTemplate(source), "Review", "Waiting");
     var issue = JiraIntakeChangesTest.issue("Medium", "", List.of());
-    assertThat(messages.draft("analyst", new JiraTicketReview.Analysis(issue, "summary", "", List.of(), "r")))
-        .isNull();
+    var analysis = new JiraTicketReview.Analysis(issue, "summary", "", List.of(), "r");
+    assertThat(messages.draft("analyst", analysis).key().kind()).isEqualTo(JiraCustomerMessages.Kind.ACKNOWLEDGEMENT);
+    new JdbcTemplate(source).update("INSERT INTO jira_customer_message_delivery "
+        + "(issue_id,kind,reply_id,status,target_status,updated_at) VALUES ('100','ACKNOWLEDGEMENT','','COMPLETE','Review',0)");
+    assertThat(messages.draft("analyst", analysis)).isNull();
+  }
+
+  @Test void automaticAcknowledgementPrecedesClarificationAndReplaysSendNeither(@TempDir Path temp) {
+    var source = new DriverManagerDataSource("jdbc:sqlite:" + temp.resolve("sequence.sqlite"));
+    Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
+    var db = new JdbcTemplate(source);
+    var messages = new JiraCustomerMessages(db, "Review", "Waiting");
+    messages.savePreferences("analyst", new JiraCustomerMessages.Preferences(
+        new JiraCustomerMessages.Policy(JiraCustomerMessages.Mode.AUTOMATIC, "در دست بررسی است."),
+        new JiraCustomerMessages.Policy(JiraCustomerMessages.Mode.AUTOMATIC, "لطفاً {question}")));
+    var issue = JiraIntakeChangesTest.issue("Medium", "", List.of());
+    var analysis = new JiraTicketReview.Analysis(issue, "summary", "نمونه را اعلام کنید.", List.of(), "r",
+        false, JiraTicketReview.Readiness.INCOMPLETE);
+    var jira = mock(AtlassianJiraReader.class);
+    when(jira.reviewIssue("TEST-1")).thenReturn(new AtlassianJiraReader.ReviewIssue(issue, List.of()));
+    when(jira.publishCustomerMessage(anyString(), anyString())).thenReturn(true);
+    var tickets = mock(RadpaService.class);
+    var coordinator = new JiraMessageCoordinator(tickets, messages);
+    assertThat(coordinator.advance(jira, "analyst", "local", analysis).message().status())
+        .isEqualTo(JiraCustomerMessages.Status.COMPLETE);
+    var order = inOrder(jira);
+    order.verify(jira).publishCustomerMessage("TEST-1", "در دست بررسی است.");
+    order.verify(jira).transitionCustomerMessage("TEST-1", "100", "Review");
+    order.verify(jira).publishCustomerMessage("TEST-1", "لطفاً نمونه را اعلام کنید.");
+    assertThat(messages.latestClarification("100").postedAt()).isPositive();
+    coordinator.advance(jira, "analyst", "local", analysis);
+    verify(jira, times(2)).publishCustomerMessage(anyString(), anyString());
   }
 
   @Test void explicitStartAndLiveHumanStatusesBothBlockWrites() {

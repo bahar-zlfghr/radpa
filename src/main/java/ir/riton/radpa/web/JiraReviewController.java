@@ -44,6 +44,7 @@ public final class JiraReviewController {
   private final JiraTicketReview review;
   private final RadpaService tickets;
   private final JiraCustomerMessages messages;
+  private final ir.riton.radpa.application.JiraMessageCoordinator coordinator;
 
   public JiraReviewController(JiraReviewAuthorization authorization, JiraTicketReview review, RadpaService tickets,
       JiraCustomerMessages messages) {
@@ -51,6 +52,7 @@ public final class JiraReviewController {
     this.review = review;
     this.tickets = tickets;
     this.messages = messages;
+    coordinator = new ir.riton.radpa.application.JiraMessageCoordinator(tickets, messages);
   }
 
   @GetMapping("/api/jira-review/session")
@@ -115,17 +117,9 @@ public final class JiraReviewController {
         List.of(), "support", analysis.source());
     analysis = tickets.groundedCustomerReview(id, analysis);
     boolean published = review.publish(jira, analysis);
-    var draft = messages.draft(username(session), analysis);
-    session.setAttribute(DRAFT + id, draft);
-    var customerMessage = messages.current(reference.issueId(), draft);
-    if (draft != null && draft.mode() == JiraCustomerMessages.Mode.AUTOMATIC && customerMessage.token() != null) {
-      try {
-        customerMessage = messages.send(jira, reference.key(), draft, true, draft.body());
-      } catch (ResponseStatusException | RestClientException failure) {
-        customerMessage = new Message(customerMessage.kind(), JiraCustomerMessages.Status.REJECTED,
-            customerMessage.target(), customerMessage.token(), customerMessage.body());
-      }
-    }
+    var outcome = coordinator.advance(jira, username(session), id, analysis);
+    session.setAttribute(DRAFT + id, outcome.draft());
+    var customerMessage = outcome.message();
     return new Result(tickets.snapshot(), analysis.summary(), analysis.followUp(), analysis.similar(),
         published, customerMessage, false);
   }
@@ -185,6 +179,16 @@ public final class JiraReviewController {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST, jiraReview("staleDraft"));
       jira.customerMessageIssue(reference.key(), reference.issueId());
       result = messages.send(jira, reference.key(), draft, false, command.body());
+    }
+    coordinator.synchronize(reference.issueId());
+    if (result != null && result.status() == JiraCustomerMessages.Status.COMPLETE
+        && result.kind() == JiraCustomerMessages.Kind.ACKNOWLEDGEMENT) {
+      var source = jira.reviewIssue(reference.key()).issue();
+      var analysis = tickets.groundedCustomerReview(id,
+          new JiraTicketReview.Analysis(source, "", "", List.of(), ""));
+      var next = coordinator.advance(jira, username(session), id, analysis);
+      session.setAttribute(DRAFT + id, next.draft());
+      result = next.message();
     }
     return new MessageResult(result);
   }
