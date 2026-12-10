@@ -14,5 +14,19 @@ services:
     volumes:
       - ./scripts/failure-rate-tasks.py:/worker.py:ro
       - rate-state:/state
+  recurring-monitor:
+    image: python:3.13-slim
+    command: ["python", "-u", "/worker.py", "--watch", "--execute"]
+    restart: unless-stopped
+    environment:
+      RADPA_JIRA_BASE_URL: ${RADPA_JIRA_BASE_URL}
+      JIRA_EMAIL: ${JIRA_EMAIL}
+      JIRA_API_TOKEN: ${JIRA_API_TOKEN}
+      RADPA_RECURRING_DB: /state/recurring.sqlite
+    volumes:
+      - ./scripts/recurring_tickets.py:/worker.py:ro
+      - recurring-state:/state
+
 volumes:
   rate-state:
+  recurring-state:
