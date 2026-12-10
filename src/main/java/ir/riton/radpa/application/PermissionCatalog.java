@@ -38,7 +38,7 @@ public final class PermissionCatalog {
     if (path.matches("/api/tickets/[^/]+/jira") && method.equals("GET")) return "TICKETS_READ";
     if (jiraReviewMethod(path, method)) return "TICKETS_WRITE";
     if (path.equals("/api/jira-closure/template") && method.equals("PUT")) return "KNOWLEDGE_REVIEW";
-    if (Set.of("/api/jira-closure","/api/jira-closure/template").contains(path) && method.equals("GET")) return "JIRA_READ";
+    if (Set.of("/api/jira-closure","/api/jira-closure/template","/api/jira-closure/pending").contains(path) && method.equals("GET")) return "JIRA_READ";
     if (path.matches("/api/jira-closure/[^/]+/(claim|submit|publish)") && method.equals("POST")
         || path.matches("/api/jira-closure/[^/]+/draft") && method.equals("PUT")) return "TICKETS_WRITE";
     if (path.equals("/api/jira-assistance/training-rules") && method.equals("POST")

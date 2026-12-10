@@ -58,11 +58,22 @@ class DynamicRbacIntegrationTest {
     var viewer=login("jira-feature-view","viewer-integration");
     mvc.perform(get("/api/jira-assistance/settings").session(viewer)).andExpect(status().isOk());
     mvc.perform(get("/api/jira-closure").session(viewer)).andExpect(status().isOk());
+    mvc.perform(get("/api/jira-closure/pending").param("offset","0").session(viewer))
+        .andExpect(status().isOk()).andExpect(content().json("[]"));
+    mvc.perform(get("/api/jira-closure/pending").param("offset","100").session(viewer))
+        .andExpect(status().isOk());
+    mvc.perform(get("/api/jira-closure/pending")).andExpect(status().isUnauthorized());
+    mvc.perform(get("/api/jira-closure/unknown").session(viewer)).andExpect(status().isForbidden());
+    mvc.perform(post("/api/jira-closure/pending").session(viewer).header("X-Radpa-Client","mvp"))
+        .andExpect(status().isForbidden());
     mvc.perform(put("/api/jira-assistance/settings").session(viewer).header("X-Radpa-Client","mvp")
         .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
     mvc.perform(post("/api/jira-assistance/training-rules").session(viewer).header("X-Radpa-Client","mvp")
         .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
     mvc.perform(get("/api/jira-email/deliveries").session(viewer)).andExpect(status().isForbidden());
+    rbac.updateRole("JIRA_FEATURE_VIEW","مشاهدهٔ جیرا",java.util.Set.of(),"sysadmin");
+    mvc.perform(get("/api/jira-closure/pending").param("offset","0").session(viewer))
+        .andExpect(status().isForbidden());
     mvc.perform(get("/api/jira-closure")).andExpect(status().isUnauthorized());
     mvc.perform(put("/api/jira-desk/preferences").session(viewer).contentType(MediaType.APPLICATION_JSON).content("{}"))
         .andExpect(status().isForbidden());
