@@ -62,7 +62,7 @@ class OpenAiDraftTest {
     var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
     var current = new ReviewContext("QA-1", "Saving fails", "Invoice save fails", List.of("Fails after approval"));
     var candidate = new ReviewContext("QA-2", "Invoice save", "Saving fails after approval", List.of());
-    var match = new RelatedIssue("QA-2", "خطا بعد از تأیید فاکتور رخ می‌دهد.", "");
+    var match = new RelatedIssue("QA-2", "خطا بعد از تأیید فاکتور رخ می‌دهد.", "", "Saving fails after approval");
     doAnswer(call -> {
       var request = json.valueToTree(call.getArgument(0, Map.class));
       var input = json.readTree(request.path("input").asText());
@@ -71,7 +71,7 @@ class OpenAiDraftTest {
       assertThat(request.at("/text/format/schema/required").toString())
           .isEqualTo("[\"summary\",\"followUp\",\"similar\"]");
       assertThat(request.at("/text/format/schema/properties/similar/items/required").toString())
-          .isEqualTo("[\"key\",\"reason\",\"resolution\"]");
+          .isEqualTo("[\"key\",\"reason\",\"resolution\",\"sourceQuote\"]");
       assertThat(request.path("instructions").asText()).contains("in \"similar\"", "Set \"resolution\" to an empty string")
           .doesNotContain("similarTickets");
       return modelResponse(Map.of("summary", "ذخیرهٔ فاکتور پس از تأیید خطا می‌دهد.", "followUp", "",

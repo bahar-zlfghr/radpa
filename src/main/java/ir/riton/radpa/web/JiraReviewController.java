@@ -116,7 +116,7 @@ public final class JiraReviewController {
     tickets.command(id, command.version(), "analyze", null, null, null, null,
         List.of(), "support", analysis.source());
     analysis = tickets.groundedCustomerReview(id, analysis);
-    boolean published = review.publish(jira, analysis);
+    boolean published = review.publish(jira, analysis, username(session));
     var outcome = coordinator.advance(jira, username(session), id, analysis);
     session.setAttribute(DRAFT + id, outcome.draft());
     var customerMessage = outcome.message();

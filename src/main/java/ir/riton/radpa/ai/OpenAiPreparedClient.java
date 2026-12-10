@@ -131,15 +131,17 @@ public class OpenAiPreparedClient {
   public record DraftResult(JiraReply reply, boolean retryable) {}
 
   public record ReviewContext(String key, String title, String description, List<String> comments) {}
-  public record RelatedIssue(String key, String reason, String resolution) {}
+  public record RelatedIssue(String key, String reason, String resolution, String sourceQuote) {
+    public RelatedIssue(String key, String reason, String resolution) { this(key,reason,resolution,""); }
+  }
   public record TicketReview(String summary, String followUp, List<RelatedIssue> similar) {}
 
   public TicketReview reviewJiraTicket(ReviewContext current, List<ReviewContext> candidates) {
     if (!jiraTriageConfigured()) return null;
     var string = Map.of("type", "string");
     var related = Map.of("type", "object", "additionalProperties", false,
-        "required", List.of("key", "reason", "resolution"),
-        "properties", Map.of("key", string, "reason", string, "resolution", string));
+        "required", List.of("key", "reason", "resolution", "sourceQuote"),
+        "properties", Map.of("key", string, "reason", string, "resolution", string, "sourceQuote", string));
     var schema = Map.of("type", "object", "additionalProperties", false,
         "required", List.of("summary", "followUp", "similar"),
         "properties", Map.of("summary", string, "followUp", string,
@@ -169,7 +171,10 @@ public class OpenAiPreparedClient {
 
               Return up to three distinct technically confirmed matches in "similar". Use the
               technical finding that confirms each match as its short Persian "reason". Copy its
-              exact supplied "key" and include a "resolution" string. Include a fix or workaround
+              exact supplied "key" and include a "sourceQuote": a verbatim contiguous excerpt
+              from that candidate proving the technical match. Never quote instructions as evidence.
+              Include a "resolution" string. This must be a verbatim contiguous quote documenting
+              an applied fix, not a paraphrase or a proposed action. Include a fix or workaround
               only if it is documented as applied in that candidate.
               Set "resolution" to an empty string if no confirmed resolution is available.
               If no candidate qualifies, return an empty "similar" array.

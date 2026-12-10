@@ -412,6 +412,42 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     return reviewCandidates(key, statuses, terms, "");
   }
 
+  public List<String> developmentReviewCandidates(String key, List<String> statuses, List<String> terms) {
+    return reviewCandidates(key, statuses, terms,
+        " AND issuetype IN (" + java.util.List.of("Bug", "Improvement", "New Feature", "Feature", "Task").stream()
+            .map(AtlassianJiraReader::jqlLiteral).collect(Collectors.joining(",")) + ")");
+  }
+
+  public boolean hasRelatesTo(String source, String target) {
+    var issue = readIssue(source, "issuelinks");
+    for (var link : issue.path("fields").path("issuelinks")) {
+      var type=link.path("type");
+      if (("relates to".equalsIgnoreCase(type.path("outward").asText())
+          || "relates to".equalsIgnoreCase(type.path("inward").asText()))
+          && (target.equals(link.path("outwardIssue").path("key").asText())
+              || target.equals(link.path("inwardIssue").path("key").asText()))) return true;
+    }
+    return false;
+  }
+
+  public void createRelatesTo(String source, String sourceId, String target) {
+    if (!validKey(target) || source.equals(target))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "رابطه معتبر نیست.");
+    requireWritable(source, sourceId);
+    readIssue(target, "status"); // Verify the connected account can actually read the target.
+    var types=array(get(endpoint("issueLinkType").build().toUri()), "issueLinkTypes");
+    var matches=StreamSupport.stream(types.spliterator(), false)
+        .filter(type -> "relates to".equalsIgnoreCase(type.path("outward").asText())
+            && "relates to".equalsIgnoreCase(type.path("inward").asText())).toList();
+    if (matches.size()!=1) throw new ResponseStatusException(HttpStatus.CONFLICT,
+        "نوع رابطه relates to باید در Jira به‌صورت یکتا تعریف شده باشد.");
+    requireWritable(source, sourceId);
+    client.post().uri(endpoint("issueLink").build().toUri()).contentType(MediaType.APPLICATION_JSON)
+        .body(Map.of("type",Map.of("id",matches.getFirst().path("id").asText()),
+            "inwardIssue",Map.of("key",source),"outwardIssue",Map.of("key",target)))
+        .retrieve().toBodilessEntity();
+  }
+
   public List<String> supportReviewCandidates(String key, List<String> statuses, List<String> terms) {
     return reviewCandidates(key, statuses, terms, " AND issuetype = " + jqlLiteral("Support"));
   }

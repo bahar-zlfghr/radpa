@@ -25,7 +25,7 @@ class JiraTicketReviewTest {
     var jira = mock(AtlassianJiraReader.class);
     var review = new JiraTicketReview(ai, new ObjectMapper(), "Closed,Customer Delivery");
     when(jira.reviewIssue("MAIN-1")).thenReturn(issue("MAIN-1", "101", "Open", "Remaining public reply"));
-    when(jira.reviewCandidates(eq("MAIN-1"), eq(List.of("Closed", "Customer Delivery")), anyList()))
+    when(jira.supportReviewCandidates(eq("MAIN-1"), eq(List.of("Closed", "Customer Delivery")), anyList()))
         .thenReturn(List.of("OTHER-2", "OTHER-3"));
     when(jira.reviewIssue("OTHER-2")).thenReturn(issue("OTHER-2", "102", "Closed", "Internal resolution"));
     when(jira.reviewIssue("OTHER-3")).thenReturn(issue("OTHER-3", "103", "Reopened", "Ineligible content"));
@@ -35,7 +35,7 @@ class JiraTicketReviewTest {
         assertThat(candidate.key()).isEqualTo("OTHER-2");
         assertThat(candidate.comments()).containsExactly("Internal resolution");
       });
-      return new TicketReview("Summary", "", List.of(new RelatedIssue("OTHER-2", "Same timeout", "Fix"),
+      return new TicketReview("Summary", "", List.of(new RelatedIssue("OTHER-2", "Same timeout", "Invented fix", "Internal resolution"),
           new RelatedIssue("OTHER-3", "Should not appear", "")));
     });
 
@@ -45,6 +45,8 @@ class JiraTicketReviewTest {
         "[RADPA-REVIEW:v1:" + result.revision() + ":overview]\nEarlier result"));
     assertThat(review.analyze(jira, reference).revision()).isEqualTo(result.revision());
     assertThat(result.similar()).extracting(JiraTicketReview.Match::key).containsExactly("OTHER-2");
+    assertThat(result.similar().getFirst().resolution()).isEmpty();
+    assertThat(result.similar().getFirst().sourceQuote()).isEqualTo("Internal resolution");
     assertThat(review.publish(jira, result)).isTrue();
     verify(jira).publishReviewNote(eq("MAIN-1"), endsWith(":overview]"), contains("Summary"));
     verify(jira).publishReviewNote(eq("MAIN-1"), endsWith(":similar]"), contains("OTHER-2"));
@@ -65,7 +67,7 @@ class JiraTicketReviewTest {
       List<OpenAiPreparedClient.ReviewContext> candidates = call.getArgument(1);
       assertThat(candidates).extracting(OpenAiPreparedClient.ReviewContext::key).containsExactly("SUP-2");
       return new TicketReview("Feature review", "An unrelated follow-up", List.of(
-          new RelatedIssue("SUP-2", "Same failure", ""), new RelatedIssue("DEV-3", "Wrong type", "")));
+          new RelatedIssue("SUP-2", "Same failure", "", "Observed after approval"), new RelatedIssue("DEV-3", "Wrong type", "")));
     });
 
     var result = review.analyzeCompletedFeature(jira, "DEV-1");

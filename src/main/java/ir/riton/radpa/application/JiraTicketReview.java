@@ -38,6 +38,7 @@ public final class JiraTicketReview {
   private final OpenAiPreparedClient ai;
   private final ObjectMapper json;
   private final List<String> statuses;
+  @org.springframework.beans.factory.annotation.Autowired private JiraIssueLinks issueLinks;
 
   public JiraTicketReview(OpenAiPreparedClient ai, ObjectMapper json,
       @Value("${radpa.jira.review.statuses:تحویل به مشتری,بسته شده}") String statuses) {
@@ -74,14 +75,15 @@ public final class JiraTicketReview {
     var candidates = new ArrayList<ReviewContext>();
     var links = new LinkedHashMap<String, IntakeIssue>();
     var candidateKeys = feature ? jira.supportReviewCandidates(input.key(), statuses, terms)
-        : jira.reviewCandidates(input.key(), statuses, terms);
+        : java.util.stream.Stream.concat(jira.supportReviewCandidates(input.key(), statuses, terms).stream(),
+            jira.developmentReviewCandidates(input.key(), statuses, terms).stream()).distinct().toList();
     for (String key : candidateKeys) {
       try {
         var candidate = jira.reviewIssue(key);
         if (feature && !"Support".equalsIgnoreCase(candidate.issue().summary().type())) continue;
         if (statuses.stream().noneMatch(status -> status.equals(candidate.issue().statusId())
             || status.equalsIgnoreCase(candidate.issue().summary().status()))) continue;
-        candidates.add(context(candidate, candidate.comments()));
+        candidates.add(context(candidate, candidate.comments().stream().filter(c -> !c.startsWith(MARKER)).toList()));
         links.put(key, candidate.issue());
       } catch (ResponseStatusException e) {
         if (e.getStatusCode() != HttpStatus.NOT_FOUND) throw e;
@@ -94,8 +96,14 @@ public final class JiraTicketReview {
     if (output == null) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraReview("modelFailed"));
     var matches = output.similar().stream().map(item -> {
       var source = links.get(item.key());
-      return source == null || source.browseUrl() == null ? null : new Match(item.key(), source.browseUrl(),
-          source.summary().title(), source.summary().status(), item.reason(), item.resolution());
+      var candidate = candidates.stream().filter(c -> c.key().equals(item.key())).findFirst().orElse(null);
+      String text = candidate == null ? "" : candidate.title()+"\n"+candidate.description()+"\n"+String.join("\n",candidate.comments());
+      if (source == null || source.browseUrl() == null || item.sourceQuote() == null
+          || item.sourceQuote().strip().length()<12 || !text.contains(item.sourceQuote())) return null;
+      String resolution = item.resolution() != null && !item.resolution().isBlank() && text.contains(item.resolution())
+          ? item.resolution() : "";
+      return new Match(item.key(), source.browseUrl(), source.summary().title(), source.summary().status(),
+          item.reason(), resolution, item.sourceQuote());
     }).filter(Objects::nonNull).toList();
     return new Analysis(current.issue(), output.summary(), feature ? "" : output.followUp(), matches,
         digest(serialized), feature);
@@ -106,6 +114,10 @@ public final class JiraTicketReview {
   }
 
   public boolean publish(AtlassianJiraReader jira, Analysis analysis) {
+    return publish(jira,analysis,"radpa-review");
+  }
+
+  public boolean publish(AtlassianJiraReader jira, Analysis analysis, String actor) {
     var issue = analysis.source();
     if (analysis.supportLinks() || !"service_desk".equals(issue.projectType())) return false;
     String key = issue.summary().key();
@@ -113,13 +125,19 @@ public final class JiraTicketReview {
         + (analysis.followUp().isBlank() ? "" : "\n\n" + jiraReview("followUp") + "\n" + analysis.followUp());
     String matches = analysis.similar().isEmpty() ? jiraReview("empty") : analysis.similar().stream()
         .map(m -> m.key() + " — " + m.url() + "\n" + m.reason()
-            + (m.resolution().isBlank() ? "" : "\n" + m.resolution()))
+            + "\nشاهد ثبت‌شده: " + m.sourceQuote()
+            + (m.resolution().isBlank() ? "" : "\nاقدام ثبت‌شده در سابقه: " + m.resolution()))
         .collect(Collectors.joining("\n\n"));
     synchronized (locks[Math.floorMod(key.hashCode(), locks.length)]) {
       try {
+        if (!ir.riton.radpa.integration.jira.JiraContent.fingerprint(issue).equals(
+            ir.riton.radpa.integration.jira.JiraContent.fingerprint(jira.reviewIssue(key).issue()))) return false;
+        boolean linked=true;
+        if (issueLinks != null) for (var match:analysis.similar())
+          linked &= issueLinks.ensure(jira,key,issue.id(),match.key(),actor);
         jira.publishReviewNote(key, MARKER + analysis.revision() + ":overview]", overview);
         jira.publishReviewNote(key, MARKER + analysis.revision() + ":similar]", jiraReview("searchNote") + "\n" + matches);
-        return true;
+        return linked;
       } catch (ResponseStatusException failure) {
         return false;
       }
@@ -139,7 +157,11 @@ public final class JiraTicketReview {
     }
   }
 
-  public record Match(String key, URI url, String title, String status, String reason, String resolution) {}
+  public record Match(String key, URI url, String title, String status, String reason, String resolution, String sourceQuote) {
+    public Match(String key,URI url,String title,String status,String reason,String resolution) {
+      this(key,url,title,status,reason,resolution,"");
+    }
+  }
   public record Analysis(IntakeIssue source, String summary, String followUp, List<Match> similar, String revision,
                          boolean supportLinks, Readiness readiness) {
     public Analysis(IntakeIssue source, String summary, String followUp, List<Match> similar, String revision, boolean supportLinks) {
