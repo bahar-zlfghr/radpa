@@ -5,7 +5,7 @@ import static ir.riton.radpa.i18n.ScenarioMessages.jiraReview;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.ai.OpenAiPreparedClient;
 import ir.riton.radpa.ai.OpenAiPreparedClient.ReviewContext;
-import ir.riton.radpa.integration.jira.AtlassianJiraReader;
+import ir.riton.radpa.application.port.JiraReviewGateway;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -51,21 +51,21 @@ public final class JiraTicketReview {
     return ai.jiraTriageConfigured() && !statuses.isEmpty();
   }
 
-  public Analysis analyze(AtlassianJiraReader jira, RadpaService.JiraReference expected) {
+  public Analysis analyze(JiraReviewGateway jira, RadpaService.JiraReference expected) {
     var current = jira.reviewIssue(expected.key());
     if (!expected.issueId().equals(current.issue().id()))
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraReview("sourceMismatch"));
     return analyze(jira, current, completedFeature(current.issue()));
   }
 
-  public Analysis analyzeCompletedFeature(AtlassianJiraReader jira, String key) {
+  public Analysis analyzeCompletedFeature(JiraReviewGateway jira, String key) {
     var current = jira.reviewIssue(key);
     if (!completedFeature(current.issue()))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, jiraReview("featureRequired"));
     return analyze(jira, current, true);
   }
 
-  private Analysis analyze(AtlassianJiraReader jira, AtlassianJiraReader.ReviewIssue current, boolean feature) {
+  private Analysis analyze(JiraReviewGateway jira, ir.riton.radpa.application.port.JiraEvidenceGateway.ReviewIssue current, boolean feature) {
     var input = context(current, current.comments().stream().filter(c -> !c.startsWith(MARKER)).toList());
     var searchText = input.title() + " " + input.description();
     if (feature) searchText += " " + String.join(" ", input.comments());
@@ -113,11 +113,11 @@ public final class JiraTicketReview {
     return issue.closed() && "Feature".equalsIgnoreCase(issue.summary().type());
   }
 
-  public boolean publish(AtlassianJiraReader jira, Analysis analysis) {
+  public boolean publish(JiraReviewGateway jira, Analysis analysis) {
     return publish(jira,analysis,"radpa-review");
   }
 
-  public boolean publish(AtlassianJiraReader jira, Analysis analysis, String actor) {
+  public boolean publish(JiraReviewGateway jira, Analysis analysis, String actor) {
     var issue = analysis.source();
     if (analysis.supportLinks() || !"service_desk".equals(issue.projectType())) return false;
     String key = issue.summary().key();
@@ -144,7 +144,7 @@ public final class JiraTicketReview {
     }
   }
 
-  private static ReviewContext context(AtlassianJiraReader.ReviewIssue source, List<String> comments) {
+  private static ReviewContext context(ir.riton.radpa.application.port.JiraEvidenceGateway.ReviewIssue source, List<String> comments) {
     return new ReviewContext(source.issue().summary().key(), source.issue().summary().title(),
         source.issue().description(), comments);
   }

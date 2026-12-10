@@ -4,6 +4,7 @@ import static ir.riton.radpa.i18n.ScenarioMessages.jiraDesk;
 import static ir.riton.radpa.i18n.ScenarioMessages.jiraReview;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import ir.riton.radpa.application.port.*;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.time.Duration;
@@ -34,7 +35,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 
 @Component
 @EnableConfigurationProperties(JiraProperties.class)
-public final class AtlassianJiraReader implements JiraIntakeReader {
+public final class AtlassianJiraReader implements JiraIntakeReader, JiraClosureGateway, JiraTrainingGateway, JiraImprovementGateway, JiraReviewGateway {
   private static final int PAGE_SIZE = 25;
   private static final int COMMENT_LIMIT = 20;
   private static final Pattern SINGLE_PROJECT_JQL = Pattern.compile(
@@ -332,7 +333,6 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     }
   }
 
-  public record ReviewIssue(IntakeIssue issue, List<String> comments) {}
 
   public ReviewIssue reviewIssue(String key) {
     var result = readIssue(key, "summary,status,description,project,reporter,issuetype");
@@ -428,7 +428,6 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
             .map(AtlassianJiraReader::jqlLiteral).collect(Collectors.joining(",")) + ")");
   }
 
-  public record RecurringSource(String id,String key,String title,String product,String customers,String project) {}
 
   public List<RecurringSource> recurringSources(int days) {
     if (days<1 || days>365) throw new IllegalArgumentException("Invalid window");

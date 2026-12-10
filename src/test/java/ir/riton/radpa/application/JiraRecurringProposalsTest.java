@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.integration.jira.*;
-import ir.riton.radpa.integration.jira.AtlassianJiraReader.RecurringSource;
+import ir.riton.radpa.application.port.JiraImprovementGateway.RecurringSource;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import ir.riton.radpa.integration.jira.JiraReader.Summary;
 import java.net.URI;

@@ -3,8 +3,8 @@ package ir.riton.radpa.application;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.domain.Workflow;
-import ir.riton.radpa.integration.jira.AtlassianJiraReader;
-import ir.riton.radpa.integration.jira.AtlassianJiraReader.RecurringSource;
+import ir.riton.radpa.application.port.JiraImprovementGateway;
+import ir.riton.radpa.application.port.JiraImprovementGateway.RecurringSource;
 import ir.riton.radpa.integration.jira.JiraContent;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -25,7 +25,7 @@ public final class JiraRecurringProposals {
         +"WHERE username=? ORDER BY updated_at DESC",(row,index)->new Proposal(row.getString(1),row.getString(2),
         parse(row.getString(3)),row.getString(4),row.getString(5),row.getBoolean(6),row.getBoolean(7)),username);
   }
-  public List<Proposal> scan(AtlassianJiraReader jira,String username) {
+  public List<Proposal> scan(JiraImprovementGateway jira,String username) {
     var policy=policies.get(username);
     for(var cluster:groups(jira.recurringSources(policy.windowDays()),policy.similarity())) {
       if(cluster.size()<policy.minimumOccurrences()) continue;
@@ -52,7 +52,7 @@ public final class JiraRecurringProposals {
       for(var proposal:list(username)) if(!"DISMISSED".equals(proposal.state())) approve(jira,username,proposal.id());
     return list(username);
   }
-  public Proposal approve(AtlassianJiraReader jira,String username,String id) {
+  public Proposal approve(JiraImprovementGateway jira,String username,String id) {
     var p=list(username).stream().filter(row->row.id().equals(id)).findFirst().orElseThrow();
     if("DISMISSED".equals(p.state())) throw new IllegalArgumentException("پیشنهاد رد شده است.");
     var policy=policies.get(username);

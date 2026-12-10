@@ -1,6 +1,6 @@
 package ir.riton.radpa.application;
 
-import ir.riton.radpa.integration.jira.AtlassianJiraReader;
+import ir.riton.radpa.application.port.JiraLinkGateway;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientResponseException;
@@ -10,7 +10,7 @@ import org.springframework.web.client.RestClientResponseException;
 public final class JiraIssueLinks {
   private final JdbcTemplate db;
   public JiraIssueLinks(JdbcTemplate db) { this.db=db; }
-  public boolean ensure(AtlassianJiraReader jira,String source,String sourceId,String target,String actor) {
+  public boolean ensure(JiraLinkGateway jira,String source,String sourceId,String target,String actor) {
     if (jira.hasRelatesTo(source,target)) {
       db.update("UPDATE jira_link_delivery SET state='COMPLETE',updated_at=? WHERE source_id=? AND target_key=?",
           System.currentTimeMillis(),sourceId,target);

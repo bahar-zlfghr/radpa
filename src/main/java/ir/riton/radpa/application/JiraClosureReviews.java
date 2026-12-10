@@ -4,7 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.domain.Knowledge;
 import ir.riton.radpa.domain.Ticket;
-import ir.riton.radpa.integration.jira.AtlassianJiraReader;
+import ir.riton.radpa.application.port.JiraClosureGateway;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import ir.riton.radpa.persistence.KnowledgeRepository;
 import java.nio.charset.StandardCharsets;
@@ -113,7 +113,7 @@ public class JiraClosureReviews {
     }
     return get(username,id);
   }
-  public Review publish(AtlassianJiraReader jira,String username,String id){
+  public Review publish(JiraClosureGateway jira,String username,String id){
     var r=get(username,id);requireOwner(username,r);
     if("PUBLISHED".equals(r.state()))return r;
     if(!Set.of("SUBMITTED","PUBLISHING").contains(r.state()) || !currentCycle(r))throw conflict("نتیجهٔ ثبت‌شدهٔ همین دوره لازم است.");

@@ -1,5 +1,7 @@
 package ir.riton.radpa.application;
 
+import ir.riton.radpa.application.port.JiraTrainingGateway;
+
 import ir.riton.radpa.integration.jira.*;
 import ir.riton.radpa.persistence.TicketRepository;
 import java.util.*;
@@ -21,7 +23,7 @@ public final class JiraTrainingSuggestions {
       """,(row,index)->new Suggestion(row.getString("id"),row.getString("issue_key"),row.getString("rule_id"),
       row.getString("body"),row.getString("body_hash"),row.getString("state"),row.getBoolean("internal_recorded"),
       row.getString("source_key"),row.getString("source_quote")),username);}
-  public List<Suggestion> evaluate(AtlassianJiraReader jira,String username,String key){
+  public List<Suggestion> evaluate(JiraTrainingGateway jira,String username,String key){
     var local=tickets.findByKey(key).orElseThrow(()->new IllegalArgumentException("تیکت را ابتدا در میز ردپا باز کنید."));
     var issue=jira.readForIntake(key,true);
     if(!Objects.equals(local.jiraIssueId,issue.id()) || issue.closed())return list(username);
@@ -46,7 +48,7 @@ public final class JiraTrainingSuggestions {
       approve(jira,username,id,JiraContent.bodyHash(body));
     return list(username);
   }
-  public Suggestion approve(AtlassianJiraReader jira,String username,String id,String expectedBodyHash){
+  public Suggestion approve(JiraTrainingGateway jira,String username,String id,String expectedBodyHash){
     var suggestion=owned(username,id);
     if(!suggestion.bodyHash().equals(expectedBodyHash))throw new IllegalArgumentException("پیش‌نویس تغییر کرده است؛ دوباره آن را بخوانید.");
     if(!"NEW".equals(suggestion.state()) && !"REJECTED".equals(suggestion.state()))return suggestion;
@@ -97,7 +99,7 @@ public final class JiraTrainingSuggestions {
     db.update("UPDATE jira_training_suggestions SET state=? WHERE id=? AND username=?",receipt.get("state"),id,username);
     return owned(username,id);
   }
-  public Suggestion reconcile(AtlassianJiraReader jira,String username,String id,String commentId){
+  public Suggestion reconcile(JiraTrainingGateway jira,String username,String id,String commentId){
     var suggestion=owned(username,id);
     String issueId=db.queryForObject("SELECT issue_id FROM jira_training_suggestions WHERE id=?",String.class,id);
     var receipts=db.queryForList("SELECT state,body_hash,updated_at FROM jira_training_delivery WHERE issue_id=? AND rule_id=?",issueId,suggestion.ruleId());

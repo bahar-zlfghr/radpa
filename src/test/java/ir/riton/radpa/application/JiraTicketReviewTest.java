@@ -10,7 +10,7 @@ import ir.riton.radpa.ai.OpenAiPreparedClient;
 import ir.riton.radpa.ai.OpenAiPreparedClient.RelatedIssue;
 import ir.riton.radpa.ai.OpenAiPreparedClient.TicketReview;
 import ir.riton.radpa.integration.jira.AtlassianJiraReader;
-import ir.riton.radpa.integration.jira.AtlassianJiraReader.ReviewIssue;
+import ir.riton.radpa.application.port.JiraEvidenceGateway.ReviewIssue;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import ir.riton.radpa.integration.jira.JiraReader.Summary;
 import java.net.URI;

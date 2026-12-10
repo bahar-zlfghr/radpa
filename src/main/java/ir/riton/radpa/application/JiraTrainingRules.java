@@ -3,7 +3,7 @@ package ir.riton.radpa.application;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.domain.Workflow;
-import ir.riton.radpa.integration.jira.AtlassianJiraReader;
+import ir.riton.radpa.application.port.JiraEvidenceGateway;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,7 +20,7 @@ public final class JiraTrainingRules {
   public List<Rule> all(){return db.query("SELECT * FROM jira_training_rules ORDER BY approved_at DESC",(row,index)->
       new Rule(row.getString("id"),row.getString("product"),parse(row.getString("terms")),row.getString("source_key"),
           row.getString("source_quote"),row.getString("guidance"),row.getString("approved_by"),row.getLong("approved_at"),row.getBoolean("active")));}
-  public Rule approve(AtlassianJiraReader jira,String actor,Input input){
+  public Rule approve(JiraEvidenceGateway jira,String actor,Input input){
     if(input==null || input.product()==null || input.product().isBlank() || input.product().length()>255
         || input.terms()==null || input.terms().size()<2 || input.terms().size()>8
         || input.terms().stream().anyMatch(t->t==null || t.strip().length()<3 || t.length()>80)
@@ -36,14 +36,14 @@ public final class JiraTrainingRules {
     return rule;
   }
   public void revoke(String id){if(db.update("UPDATE jira_training_rules SET active=FALSE WHERE id=?",id)!=1)throw new IllegalArgumentException("قاعده پیدا نشد.");}
-  public List<Rule> matching(AtlassianJiraReader jira,IntakeIssue issue){
+  public List<Rule> matching(JiraEvidenceGateway jira,IntakeIssue issue){
     String text=Workflow.normalize(issue.summary().title()+" "+issue.description());
     return all().stream().filter(Rule::active).filter(r->r.product().equals(issue.summary().product()))
         .filter(r->r.terms().stream().allMatch(t->text.contains(Workflow.normalize(t))))
         .filter(r->evidenceVisible(jira,r)).toList();
   }
-  public List<Rule> visible(AtlassianJiraReader jira){return all().stream().filter(r->evidenceVisible(jira,r)).toList();}
-  private boolean evidenceVisible(AtlassianJiraReader jira,Rule rule){
+  public List<Rule> visible(JiraEvidenceGateway jira){return all().stream().filter(r->evidenceVisible(jira,r)).toList();}
+  private boolean evidenceVisible(JiraEvidenceGateway jira,Rule rule){
     try{
       var source=jira.reviewIssue(rule.sourceKey());
       String text=source.issue().summary().title()+"\n"+source.issue().description()+"\n"

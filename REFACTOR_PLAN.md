@@ -15,3 +15,4 @@ Progress:
 - Stage 1: committed 6ad0b18 and pushed; 10 Java tests and 26 frontend tests passed.
 - Stage 2: separate analyst proposals, shared public-delivery receipt, preserved legacy unknown outcomes; 10 focused training/migration tests passed (SQLite and H2).
 - Stage 3: connected Jira account resolution extracted from controllers; session key preserved, assistance uses constructor injection. Nine connection, callback, cookie, message-flow and RBAC tests passed.
+- Stage 4: closure, training, evidence, improvement, review and link use cases now accept capability interfaces rather than the concrete Atlassian adapter. Shared evidence DTOs belong to those contracts. Sixteen focused workflow tests passed.
