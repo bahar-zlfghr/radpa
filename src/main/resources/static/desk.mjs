@@ -1,4 +1,5 @@
 import { fieldLabels, phases } from "./labels.mjs";
+import {jiraOpenLink, ticketIcon} from "./ticket-icons.mjs";
 
 const supportPhases = ["support", "ready", "handling"];
 export const filters = [
@@ -15,7 +16,7 @@ const tabs = [
   ["history", "رویدادها"],
 ];
 
-function searchText(value) {
+export function searchText(value) {
   return String(value || "").toLowerCase().replace(/[يى]/g, "ی").replace(/ك/g, "ک")
     .replace(/[\u200c\u200d]/g, " ").replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
     .replace(/[٠-٩]/g, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
@@ -115,7 +116,15 @@ export function nextAction(ticket) {
 }
 
 function actionButton(action, label, style = "secondary", disabled = false) {
+  if (action === "analyze") return `<button type="button" class="${style} ticket-icon ticket-analyze"
+    data-action="analyze" aria-label="${label}" title="${label}"${disabled ? " disabled" : ""}>${ticketIcon("analyze")}</button>`;
   return action ? `<button type="button" class="${style}" data-action="${action}"${disabled ? " disabled" : ""}>${label}</button>` : "";
+}
+
+function jiraRefreshButton() {
+  const label = "به‌روزرسانی از جیرا";
+  return `<button type="button" class="secondary ticket-icon" data-jira-desk-retry
+    aria-label="${label}" title="${label}">${ticketIcon("refresh")}</button>`;
 }
 
 function secondaryActions(ticket, primary, busy) {
@@ -166,8 +175,8 @@ export function renderTicket(ticket, detailTab, helpers) {
         ${ticket.urgent ? '<span class="urgent">فوری</span>' : ""}</div>
       <h2 tabindex="-1" id="active-ticket-title">${esc(source?.data?.summary.title ?? ticketTitle(ticket))}</h2>
       ${source?.data ? `<div class="actions">
-        <a href="${esc(source.data.browseUrl)}" target="_blank" rel="noopener noreferrer">باز کردن در جیرا</a>
-        <button type="button" class="secondary" data-jira-desk-retry>به‌روزرسانی از جیرا</button>
+        ${jiraOpenLink(source.data.browseUrl, esc)}
+        ${jiraRefreshButton()}
       </div>` : ""}
     </div>
     <div class="detail-main desk-ticket-body">
@@ -192,14 +201,14 @@ export function renderTicket(ticket, detailTab, helpers) {
     </div>`;
 }
 
-function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult }, source) {
-  const jiraMessage = source?.error
-    ? `<p class="notice">${esc(source.error)} <button type="button" class="secondary" data-jira-desk-retry>خواندن دوباره از جیرا</button></p>`
-    : '<p class="notice">در حال خواندن از جیرا…</p>';
+function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, jiraMessage }, source) {
+  const jiraSourceStatus = () => source?.error
+    ? jiraRefreshButton()
+    : `<p class="notice" role="status">${esc(jiraMessage("detailLoading"))}</p>`;
   if (tab === "overview") {
     const fields = Object.entries(ticket.fields);
     return `<h3 class="section-title">شرح درخواست</h3>
-      ${ticket.jira && !source?.data ? jiraMessage : `<p class="description">${esc(source?.data?.description ?? ticket.description) || "برای این تیکت شرحی ثبت نشده است."}</p>`}
+      ${ticket.jira && !source?.data ? jiraSourceStatus() : `<p class="description">${esc(source?.data?.description ?? ticket.description) || "برای این تیکت شرحی ثبت نشده است."}</p>`}
       ${fields.length ? `<h3 class="section-title">اطلاعات دریافت‌شده</h3><div class="missing">${fields.map(([id, value]) => `<span>${esc(fieldLabels[id])}: ${esc(value)}</span>`).join("")}</div>` : ""}`;
   }
   if (tab === "analysis") {
@@ -233,7 +242,7 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult },
       <div class="comment-head"><strong>${esc(c.author)}</strong><time>${date(c.created)}</time></div>
       <p>${esc(c.body)}</p></article>`).join("");
     return '<h3 class="section-title">پاسخ‌های درخواست‌کننده از جیرا</h3>'
-      + (source?.data ? replies || '<p class="empty">هنوز پاسخی از درخواست‌کننده ثبت نشده است.</p>' : jiraMessage)
+      + (source?.data ? replies || '<p class="empty">هنوز پاسخی از درخواست‌کننده ثبت نشده است.</p>' : jiraSourceStatus())
       + (messages ? '<h3 class="section-title">درخواست‌های پیشنهادی ردپا</h3>' + messages : '');
   }
   return (messages || '<div class="empty">هنوز مکاتبه‌ای در ردپا ثبت نشده است.</div>') + (ticket.phase === "resolved" ? ""

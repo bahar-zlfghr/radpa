@@ -8,6 +8,7 @@ const ticket = {
 };
 const helpers = {
     esc: String, badge: t => t.phase, fa: String, date: String, now: () => 0,
+    jiraMessage: String,
     evidenceCards: records => records.map(record => record.title).join(", "),
 };
 

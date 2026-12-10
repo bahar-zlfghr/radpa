@@ -18,7 +18,6 @@ export function jiraSettingsView({data, error, pending}, intakeEnabled, esc) {
           <li>شیوهٔ ثبت خلاصهٔ لاگ: ${data.logAutomatic ? "خودکار" : "دستی"}</li>
         </ul>` : ""}
         ${data?.reachable && !error ? '<p class="notice green" role="status">خواندن از جیرا موفق بود.</p>' : ""}
-        ${error ? `<p class="notice warning" role="alert">${esc(error)}</p>` : ""}
       </section>`;
 }
 
@@ -26,7 +25,7 @@ export function publishJiraLog(ticketId, api) {
     return api("POST", "/tickets/" + encodeURIComponent(ticketId) + "/jira-log");
 }
 
-export function jiraLogView({pending, error, result}, status, projectType, esc) {
+export function jiraLogView({pending, result}, status, projectType, esc) {
     const configured = status?.internalCommentsConfigured;
     const available = projectType === "service_desk";
     return `
@@ -39,7 +38,6 @@ export function jiraLogView({pending, error, result}, status, projectType, esc) 
       <button type="button" class="primary" data-action="jira-log-publish" ${!configured || !available || pending ? "disabled" : ""}>
         ${pending ? "در حال جست‌وجو و ثبت…" : "جست‌وجو و ثبت کامنت داخلی"}
       </button>`}
-      ${error ? `<p class="notice warning" role="alert">${esc(error)}</p>` : ""}
       ${result ? `
         <p class="notice green" role="status">${result.alreadyPosted ? "کامنت داخلی از قبل موجود است." : "کامنت داخلی ثبت شد."}
           <bdi>${esc(result.issueKey)}</bdi> · ${esc(result.commentId)}</p>

@@ -218,7 +218,8 @@ class ApiIntegrationTest {
             r ->
                 assertThat(
                         r.getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
-                    .contains("ردپا"));
+                    .contains("ردپا", "id=\"notifications-alert\" role=\"alert\"",
+                        "data-key=\"jira-desk.optionsFailed\">خواندن گزینه‌ها کامل نشد. دوباره فیلتر را باز کنید."));
     mvc.perform(get("/api/health"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.java").value(21));

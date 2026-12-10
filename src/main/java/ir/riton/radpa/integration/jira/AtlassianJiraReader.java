@@ -1,5 +1,7 @@
 package ir.riton.radpa.integration.jira;
 
+import static ir.riton.radpa.i18n.ScenarioMessages.jiraDesk;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -9,8 +11,15 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -27,10 +36,13 @@ import org.springframework.web.util.UriComponentsBuilder;
 final class AtlassianJiraReader implements JiraIntakeReader {
   private static final int PAGE_SIZE = 25;
   private static final int COMMENT_LIMIT = 20;
+  private static final Pattern SINGLE_PROJECT_JQL = Pattern.compile(
+      "(?i)^\\s*project\\s*=\\s*(?:\"([^\"]+)\"|([a-z0-9_-]+))(?:\\s+order\\s+by\\s+.+)?\\s*$");
   private final JiraProperties settings;
   private final URI apiBase;
   private final URI browseBase;
   private final RestClient client;
+  private volatile DeskFields deskFields;
 
   AtlassianJiraReader(JiraProperties settings) {
     this.settings = settings;
@@ -81,11 +93,114 @@ final class AtlassianJiraReader implements JiraIntakeReader {
 
   @Override
   public Page list(String cursor) {
+    return search(cursor, PAGE_SIZE, null);
+  }
+
+  @Override
+  public Page deskPage(String cursor) {
+    requireConfigured();
+    return search(cursor, 10, getDeskFields());
+  }
+
+  @Override
+  public DeskOptions deskOptions() {
+    requireConfigured();
+    var projects = new LinkedHashSet<String>();
+    var types = new LinkedHashSet<String>();
+    var statuses = new LinkedHashSet<String>();
+    var products = new LinkedHashSet<String>();
+    var customers = new LinkedHashSet<String>();
+    var fields = getDeskFields();
+    var allowedValues = new HashMap<String, Set<String>>();
+    if (!fields.product().isBlank()) allowedValues.put(fields.product(), products);
+    if (!fields.customers().isBlank()) allowedValues.put(fields.customers(), customers);
+    var seenFields = new LinkedHashSet<String>();
+    boolean complete = true;
+    for (var project : deskProjects()) {
+      String key = project.path("key").asText();
+      if (!key.matches("[A-Za-z][A-Za-z0-9_-]*")) throw upstreamFailure();
+      addOption(projects, project.path("name").asText(key));
+      var issueTypes = getJson(endpoint("project", key, "statuses").build().toUri());
+      if (!issueTypes.isArray()) throw upstreamFailure();
+      for (var type : issueTypes) {
+        String typeId = type.path("id").asText();
+        if (!typeId.matches("[0-9]+")) throw upstreamFailure();
+        addOption(types, type.path("name").asText());
+        for (var status : array(type, "statuses")) addOption(statuses, status.path("name").asText());
+        try {
+          forEachPage(endpoint("issue", "createmeta", key, "issuetypes", typeId), "fields", field -> {
+            String id = field.path("fieldId").asText(field.path("key").asText());
+            var options = allowedValues.get(id);
+            if (options != null && field.path("allowedValues").isArray()) {
+              seenFields.add(id);
+              for (var option : field.path("allowedValues")) addAllowedOption(options, option);
+            }
+          });
+        } catch (ResponseStatusException e) {
+          if (!jiraDesk("accessFailed").equals(e.getReason()) && e.getStatusCode() != HttpStatus.NOT_FOUND) throw e;
+          complete = false;
+        }
+      }
+    }
+    return new DeskOptions(List.copyOf(products), List.copyOf(customers), List.copyOf(types),
+        List.copyOf(projects), List.copyOf(statuses), complete && (types.isEmpty() || seenFields.size() == 2));
+  }
+
+  private List<JsonNode> deskProjects() {
+    var projectClause = SINGLE_PROJECT_JQL.matcher(settings.jql());
+    String filter = projectClause.matches()
+        ? projectClause.group(1) != null ? projectClause.group(1) : projectClause.group(2)
+        : "";
+    if (filter.matches("[a-zA-Z0-9_-]+")) {
+      try {
+        return List.of(get(endpoint("project", filter).build().toUri()));
+      } catch (ResponseStatusException e) {
+        if (e.getStatusCode() != HttpStatus.NOT_FOUND) throw e;
+      }
+    }
+    var projects = new ArrayList<JsonNode>();
+    if (settings.apiVersion() == 3) {
+      forEachPage(endpoint("project", "search"), "values", projects::add);
+    } else {
+      var result = getJson(endpoint("project").build().toUri());
+      if (!result.isArray()) throw upstreamFailure();
+      result.forEach(projects::add);
+    }
+    if (filter.isEmpty()) return projects;
+    return projects.stream().filter(project -> filter.equalsIgnoreCase(project.path("key").asText())
+        || filter.equalsIgnoreCase(project.path("name").asText())).toList();
+  }
+
+  private void forEachPage(UriComponentsBuilder endpoint, String listKey, Consumer<JsonNode> consumer) {
+    int start = 0;
+    while (true) {
+      var page = get(endpoint.cloneBuilder().queryParam("startAt", start).queryParam("maxResults", 100).build().toUri());
+      var entries = array(page, settings.apiVersion() == 2 && page.has("values") ? "values" : listKey);
+      entries.forEach(consumer);
+      int next = page.path("startAt").asInt(page.path("start").asInt(start)) + entries.size();
+      if (entries.isEmpty() || page.path("isLast").asBoolean(page.path("last").asBoolean())
+          || next >= page.path("total").asInt(next)) return;
+      if (next <= start) throw upstreamFailure();
+      start = next;
+    }
+  }
+
+  private static void addAllowedOption(Set<String> values, JsonNode option) {
+    if (option.path("disabled").asBoolean()) return;
+    addOption(values, display(option));
+    for (var child : option.path("children")) addAllowedOption(values, child);
+  }
+
+  private static void addOption(Set<String> values, String option) {
+    if (!option.isBlank()) values.add(option.strip());
+  }
+
+  private Page search(String cursor, int pageSize, DeskFields desk) {
     requireConfigured();
     boolean cloud = settings.apiVersion() == 3;
     int offset = cloud || cursor == null ? 0 : offset(cursor);
     var query = endpoint("search").queryParam("jql", "{jql}")
-        .queryParam("fields", "summary,status").queryParam("maxResults", PAGE_SIZE);
+        .queryParam("fields", desk == null ? "summary,status" : desk.query()).queryParam("maxResults", pageSize);
     URI uri;
     if (cloud) {
       query.pathSegment("jql");
@@ -96,12 +211,67 @@ final class AtlassianJiraReader implements JiraIntakeReader {
     }
     var result = get(uri);
     var issues = new ArrayList<Summary>();
-    for (var item : array(result, "issues")) issues.add(summary(item));
+    for (var item : array(result, "issues")) {
+      var basic = summary(item);
+      if (desk == null) {
+        issues.add(basic);
+      } else {
+        var fields = item.path("fields");
+        var project = fields.path("project");
+        issues.add(new Summary(basic.key(), basic.title(), basic.status(),
+            display(fields.path(desk.product())), display(fields.path("priority")), display(fields.path("issuetype")),
+            project.path("name").asText(project.path("key").asText()), display(fields.path(desk.customers())),
+            browseUrl(basic.key()), "done".equals(fields.path("status").path("statusCategory").path("key").asText())));
+      }
+    }
     String next = cloud ? result.path("nextPageToken").asText("") : "";
     if (!cloud && !issues.isEmpty() && (long) offset + issues.size() < result.path("total").asLong()) {
       next = Long.toString((long) offset + issues.size());
     }
     return new Page(List.copyOf(issues), next.isBlank() || next.equals(cursor) ? null : next);
+  }
+
+  private DeskFields getDeskFields() {
+    var cached = deskFields;
+    if (cached != null && System.nanoTime() - cached.loadedAt() < Duration.ofMinutes(5).toNanos()) return cached;
+    var fields = getJson(endpoint("field").build().toUri());
+    if (!fields.isArray()) throw upstreamFailure();
+    var result = new DeskFields(customField(fields, "Product"), customField(fields, "Customers"), System.nanoTime());
+    deskFields = result;
+    return result;
+  }
+
+  private static String customField(JsonNode fields, String name) {
+    String fallback = "";
+    for (var field : fields) {
+      var id = field.path("id").asText();
+      if (!name.equals(field.path("name").asText()) || !id.matches("customfield_[0-9]+")) continue;
+      var schema = field.path("schema");
+      String type = schema.path("type").asText();
+      if ("option".equals(type) || "option-with-child".equals(type)
+          || "array".equals(type) && "option".equals(schema.path("items").asText())) return id;
+      if (fallback.isEmpty()) fallback = id;
+    }
+    return fallback;
+  }
+
+  private static String display(JsonNode field) {
+    if (field.isArray()) return StreamSupport.stream(field.spliterator(), false)
+        .map(AtlassianJiraReader::display).filter(value -> !value.isBlank()).collect(Collectors.joining("، "));
+    if (field.isObject()) {
+      for (var key : List.of("value", "name", "displayName", "label", "title")) {
+        if (field.path(key).isTextual()) return field.path(key).asText();
+      }
+      return "";
+    }
+    return field.asText("");
+  }
+
+  private record DeskFields(String product, String customers, long loadedAt) {
+    String query() {
+      return "summary,status,priority,issuetype,project"
+          + (product.isEmpty() ? "" : "," + product) + (customers.isEmpty() ? "" : "," + customers);
+    }
   }
 
   @Override
@@ -140,7 +310,7 @@ final class AtlassianJiraReader implements JiraIntakeReader {
 
   private JsonNode readIssue(String key, String fields) {
     requireConfigured();
-    if (!validKey(key)) throw new IllegalArgumentException("کلید تیکت Jira معتبر نیست.");
+    if (!validKey(key)) throw new IllegalArgumentException(jiraDesk("invalidKey"));
     return get(endpoint("issue", key).queryParam("fields", fields).build().toUri());
   }
 
@@ -210,17 +380,23 @@ final class AtlassianJiraReader implements JiraIntakeReader {
   }
 
   private JsonNode get(URI uri) {
+    var result = getJson(uri);
+    if (!result.isObject()) throw upstreamFailure();
+    return result;
+  }
+
+  private JsonNode getJson(URI uri) {
     try {
       var result = client.get().uri(uri).retrieve().body(JsonNode.class);
-      if (result != null && result.isObject()) return result;
+      if (result != null) return result;
     } catch (RestClientResponseException e) {
       int status = e.getStatusCode().value();
-      if (status == 404) throw new ResponseStatusException(HttpStatus.NOT_FOUND, "تیکت یا مسیر Jira در دسترس نیست.");
+      if (status == 404) throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraDesk("notFound"));
       if (status == 401 || status == 403) {
-        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "دسترسی حساب اتصال در Jira را بررسی کنید.");
+        throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraDesk("accessFailed"));
       }
       if (status == 429) {
-        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Jira درخواست‌های زیادی دریافت کرده است. کمی بعد دوباره تلاش کنید.");
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, jiraDesk("rateLimited"));
       }
     } catch (RestClientException e) {
       throw upstreamFailure();
@@ -266,7 +442,7 @@ final class AtlassianJiraReader implements JiraIntakeReader {
   }
 
   private static int offset(String cursor) {
-    if (!cursor.matches("[0-9]{1,9}")) throw new IllegalArgumentException("صفحهٔ Jira معتبر نیست.");
+    if (!cursor.matches("[0-9]{1,9}")) throw new IllegalArgumentException(jiraDesk("invalidPage"));
     return Integer.parseInt(cursor);
   }
 
@@ -280,10 +456,10 @@ final class AtlassianJiraReader implements JiraIntakeReader {
   }
 
   private void requireConfigured() {
-    if (!configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "اتصال Jira تنظیم نشده است.");
+    if (!configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, jiraDesk("notConfigured"));
   }
 
   private static ResponseStatusException upstreamFailure() {
-    return new ResponseStatusException(HttpStatus.BAD_GATEWAY, "خواندن اطلاعات از Jira انجام نشد.");
+    return new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraDesk("readFailed"));
   }
 }

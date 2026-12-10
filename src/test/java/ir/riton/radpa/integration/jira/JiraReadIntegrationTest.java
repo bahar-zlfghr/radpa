@@ -66,6 +66,30 @@ class JiraReadIntegrationTest {
   }
 
   @Test
+  void deskOptionsReadJiraConfigurationWithoutSearchingForTickets() throws Exception {
+    mvc.perform(get(API + "/desk/options")).andExpect(status().isUnauthorized());
+    mvc.perform(get(API + "/desk/options").session(publisherSession()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.complete").value(true))
+        .andExpect(jsonPath("$.project[0]").value("Demo"))
+        .andExpect(jsonPath("$.type[1]").value("Task"))
+        .andExpect(jsonPath("$.status[1]").value("Ready for delivery"))
+        .andExpect(jsonPath("$.product[0]").value("محصول بدون تیکت"))
+        .andExpect(jsonPath("$.customers[0]").value("باران"))
+        .andExpect(jsonPath("$.customers.length()").value(1));
+    assertThat(REQUESTS).anyMatch(request -> request.contains("createmeta/DEMO/issuetypes/10000?startAt=1"));
+  }
+
+  @Test
+  void paginatesTheJiraProjectCatalogAndIncludesProjectsWithoutIssues() {
+    var reader = new AtlassianJiraReader(new JiraProperties("atlassian", origin() + "/cloud",
+        "", 3, "ORDER BY updated DESC", "none", "", ""));
+    var options = reader.deskOptions();
+    assertThat(options.complete()).isTrue();
+    assertThat(options.project()).containsExactly("Demo", "Empty project");
+  }
+
+  @Test
   void authenticatedPreviewReadsJiraLiveWithoutPersistingItsContents() throws Exception {
     long ticketCount = tickets.count();
     long knowledgeCount = knowledge.count();
@@ -77,6 +101,15 @@ class JiraReadIntegrationTest {
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(jsonPath("$.issues[0].key").value("DEMO-42"))
         .andExpect(jsonPath("$.nextCursor").value("x+y/z"));
+    mvc.perform(get(API + "/desk").session(session))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.issues[0].product").value("صدور"))
+        .andExpect(jsonPath("$.issues[0].customers").value("مشتری اول، مشتری دوم"))
+        .andExpect(jsonPath("$.issues[0].priority").value("High"))
+        .andExpect(jsonPath("$.issues[0].type").value("Bug"))
+        .andExpect(jsonPath("$.issues[0].project").value("Demo"));
+    assertThat(REQUESTS).anyMatch(request -> request.contains("maxResults=10") && request.contains("customfield_10042"));
+    assertThat(REQUESTS).noneMatch(request -> request.contains("maxResults=10") && request.contains("customfield_10041"));
     mvc.perform(get(API + "/issues").param("cursor", "x+y/z").session(session))
         .andExpect(status().isOk());
     mvc.perform(get(API + "/issues/DEMO-42").session(session))
@@ -112,6 +145,9 @@ class JiraReadIntegrationTest {
     assertThat(issue.description()).isEqualTo("Data Center description");
     assertThat(issue.comments()).extracting(JiraReader.Comment::body).containsExactly("Plain comment");
     assertThat(issue.browseUrl().toString()).isEqualTo(origin() + "/dc/browse/DEMO-42");
+    var options = reader.deskOptions();
+    assertThat(options.complete()).isTrue();
+    assertThat(options.customers()).containsExactly("باران");
   }
 
   @Test
@@ -197,7 +233,45 @@ class JiraReadIntegrationTest {
     var uri = exchange.getRequestURI();
     REQUESTS.add(exchange.getRequestMethod() + " " + uri);
     String body = switch (uri.getPath()) {
-      case "/cloud/rest/api/3/search/jql" -> INTAKE_SCENARIO.get()
+      case "/cloud/rest/api/3/field", "/dc/rest/api/2/field" -> """
+          [{"id":"customfield_10041","name":"Product","schema":{"type":"string"}},
+           {"id":"customfield_10042","name":"Product","schema":{"type":"option"}},
+           {"id":"customfield_10043","name":"Customers","schema":{"type":"array","items":"option"}}]
+          """;
+      case "/cloud/rest/api/3/project/DEMO", "/dc/rest/api/2/project/DEMO" -> """
+          {"id":"10100","key":"DEMO","name":"Demo"}
+          """;
+      case "/cloud/rest/api/3/project/search" -> uri.getQuery().contains("startAt=1") ? """
+          {"values":[{"id":"10101","key":"EMPTY","name":"Empty project"}],"startAt":1,"total":2}
+          """ : """
+          {"values":[{"id":"10100","key":"DEMO","name":"Demo"}],"startAt":0,"total":2}
+          """;
+      case "/cloud/rest/api/3/project/EMPTY/statuses" -> """
+          [{"id":"10001","name":"Task","statuses":[{"id":"2","name":"Ready for delivery"}]}]
+          """;
+      case "/cloud/rest/api/3/project/DEMO/statuses", "/dc/rest/api/2/project/DEMO/statuses" -> """
+          [{"id":"10000","name":"Bug","statuses":[{"id":"1","name":"Open"}]},
+           {"id":"10001","name":"Task","statuses":[{"id":"2","name":"Ready for delivery"}]}]
+          """;
+      case "/cloud/rest/api/3/issue/createmeta/DEMO/issuetypes/10000", "/dc/rest/api/2/issue/createmeta/DEMO/issuetypes/10000" -> {
+        var field = uri.getQuery().contains("startAt=1") ? """
+            {"fieldId":"customfield_10043","allowedValues":[{"value":"باران"},{"value":"مشتری غیرفعال","disabled":true}]}
+            """ : """
+            {"fieldId":"customfield_10042","allowedValues":[{"value":"محصول بدون تیکت"}]}
+            """;
+        String offset = uri.getQuery().contains("startAt=1") ? "1" : "0";
+        yield uri.getPath().startsWith("/cloud/")
+            ? "{\"fields\":[" + field + "],\"startAt\":" + offset + ",\"total\":2}"
+            : "{\"values\":[" + field + "],\"start\":" + offset + ",\"total\":2}";
+      }
+      case "/cloud/rest/api/3/issue/createmeta/DEMO/issuetypes/10001",
+           "/cloud/rest/api/3/issue/createmeta/EMPTY/issuetypes/10001" -> "{\"fields\":[],\"total\":0}";
+      case "/dc/rest/api/2/issue/createmeta/DEMO/issuetypes/10001" -> "{\"values\":[],\"total\":0}";
+      case "/cloud/rest/api/3/search/jql" -> uri.getQuery().contains("customfield_10042") ? """
+          {"issues":[{"key":"DEMO-42","fields":{"summary":"Synthetic Jira issue","status":{"name":"Open"},
+            "priority":{"name":"High"},"issuetype":{"name":"Bug"},"project":{"name":"Demo"},
+            "customfield_10042":{"value":"صدور"},"customfield_10043":[{"name":"مشتری اول"},{"value":"مشتری دوم"}]}}]}
+          """ : INTAKE_SCENARIO.get()
           ? "{\"issues\":[" + SUMMARY.replace("DEMO-42", "RADPA-9") + "]}"
           : "{\"issues\":[" + SUMMARY + "],\"nextPageToken\":\"x+y/z\"}";
       case "/dc/rest/api/2/search" -> uri.getQuery().contains("startAt=1")

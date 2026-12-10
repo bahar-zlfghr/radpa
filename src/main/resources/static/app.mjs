@@ -1,10 +1,17 @@
 import {fieldLabels, phases} from './labels.mjs';
 import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog} from "./jira.mjs";
 import {deskSelection, filterTickets, renderDesk, renderDeskFilters, renderRows, renderTicket} from "./desk.mjs";
+import {jiraDeskPage, jiraOptionsMarkup, renderJiraDesk, renderJiraRows} from "./jira-desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
+import {jiraOpenLink} from "./ticket-icons.mjs";
 import {allowedViews, canPublishJiraLogs, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
 
 const $ = selector => document.querySelector(selector);
+const messages = new Map(Array.from($("#workspace-messages").content.querySelectorAll("[data-key]"),
+    entry => [entry.dataset.key, entry.textContent]));
+const message = key => messages.get(key);
+const jiraMessage = key => message("jira-desk." + key);
+const notificationDuration = 10_000;
 const htmlEntities = {
     '&': '&amp;',
     '<': '&lt;',
@@ -43,15 +50,15 @@ async function api(method, path, body) {
         headers: {'X-Radpa-Client': 'mvp', ...(!multipart && body !== undefined ? {'Content-Type': 'application/json'} : {})},
         body: body === undefined ? undefined : multipart ? body : JSON.stringify(body),
         cache: 'no-store'
-    });
-    const data = await response.json();
-    if (!response.ok) {
+    }).catch(() => { throw Error(message("workspace.connectionFailed")); });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || data === null) {
         if (response.status === 401) location.replace("/login.html" + location.hash);
         if (response.status === 409 && !path.startsWith('/integrations/') && !path.startsWith('/admin/')) {
             await refresh();
             render();
         }
-        throw Object.assign(Error(data.message || 'ارتباط با سرور برقرار نشد.'), {status: response.status});
+        throw Object.assign(Error(data?.message || message("workspace.connectionFailed")), {status: response.status});
     }
     return data;
 }
@@ -69,13 +76,15 @@ let selected, view = "dashboard", filter = "all", query = "";
 let detailTab = "overview", mobileDetail = false;
 let menuOpen = false;
 const now = () => Date.now() + serverSkew + state.offset;
-let toastTimer;
-
-function toast(s) {
-    $('#toast').textContent = s;
-    $('#toast').className = 'show';
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => $('#toast').className = '', 4000);
+function toast(text, tone = "info") {
+    const region = $(tone === "info" ? "#notifications-status" : "#notifications-alert");
+    if (Array.from(region.children).some(item => item.textContent === text && item.dataset.tone === tone)) return;
+    const item = document.createElement("div");
+    item.className = "workspace-notification";
+    item.dataset.tone = tone;
+    item.textContent = text;
+    region.append(item);
+    setTimeout(() => item.remove(), notificationDuration);
 }
 
 async function command(t, action, body = {}) {
@@ -109,7 +118,7 @@ const pages = {
 
 const content = {
     dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon, role: currentUser.role, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge}),
-    inbox: () => renderDesk(deskTickets(), deskState(), deskHelpers),
+    inbox: () => state.jiraDesk ? renderJiraInbox() : renderDesk(deskTickets(), deskState(), deskHelpers),
     knowledge: knowledgeView,
     evaluation: evaluationView,
     settings: settingsView,
@@ -163,7 +172,7 @@ function reviewModal(k) {
             route: fd.has('technical') ? 'technical' : 'support'
         });
         await refresh();
-        toast('نسخه تأییدشده دانش ثبت شد؛ سابقه اصلی حفظ شد.');
+        toast(message("knowledge.approved"));
     });
 }
 
@@ -192,7 +201,7 @@ function evaluationModal(k) {
         });
         evaluationRuns = await api('GET', '/evaluations');
         view = 'evaluation';
-        toast('پیش‌بینی و مقایسه با مرجع ثبت شد.');
+        toast(message("evaluation.saved"));
     });
 }
 
@@ -226,7 +235,7 @@ let activeJiraSource;
 const jiraStatus = {};
 const jiraLogRuns = new Map();
 const pendingTicketCommands = new Set();
-const deskHelpers = {esc, fa, date, badge, now, evidenceCards,
+const deskHelpers = {esc, fa, date, badge, now, evidenceCards, jiraMessage,
     jiraDetail: id => activeJiraSource?.id === id ? activeJiraSource : null,
     busyTicket: id => pendingTicketCommands.has(id),
     ticketResult: key => state.knowledge.find(record => record.source === key + " · نتیجه ثبت‌شده کارشناس"),
@@ -243,7 +252,8 @@ async function updateJiraStatus(verify = false) {
     try {
         jiraStatus.data = await loadJiraStatus(api, verify);
     } catch (error) {
-        jiraStatus.error = error.message;
+        jiraStatus.error = true;
+        if (view === "settings" || view === "inbox" && jiraOpenKey) toast(error.message, "error");
     } finally {
         jiraStatus.pending = false;
         if (view === "settings" || view === "inbox") render();
@@ -254,9 +264,101 @@ function deskTickets() {
     return state.jiraDesk ? state.tickets.filter(ticket => ticket.jira) : state.tickets;
 }
 
+let jiraPage = 0, jiraOpenKey, jiraListRevision = 0;
+let jiraDraft = {}, jiraSearchFields = {};
+let jiraListSource = newJiraListSource();
+let jiraListResult, jiraListError, jiraListPending = true;
+let jiraListWork = Promise.resolve();
+let jiraCatalog, jiraOptionsPending, jiraOptionStatus = "";
+
+function newJiraListSource() {
+    return {cursor: null, finished: false, issues: [], keys: new Set(), cursors: new Set()};
+}
+
+function jiraRows() {
+    return renderJiraRows(jiraListResult, jiraPage, jiraListPending, jiraListError, deskHelpers);
+}
+
+function renderJiraInbox() {
+    if (!jiraOpenKey) return renderJiraDesk({...deskState(), draft: jiraDraft,
+        options: jiraCatalog, optionStatus: jiraOptionStatus}, jiraRows(), deskHelpers);
+    const ticket = deskTickets().find(t => t.key === jiraOpenKey);
+    const issue = jiraListSource.issues.find(row => row.key === jiraOpenKey);
+    const fallback = '<div class="detail-main"><h2>' + esc(issue?.title || jiraOpenKey) + '</h2>'
+        + '<p>' + esc(jiraMessage("noCase")) + '</p>'
+        + (issue?.browseUrl ? jiraOpenLink(issue.browseUrl, esc) : '') + '</div>';
+    return '<button type="button" class="secondary jira-back" data-back-to-queue>' + esc(jiraMessage("backToList")) + '</button>'
+        + '<section class="detail" id="detail" aria-label="' + esc(jiraMessage("caseLabel")) + '">'
+        + (ticket ? renderTicket(ticket, detailTab, deskHelpers) : fallback) + '</section>';
+}
+
+function readJiraPage(cursor) {
+    return api("GET", "/integrations/jira/desk" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
+}
+
+function refreshJiraOptions() {
+    const form = $("#jira-search-form");
+    if (!form) return;
+    for (const select of form.querySelectorAll("[data-jira-options]")) {
+        const selected = jiraDraft[select.name] ?? "";
+        select.innerHTML = jiraOptionsMarkup(jiraCatalog?.[select.name] ?? [], selected, esc, jiraMessage);
+        select.value = selected;
+    }
+    $("#jira-option-status").textContent = jiraOptionStatus;
+}
+
+async function loadJiraOptions(force = false) {
+    if (jiraOptionsPending || !force && jiraCatalog?.complete) return;
+    jiraOptionsPending = true;
+    jiraOptionStatus = jiraMessage("optionsLoading");
+    const status = $("#jira-option-status");
+    if (status) status.textContent = jiraOptionStatus;
+    try {
+        jiraCatalog = await api("GET", "/integrations/jira/desk/options");
+        if (!jiraCatalog.complete && $("#jira-search-form")) toast(jiraMessage("optionsFailed"), "warning");
+    } catch (error) {
+        if ($("#jira-search-form")) toast(error.message, "error");
+    } finally {
+        jiraOptionsPending = false;
+        jiraOptionStatus = "";
+        refreshJiraOptions();
+    }
+}
+
+function loadJiraList(reset = false) {
+    if (reset) {
+        jiraListSource = newJiraListSource();
+    }
+    const source = jiraListSource;
+    const revision = ++jiraListRevision;
+    const desk = {filter, fields: jiraSearchFields, page: jiraPage};
+    jiraListPending = true;
+    jiraListError = null;
+    if ($("#jira-desk-rows")) $("#jira-desk-rows").innerHTML = jiraRows();
+    jiraListWork = jiraListWork.then(async () => {
+        if (revision !== jiraListRevision) return;
+        try {
+            const local = new Map(deskTickets().map(ticket => [ticket.key, ticket]));
+            const result = await jiraDeskPage(source, desk, local, readJiraPage);
+            if (revision === jiraListRevision) jiraListResult = {...result, label: row => row.id ? phases[row.phase] ?? "—" : "—"};
+        } catch (error) {
+            if (revision === jiraListRevision) {
+                jiraListError = true;
+                if ($("#jira-desk-rows")) toast(error.message, "error");
+            }
+        } finally {
+            if (revision === jiraListRevision) {
+                jiraListPending = false;
+                if ($("#jira-desk-rows")) $("#jira-desk-rows").innerHTML = jiraRows();
+            }
+        }
+    });
+    return jiraListWork;
+}
+
 async function loadDeskJira(force = false) {
     const ticket = deskTickets().find(t => t.id === selected);
-    if (view !== "inbox" || !ticket?.jira) {
+    if (view !== "inbox" || !ticket?.jira || state.jiraDesk && ticket.key !== jiraOpenKey) {
         activeJiraSource = null;
         return;
     }
@@ -266,7 +368,8 @@ async function loadDeskJira(force = false) {
     try {
         source.data = await api("GET", "/tickets/" + encodeURIComponent(ticket.id) + "/jira");
     } catch (error) {
-        source.error = error.message;
+        source.error = true;
+        if (view === "inbox" && activeJiraSource === source && selected === ticket.id) toast(error.message, "error");
     }
     if (view !== "inbox" || activeJiraSource !== source || selected !== ticket.id) return;
     renderOpenTicket();
@@ -292,12 +395,14 @@ function ensureSelection(preserve = true) {
 
 function renderOpenTicket() {
     const detail = $("#detail");
+    if (!detail) return;
     const {visible, ticket} = deskSelection(deskTickets(), deskState());
+    const open = state.jiraDesk ? deskTickets().find(row => row.key === jiraOpenKey) : ticket;
     const focus = document.activeElement;
     const attribute = detail.contains(focus) && ["data-tab", "data-action"].find(name => focus.hasAttribute(name));
     const heading = detail.contains(focus) && focus.id;
-    detail.innerHTML = renderTicket(ticket, detailTab,
-        {...deskHelpers, outsideFilter: ticket && !visible.includes(ticket)});
+    detail.innerHTML = renderTicket(open, detailTab,
+        {...deskHelpers, outsideFilter: !state.jiraDesk && ticket && !visible.includes(ticket)});
     if (heading) document.getElementById(heading)?.focus({preventScroll: true});
     if (attribute) detail.querySelector("[" + attribute + '="' + CSS.escape(focus.getAttribute(attribute)) + '"]')
         ?.focus({preventScroll: true});
@@ -310,7 +415,10 @@ function render() {
     const focused = document.activeElement;
     const attribute = ["data-ticket", "data-filter", "data-queue", "data-nav", "data-tab", "data-action"]
         .find(name => focused?.hasAttribute(name));
-    if (view === "inbox") ensureSelection();
+    if (view === "inbox") {
+        if (!state.jiraDesk) ensureSelection();
+        else selected = deskTickets().find(ticket => ticket.key === jiraOpenKey)?.id;
+    }
     $("#menu-toggle").setAttribute("aria-expanded", menuOpen);
     $("#app-nav").dataset.open = menuOpen;
     const views = allowedViews(currentUser.role, currentUser.loginMode);
@@ -344,6 +452,12 @@ function refreshSearchResults(preserve = false) {
 }
 
 function applyFilters() {
+    if (state.jiraDesk) {
+        jiraPage = 0;
+        render();
+        void loadJiraList();
+        return;
+    }
     mobileDetail = false;
     if (location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#inbox");
     ensureSelection(false);
@@ -359,10 +473,11 @@ async function applyRoute() {
     if (location.hash !== "#" + view && !location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#" + view);
     document.title = pages[view][0] + " | ردپا";
     if (view === "inbox") {
+        if (state.jiraDesk) jiraOpenKey = key;
         const ticket = deskTickets().find(t => t.key === key);
         mobileDetail = Boolean(ticket);
         if (ticket) {
-            if (!filterTickets(deskTickets(), deskState()).some(t => t.id === ticket.id)) {
+            if (!state.jiraDesk && !filterTickets(deskTickets(), deskState()).some(t => t.id === ticket.id)) {
                 filter = "all";
                 query = "";
             }
@@ -371,6 +486,10 @@ async function applyRoute() {
         }
     }
     render();
+    if (view === "inbox" && state.jiraDesk && !jiraOpenKey) {
+        void loadJiraList();
+        void loadJiraOptions();
+    }
     if (view === "settings" || view === "inbox" && canPublishJiraLogs(currentUser.role) && !jiraStatus.data) {
         await updateJiraStatus();
     } else if (view === "evaluation") {
@@ -378,14 +497,14 @@ async function applyRoute() {
             evaluationRuns = await api("GET", "/evaluations");
             if (view === "evaluation") render();
         } catch (error) {
-            toast(error.message);
+            toast(error.message, "error");
         }
     } else if (view === "users") {
         try {
             userAccounts = await api("GET", "/admin/users");
             if (view === "users") render();
         } catch (error) {
-            toast(error.message);
+            toast(error.message, "error");
         }
     }
 }
@@ -435,7 +554,7 @@ function newModal() {
         query = "";
         detailTab = "overview";
         await go("inbox", state.tickets.find(t => t.id === result.id)?.key);
-        toast('تیکت ثبت و بررسی اولیه در سرور انجام شد.');
+        toast(message("tickets.created"));
     });
 }
 
@@ -447,7 +566,7 @@ function replyModal(t) {
             fields: Object.fromEntries(keys.map(k => [k, String(fd.get(k) || '').trim()]))
         });
         detailTab = 'comments';
-        toast('پاسخ در سرور ثبت شد.');
+        toast(message("tickets.replySaved"));
     });
 }
 
@@ -460,7 +579,7 @@ function resolveModal(t) {
             route: fd.has('technical') ? 'technical' : 'support'
         });
         if (selected === t.id) detailTab = 'result';
-        toast('نتیجه ثبت و به دانش سرور اضافه شد.');
+        toast(message("tickets.resultSaved"));
     });
 }
 
@@ -494,6 +613,11 @@ document.addEventListener('click', async e => {
         if (queue) {
             filter = queue.dataset.queue;
             query = "";
+            if (state.jiraDesk) {
+                jiraSearchFields = {};
+                jiraDraft = {filter};
+                jiraPage = 0;
+            }
             ensureSelection(false);
             await go("inbox");
             $("#queue-title")?.focus();
@@ -538,7 +662,7 @@ document.addEventListener('click', async e => {
         if (e.target.closest('[data-users-refresh]')) {
             userAccounts = await api('GET', '/admin/users');
             render();
-            toast('فهرست کاربران به‌روز شد.');
+            toast(message("users.refreshed"));
             return;
         }
         const row = e.target.closest("[data-ticket]");
@@ -549,6 +673,29 @@ document.addEventListener('click', async e => {
             const heading = $("#active-ticket-title");
             heading?.focus({preventScroll: true});
             if (matchMedia("(max-width: 820px)").matches) $("#detail")?.scrollIntoView({block: "start"});
+            return;
+        }
+        const jiraOpen = e.target.closest("[data-jira-open]");
+        if (jiraOpen) {
+            await go("inbox", jiraOpen.dataset.jiraOpen);
+            $("#active-ticket-title")?.focus({preventScroll: true});
+            return;
+        }
+        const jiraPageButton = e.target.closest("[data-jira-page]");
+        if (jiraPageButton) {
+            jiraPage += Number(jiraPageButton.dataset.jiraPage);
+            await loadJiraList();
+            $("#queue-title")?.scrollIntoView({block: "nearest"});
+            return;
+        }
+        if (e.target.closest("[data-jira-refresh]")) {
+            jiraPage = 0;
+            void loadJiraOptions(true);
+            await loadJiraList(true);
+            return;
+        }
+        if (e.target.closest("[data-jira-list-retry]")) {
+            await loadJiraList();
             return;
         }
         if (e.target.closest("[data-jira-desk-retry]")) {
@@ -588,7 +735,7 @@ document.addEventListener('click', async e => {
             try {
                 run.result = await publishJiraLog(t.id, api);
             } catch (error) {
-                run.error = error.message;
+                if (view === "inbox" && selected === t.id) toast(error.message, "error");
             } finally {
                 run.pending = false;
                 if (view === "inbox" && selected === t.id) render();
@@ -606,7 +753,7 @@ document.addEventListener('click', async e => {
                 query = "";
                 detailTab = "overview";
                 await go("inbox");
-                toast('محیط نمونه بازنشانی شد.');
+                toast(message("workspace.demoReset"));
             });
             return;
         }
@@ -627,20 +774,20 @@ document.addEventListener('click', async e => {
             if (action === 'analyze') {
                 await command(t, 'analyze');
                 if (selected === t.id) detailTab = 'analysis';
-                toast('بررسی مستند در سرور انجام شد.');
+                toast(message("tickets.analyzed"));
             }
             if (action === 'start') {
                 await command(t, 'start');
                 if (selected === t.id) detailTab = "analysis";
-                toast('کنترل پرونده با کارشناس است.');
+                toast(message("tickets.assigned"));
             }
             if (action === 'handover') {
                 await command(t, 'handover');
-                toast('پرونده به صف پشتیبان تحویل شد.');
+                toast(message("tickets.handedOff"));
             }
             if (action === 'advance') {
                 accept(await api('POST', '/demo/advance'));
-                toast('زمان سرور نمونه جلو رفت.');
+                toast(message("workspace.demoAdvanced"));
             }
             render();
             if (ticketAction && view === "inbox" && selected === t.id) {
@@ -655,10 +802,22 @@ document.addEventListener('click', async e => {
             button.disabled = false;
         }
     } catch (err) {
-        toast(err.message);
+        toast(err.message, "error");
     }
 });
+function loadOptionsOnInteraction(e) {
+    if (e.target.matches("[data-jira-options]")) loadJiraOptions();
+}
+document.addEventListener('focusin', loadOptionsOnInteraction);
+document.addEventListener('pointerdown', loadOptionsOnInteraction);
+document.addEventListener('keydown', e => {
+    if (e.key === " " || e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") loadOptionsOnInteraction(e);
+});
 document.addEventListener('input', e => {
+    if (e.target.form?.id === 'jira-search-form') {
+        jiraDraft[e.target.name] = e.target.value;
+        return;
+    }
     if (e.target.id === 'knowledge-search') {
         knowledgeQuery = e.target.value;
         knowledgePage = 0;
@@ -671,6 +830,16 @@ document.addEventListener('input', e => {
     }
 });
 document.addEventListener('submit', async e => {
+    if (e.target.id === 'jira-search-form') {
+        e.preventDefault();
+        const {filter: queue, ...fields} = Object.fromEntries(new FormData(e.target));
+        filter = queue;
+        jiraDraft = {...fields, filter};
+        jiraSearchFields = fields;
+        jiraPage = 0;
+        await loadJiraList();
+        return;
+    }
     if (e.target.id === 'user-create-form') {
         e.preventDefault();
         const submit = e.target.querySelector('[type=submit]');
@@ -678,14 +847,14 @@ document.addEventListener('submit', async e => {
         try {
             const form = new FormData(e.target);
             if (!passwordWithinBcryptLimit(form.get('password'))) {
-                throw Error('رمز عبور نمی‌تواند بیش از ۷۲ بایت در UTF-8 باشد.');
+                throw Error(message("users.passwordTooLong"));
             }
             await api('POST', '/admin/users', {username: form.get('username'), password: form.get('password'), role: form.get('role')});
             userAccounts = await api('GET', '/admin/users');
             render();
-            toast('کاربر ساخته شد و نقش به او اختصاص یافت.');
+            toast(message("users.created"));
         } catch (err) {
-            toast(err.message);
+            toast(err.message, "error");
         } finally {
             submit.disabled = false;
         }
@@ -700,9 +869,9 @@ document.addEventListener('submit', async e => {
             await api('PUT', '/admin/users/' + encodeURIComponent(e.target.dataset.username) + '/role', {role});
             userAccounts = await api('GET', '/admin/users');
             render();
-            toast('نقش کاربر به‌روز شد.');
+            toast(message("users.roleSaved"));
         } catch (err) {
-            toast(err.message);
+            toast(err.message, "error");
         } finally {
             submit.disabled = false;
         }
@@ -712,9 +881,9 @@ document.addEventListener('submit', async e => {
     e.preventDefault();
     try {
         accept(await api('PUT', '/settings', {waitMinutes: Number(new FormData(e.target).get('waitMinutes'))}));
-        toast('مهلت در سرور ذخیره شد.');
+        toast(message("settings.waitSaved"));
     } catch (err) {
-        toast(err.message);
+        toast(err.message, "error");
     }
 });
 document.addEventListener('change', e => {
@@ -747,8 +916,11 @@ async function pollState() {
         if (state !== before || pendingTicketCommands.size) return;
         if (JSON.stringify([next.tickets, next.knowledge, next.settings, next.offset])
             !== JSON.stringify([state.tickets, state.knowledge, state.settings, state.offset])) {
+            const newJiraCase = next.tickets.some(ticket => ticket.jira
+                && !before.tickets.some(previous => previous.id === ticket.id));
             accept(next);
-            if (view === "inbox" && document.activeElement.id === "search") refreshSearchResults(true);
+            if (view === "inbox" && state.jiraDesk && !jiraOpenKey) void loadJiraList(newJiraCase);
+            else if (view === "inbox" && !state.jiraDesk && document.activeElement.id === "search") refreshSearchResults(true);
             else render();
         }
     } catch {} finally {
@@ -766,7 +938,8 @@ async function initialize() {
         await refresh();
     } catch (error) {
         if (error.status !== 401) {
-            $('#app').innerHTML = '<main class="panel"><h1>ارتباط با ردپا برقرار نشد</h1><p>' + esc(error.message) + '</p><button id="retry" class="primary">تلاش دوباره</button></main>';
+            $('#app').innerHTML = '<main class="panel"><h1>' + esc(message("workspace.startupFailed")) + '</h1><button id="retry" class="primary">' + esc(message("workspace.retry")) + '</button></main>';
+            toast(error.message, "error");
             $('#retry').onclick = () => location.reload();
         }
         return;

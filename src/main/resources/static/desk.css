@@ -82,6 +82,47 @@
 .desk-step.passed::before { background: currentColor; }
 .desk-step.current { background: var(--teal); border-color: var(--teal); color: white; font-weight: 700; }
 .desk-step.current::before { background: white; box-shadow: 0 0 0 2px #ffffff50; }
+.jira-desk { max-height: none; overflow: hidden; }
+.jira-search-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  align-items: end;
+  gap: 12px;
+  margin-block-start: 14px;
+}
+.jira-search-field { display: grid; gap: 4px; min-width: 0; font-size: .88rem; }
+.jira-search-field .search { margin: 0; min-height: 42px; }
+.jira-search-actions { grid-column: 1 / -1; display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
+.jira-table-wrap { overflow-x: auto; }
+.jira-table { width: 100%; border-collapse: collapse; text-align: start; font-size: .88rem; }
+.jira-table th, .jira-table td {
+  padding: 10px 12px;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: middle;
+}
+.jira-table thead { background: var(--pale); white-space: nowrap; }
+.jira-table tbody th { min-inline-size: 15rem; }
+.jira-table tbody th span { display: block; }
+.jira-table td:last-child { white-space: nowrap; }
+.jira-pagination { display: flex; justify-content: center; align-items: center; gap: 12px; padding: 14px; }
+.jira-back { color: var(--teal); margin-block-end: 12px; }
+.ticket-icon:is(button, a) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: white;
+  color: var(--teal);
+  vertical-align: middle;
+}
+.ticket-icon:is(button, a):hover { background: var(--pale); color: var(--dark); }
+.ticket-icon.ticket-analyze.primary { border-color: var(--teal); }
+.ticket-action-logo { width: 29px; height: 29px; object-fit: contain; }
 .desk-outside-filter {
   margin: 0 0 12px;
   color: #425b65;
@@ -152,5 +193,5 @@
 
 @media (max-width: 420px) {
   .sidebar .nav .icon { display: none; }
-  .desk-next :is(.primary, .desk-primary-link) { width: 100%; }
+  .desk-next :is(.primary, .desk-primary-link):not(.ticket-icon) { width: 100%; }
 }

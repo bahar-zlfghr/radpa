@@ -1,5 +1,7 @@
 package ir.riton.radpa.web;
 
+import static ir.riton.radpa.i18n.ScenarioMessages.jiraDesk;
+
 import ir.riton.radpa.integration.jira.JiraReader;
 import ir.riton.radpa.integration.jira.JiraInternalComment;
 import java.util.LinkedHashMap;
@@ -21,17 +23,20 @@ public class JiraReadController {
   private final JiraInternalComment internalComments;
   private final String readerUrl;
   private final boolean logAutomatic;
+  private final boolean deskEnabled;
 
   public JiraReadController(List<JiraReader> readers, JiraInternalComment internalComments,
       @Value("${radpa.jira.provider}") String provider,
       @Value("${radpa.jira.base-url}") String readerUrl,
-      @Value("${radpa.jira.log-automatic:false}") boolean logAutomatic) {
+      @Value("${radpa.jira.log-automatic:false}") boolean logAutomatic,
+      @Value("${radpa.jira.intake-enabled:false}") boolean deskEnabled) {
     var matches = readers.stream().filter(adapter -> provider.equals(adapter.provider())).toList();
     if (matches.size() != 1) throw new IllegalArgumentException("Select exactly one Jira reader provider.");
     reader = matches.getFirst();
     this.internalComments = internalComments;
     this.readerUrl = readerUrl;
     this.logAutomatic = logAutomatic;
+    this.deskEnabled = deskEnabled;
   }
 
   @GetMapping("/status")
@@ -51,9 +56,26 @@ public class JiraReadController {
   public JiraReader.Page list(@RequestParam(required = false) String cursor) {
     requireConfigured();
     if (cursor != null && (cursor.isBlank() || cursor.length() > 4096)) {
-      throw new IllegalArgumentException("صفحهٔ Jira معتبر نیست.");
+      throw new IllegalArgumentException(jiraDesk("invalidPage"));
     }
     return reader.list(cursor);
+  }
+
+  @GetMapping("/desk")
+  public JiraReader.Page desk(@RequestParam(required = false) String cursor) {
+    if (!deskEnabled) throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraDesk("disabled"));
+    requireConfigured();
+    if (cursor != null && (cursor.isBlank() || cursor.length() > 4096)) {
+      throw new IllegalArgumentException(jiraDesk("invalidPage"));
+    }
+    return reader.deskPage(cursor);
+  }
+
+  @GetMapping("/desk/options")
+  public JiraReader.DeskOptions deskOptions() {
+    if (!deskEnabled) throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraDesk("disabled"));
+    requireConfigured();
+    return reader.deskOptions();
   }
 
   @GetMapping("/issues/{key}")
@@ -63,6 +85,6 @@ public class JiraReadController {
   }
 
   private void requireConfigured() {
-    if (!reader.configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "اتصال Jira تنظیم نشده است.");
+    if (!reader.configured()) throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, jiraDesk("notConfigured"));
   }
 }

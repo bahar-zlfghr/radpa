@@ -8,10 +8,21 @@ public interface JiraReader {
   String provider();
   boolean configured();
   Page list(String cursor);
+  default Page deskPage(String cursor) {
+    return list(cursor);
+  }
+  DeskOptions deskOptions();
   Issue read(String key);
 
-  record Summary(String key, String title, String status) {}
+  record Summary(String key, String title, String status, String product, String priority,
+                 String type, String project, String customers, URI browseUrl, boolean closed) {
+    public Summary(String key, String title, String status) {
+      this(key, title, status, "", "", "", "", "", null, false);
+    }
+  }
   record Page(List<Summary> issues, String nextCursor) {}
+  record DeskOptions(List<String> product, List<String> customers, List<String> type,
+                     List<String> project, List<String> status, boolean complete) {}
   record Comment(String author, String created, String body) {}
   record Issue(Summary summary, String description, List<Comment> comments, int totalComments, boolean commentsAvailable, URI browseUrl) {}
 }

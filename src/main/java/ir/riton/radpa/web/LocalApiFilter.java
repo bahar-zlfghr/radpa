@@ -68,6 +68,8 @@ public class LocalApiFilter extends OncePerRequestFilter {
   static boolean allowed(String path, String method, String role) {
     if (path.startsWith("/api/admin/")) return "SYSTEM_ADMIN".equals(role);
     if ("SYSTEM_ADMIN".equals(role)) return true;
+    if (Set.of("/api/integrations/jira/desk", "/api/integrations/jira/desk/options").contains(path))
+      return "GET".equals(method) && Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role);
     if (path.startsWith("/api/integrations/jira/")) {
       if (!"JIRA_PUBLISHER".equals(role)) return false;
       if (path.equals("/api/integrations/jira/status") || path.matches("/api/integrations/jira/issues(?:/[^/]+)?")) {
