@@ -102,7 +102,7 @@ class JiraInternalCommentTest {
     when(reader.provider()).thenReturn("atlassian");
     when(reader.configured()).thenReturn(true);
     when(reader.list(null)).thenReturn(new JiraReader.Page(List.of(summary), null));
-    when(reader.readForIntake(summary.key())).thenReturn(issue);
+    when(reader.readForIntake(summary.key(), true)).thenReturn(issue);
     when(comments.configuredFor(base)).thenReturn(true);
     when(capture.capture(summary.key(), issue.id())).thenReturn(
         new CaptureJiraEvidence.CaptureResult(summary.key(), null,

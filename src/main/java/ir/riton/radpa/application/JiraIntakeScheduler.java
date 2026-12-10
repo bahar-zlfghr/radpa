@@ -29,6 +29,7 @@ public class JiraIntakeScheduler {
   private final boolean logAutomatic;
   private final String readerUrl;
   private volatile boolean ready;
+  @org.springframework.beans.factory.annotation.Autowired private JiraAutomation automation;
 
   public JiraIntakeScheduler(List<JiraIntakeReader> readers, RadpaService service,
       @Value("${radpa.jira.provider}") String provider,
@@ -66,14 +67,19 @@ public class JiraIntakeScheduler {
         for (var summary : page.issues()) {
           if (!seenKeys.add(summary.key())) continue;
           try {
-            var issue = subscriptions.isEmpty() ? reader.readForIntake(summary.key()) : reader.readForIntake(summary.key(), true);
+            var issue = reader.readForIntake(summary.key(), true);
             service.receiveJira(issue, humanStatusIds.contains(issue.statusId()));
             email.enqueue(issue, subscriptions);
             publishLogIfPending(issue);
+            if (automation != null && reader instanceof ir.riton.radpa.integration.jira.AtlassianJiraReader jira)
+              automation.onIntake(jira, issue);
           } catch (ResponseStatusException e) {
             if (e.getStatusCode().equals(HttpStatus.SERVICE_UNAVAILABLE)) throw e;
             LOG.warn("Jira intake could not read {} ({}); it will retry on a subsequent poll.",
                 summary.key(), e.getStatusCode().value());
+          }
+          catch (org.springframework.web.client.RestClientException failure) {
+            LOG.warn("Jira intake operation did not complete; it will be retried on a later poll.");
           }
         }
         cursor = page.nextCursor();

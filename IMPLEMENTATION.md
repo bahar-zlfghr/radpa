@@ -39,3 +39,9 @@ Validation: full Java suite after guard/readiness changes: 84 passed; after reco
 Confirmed acknowledgement-first sequencing is implemented for both automatic policies and analyst approval. Acknowledgement means receipt, never inferred completeness. Follow-ups are keyed by effective content so partial replies and edits can receive a new grounded request. Jira wait timers start only after a confirmed clarification POST; pending/failed sends do not start them. Fresh partial content clears the old timer; replaying the same receipt does not reset it. The local demo also resets after partial replies, following the user's new decision.
 
 Validation: full Java suite 87 passed, followed by 19 focused tests including explicit acknowledgement-before-clarification ordering, replay suppression, stale receipt rejection and timer restart. No live writes. Next: durable webhook inbox and background coordinator.
+
+## P1b verified
+
+Added a bounded HMAC-SHA256 webhook endpoint, durable deduplicated inbox, leases with stale-worker protection, retry backoff and fresh issue/scope reads. Polling still reconciles missed events. Background writes require explicit opt-in and one named analyst with active read/write/publish permissions; per-analyst manual policies stay manual. Expired waits enqueue a durable remote handover, which rechecks ownership, publishes the missing-items note and checks the target state. Both automation and webhook remain disabled by default; no live Jira requests were made.
+
+Validation: full suite exposed one obsolete mock of the old one-argument intake read; adjusted it to require the expanded metadata read. Focused webhook, intake, internal-comment and SQLite/H2 migration tests rerun. Webhook signature and replay/lease recovery covered without a live service. API reference: https://developer.atlassian.com/cloud/jira/platform/webhooks/

@@ -23,7 +23,7 @@ public class SecurityConfiguration {
       throws Exception {
     return http
         .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
-        .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**"))
+        .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**", "/webhooks/jira"))
         .oauth2Login(login -> login.successHandler(successHandler))
         .build();
   }
@@ -34,7 +34,7 @@ public class SecurityConfiguration {
   SecurityFilterChain localSecurity(HttpSecurity http) throws Exception {
     return http
         .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())
-        .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**"))
+        .csrf(csrf -> csrf.ignoringRequestMatchers("/api/**", "/webhooks/jira"))
         .build();
   }
 }

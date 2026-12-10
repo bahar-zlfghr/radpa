@@ -110,6 +110,19 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
         };
   }
 
+  public boolean inConfiguredScope(String key) {
+    requireConfigured();
+    if (!validKey(key)) return false;
+    String scope = settings.jql().replaceFirst("(?is)(?:^|\\s+)order\\s+by\\s+.*$", "").strip();
+    String jql = (scope.isEmpty() ? "" : "(" + scope + ") AND ") + "key = " + jqlLiteral(key);
+    var query = endpoint("search");
+    if (settings.apiVersion() == 3) query.pathSegment("jql");
+    var page = get(query.queryParam("jql", "{jql}").queryParam("fields", "summary")
+        .queryParam("maxResults", 1).encode().buildAndExpand(jql).toUri());
+    return StreamSupport.stream(array(page, "issues").spliterator(), false)
+        .anyMatch(issue -> key.equals(issue.path("key").asText()));
+  }
+
   @Override
   public Page list(String cursor) {
     return search(cursor, PAGE_SIZE, null);

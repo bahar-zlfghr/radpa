@@ -1,0 +1,44 @@
+package ir.riton.radpa.application;
+
+import ir.riton.radpa.integration.jira.AtlassianJiraReader;
+import java.util.Arrays;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Component;
+
+@Component
+public final class JiraEventProcessor {
+  private final JiraEventInbox inbox;
+  private final AtlassianJiraReader jira;
+  private final RadpaService service;
+  private final JiraAutomation automation;
+  private final JiraEmailNotifications email;
+  private final Set<String> humanStatuses;
+  public JiraEventProcessor(JiraEventInbox inbox, AtlassianJiraReader jira, RadpaService service,
+      JiraAutomation automation, JiraEmailNotifications email,
+      @Value("${radpa.jira.intake-human-status-ids:}") String statuses) {
+    this.inbox=inbox; this.jira=jira; this.service=service; this.automation=automation; this.email=email;
+    humanStatuses=Arrays.stream(statuses.split(",")).map(String::strip).collect(Collectors.toSet());
+  }
+  @Scheduled(fixedDelayString="${radpa.jira.webhook-delay-ms:5000}", initialDelay=5000)
+  public void process() {
+    if (!inbox.configured() || !jira.configured()) return;
+    for (var event : inbox.due()) {
+      String token=inbox.claim(event); if (token==null) continue;
+      try {
+        if (jira.inConfiguredScope(event.key())) {
+          // Never apply event snapshots: re-read current source so out-of-order events cannot revert state.
+          var issue=jira.readForIntake(event.key(), true);
+          service.receiveJira(issue, humanStatuses.contains(issue.statusId()));
+          email.enqueue(issue, email.subscriptions());
+          automation.onIntake(jira, issue);
+        }
+        inbox.finish(event, token, true);
+      } catch (RuntimeException failure) {
+        inbox.finish(event, token, false);
+      }
+    }
+  }
+}

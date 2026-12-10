@@ -30,6 +30,7 @@ public class RadpaService {
   private final Map<String, String> jiraTitles = new ConcurrentHashMap<>();
   private final JiraIntakeReader jiraReader;
   private final boolean jiraDesk;
+  @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate jdbc;
   @Value("${radpa.jira.urgent-priorities:Highest}")
   private List<String> urgentPriorities = List.of("Highest");
 
@@ -293,8 +294,15 @@ public class RadpaService {
 
   private int expireAt(long at) {
     int count = 0;
-    for (var t : tickets.findByPhaseAndDeadlineLessThanEqual("waiting", at))
-      if (workflow.expire(t, at)) count++;
+    for (var t : tickets.findByPhaseAndDeadlineLessThanEqual("waiting", at)) {
+      if (workflow.expire(t, at)) {
+        count++;
+        if (t.isJira() && jdbc != null) jdbc.update("""
+            INSERT INTO jira_handover_outbox(issue_id,state,available_at)
+            VALUES (?,'PENDING',?) ON CONFLICT(issue_id) DO NOTHING
+            """, t.jiraIssueId, System.currentTimeMillis());
+      }
+    }
     return count;
   }
 

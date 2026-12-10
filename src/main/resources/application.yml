@@ -100,6 +100,12 @@ radpa:
     evidence-eligible-statuses: ${RADPA_JIRA_EVIDENCE_ELIGIBLE_STATUSES:Open,New,To Do}
     evidence-comment-max-chars: ${RADPA_JIRA_EVIDENCE_COMMENT_MAX_CHARS:28000}
     evidence-max-attachment-bytes: ${RADPA_JIRA_EVIDENCE_MAX_ATTACHMENT_BYTES:52428800}
+    urgent-priorities: ${RADPA_JIRA_URGENT_PRIORITIES:Highest}
+    webhook-enabled: ${RADPA_JIRA_WEBHOOK_ENABLED:false}
+    webhook-secret: ${RADPA_JIRA_WEBHOOK_SECRET:}
+    automation-enabled: ${RADPA_JIRA_AUTOMATION_ENABLED:false}
+    automation-username: ${RADPA_JIRA_AUTOMATION_USERNAME:}
+    support-status: ${RADPA_JIRA_SUPPORT_STATUS:}
     intake-enabled: ${RADPA_JIRA_INTAKE_ENABLED:false}
     intake-delay-ms: ${RADPA_JIRA_INTAKE_DELAY_MS:10000}
     intake-human-status-ids: ${RADPA_JIRA_INTAKE_HUMAN_STATUS_IDS:}
