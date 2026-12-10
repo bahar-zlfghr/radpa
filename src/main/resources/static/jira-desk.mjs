@@ -1,7 +1,7 @@
 import {filterTickets, filters, searchText} from "./desk.mjs";
 import {ticketIcon} from "./ticket-icons.mjs";
 
-const jiraFields = ["ticket", "product", "priority", "type", "project", "customers", "status"];
+const jiraFields = ["ticket", "product", "priority", "type", "project", "customers", "status", "labels"];
 const filterLabels = {ticket: "ticketQuery", type: "typeFilter"};
 const dropdownFields = new Set(["product", "type", "project", "customers", "status"]);
 
@@ -37,6 +37,7 @@ export async function jiraDeskPage(source, desk, local, read) {
         .filter(([, value]) => value);
     const matching = () => filterTickets(source.issues.filter(issue => criteria.every(([name, selected]) => {
         if (dropdownFields.has(name)) return fieldOptions(issue, name).some(option => searchText(option) === selected);
+        if (name === "labels") return (issue.labels ?? []).some(label => searchText(label) === selected);
         const value = searchText(name === "ticket" ? issue.key + " " + issue.title : issue[name]);
         return selected.split(" ").every(term => value.includes(term));
     })).map(issue => {
@@ -61,12 +62,15 @@ export function renderJiraRows(result, page, pending, error, {esc, fa, jiraMessa
     const fields = ["product", "priority", "type", "project", "customers"];
     return `
       <div class="jira-table-wrap"><table class="jira-table">
-        <thead><tr>${["ticket", "status", "radpaStatus", ...fields, "details"]
+        <thead><tr>${["ticket", "status", "radpaStatus", ...fields, "labels", "details"]
             .map(key => `<th scope="col">${label(key)}</th>`).join("")}</tr></thead>
         <tbody>${result.rows.map(row => `<tr>
           <th scope="row"><bdi class="ticket-key">${esc(row.key)}</bdi><span>${esc(row.title)}</span></th>
           <td>${esc(row.status || "—")}</td><td>${esc(result.label(row))}</td>
           ${fields.map(field => `<td>${esc(row[field] || "—")}</td>`).join("")}
+          <td class="jira-labels">${row.labels?.length
+              ? row.labels.map(value => `<bdi class="jira-label">${esc(value)}</bdi>`).join(" ")
+              : "—"}</td>
           <td><button class="secondary ticket-icon" type="button" data-jira-open="${esc(row.key)}"
             aria-label="${label("viewDetails")} ${esc(row.key)}" title="${label("viewDetails")}">${ticketIcon("details")}</button></td>
         </tr>`).join("")}</tbody>
@@ -93,7 +97,8 @@ export function renderJiraDesk(desk, body, {esc, jiraMessage}) {
                   ? `<select id="jira-filter-${name}" class="search" name="${name}" data-jira-options>
                       ${jiraOptionsMarkup(desk.options?.[name] ?? [], desk.draft[name], esc, jiraMessage)}
                     </select>`
-                  : `<input id="jira-filter-${name}" class="search" type="search" name="${name}" value="${esc(desk.draft[name] ?? "")}">`}
+                  : `<input id="jira-filter-${name}" class="search" type="search" name="${name}" value="${esc(desk.draft[name] ?? "")}"
+                      ${name === "labels" ? `placeholder="${label("labelSearch")}" dir="auto"` : ""}>`}
             </label>`).join("")}
             <label class="jira-search-field" for="jira-filter-queue"><span>${label("queue")}</span>
               <select id="jira-filter-queue" class="search" name="filter">

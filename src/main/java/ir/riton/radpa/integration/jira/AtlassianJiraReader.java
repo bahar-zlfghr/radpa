@@ -227,7 +227,8 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
         issues.add(new Summary(basic.key(), basic.title(), basic.status(),
             display(fields.path(desk.product())), display(fields.path("priority")), display(fields.path("issuetype")),
             project.path("name").asText(project.path("key").asText()), display(fields.path(desk.customers())),
-            browseUrl(basic.key()), "done".equals(fields.path("status").path("statusCategory").path("key").asText())));
+            labels(fields.path("labels")), browseUrl(basic.key()),
+            "done".equals(fields.path("status").path("statusCategory").path("key").asText())));
       }
     }
     String next = cloud ? result.path("nextPageToken").asText("") : "";
@@ -273,9 +274,15 @@ public final class AtlassianJiraReader implements JiraIntakeReader {
     return field.asText("");
   }
 
+  private static List<String> labels(JsonNode value) {
+    if (!value.isArray()) return List.of();
+    return StreamSupport.stream(value.spliterator(), false).filter(JsonNode::isTextual)
+        .map(JsonNode::textValue).filter(label -> !label.isBlank()).toList();
+  }
+
   private record DeskFields(String product, String customers, long loadedAt) {
     String query() {
-      return "summary,status,priority,issuetype,project"
+      return "summary,status,priority,issuetype,project,labels"
           + (product.isEmpty() ? "" : "," + product) + (customers.isEmpty() ? "" : "," + customers);
     }
   }

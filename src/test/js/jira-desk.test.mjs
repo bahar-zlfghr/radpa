@@ -57,15 +57,43 @@ test("reads ten Jira issues at a time and filters across Jira pages", async () =
 
 test("renders distinct Jira search fields with an explicit submit", () => {
     const options = {product: ["صدور"], customers: ["باران"]};
-    const html = renderJiraDesk({filter: "all", draft: {product: "صدور", filter: "waiting"}, options}, "", helpers);
+    const html = renderJiraDesk({filter: "all", draft: {product: "صدور", labels: "radpa-demo", filter: "waiting"}, options}, "", helpers);
     assert.match(html, /<form id="jira-search-form"/);
     for (const name of ["product", "type", "project", "customers", "status"])
         assert.match(html, new RegExp('<select[^>]+name="' + name + '"'));
     assert.match(html, /value="صدور" selected/);
     assert.match(html, /<input[^>]+name="priority"/);
+    assert.match(html, /<input[^>]+name="labels"[^>]+value="radpa-demo"/);
     assert.match(html, /<option value="باران">باران<\/option>/);
     assert.match(html, /value="waiting" selected/);
     assert.match(html, /type="submit" class="primary">جست‌وجو/);
+});
+
+test("combines a full label match with the product filter before pagination", async () => {
+    const issues = Array.from({length: 24}, (_, index) => ({
+        key: "TEST-" + (index + 1), title: "Test", product: "CINS",
+        labels: index < 10 ? ["radpa-demo-extra"] : ["unrelated", "radpa-demo"],
+    }));
+    issues[0].labels = undefined;
+    issues[10].product = "Other";
+    const source = {cursor: null, finished: false, issues: [], keys: new Set(), cursors: new Set()};
+    const desk = {page: 0, filter: "all", fields: {product: "CINS", labels: " RADPA-DEMO "}};
+    const read = async cursor => {
+        const start = Number(cursor ?? 0);
+        const end = start + 10;
+        return {issues: issues.slice(start, end), nextCursor: end < issues.length ? String(end) : null};
+    };
+
+    const first = await jiraDeskPage(source, desk, new Map(), read);
+    assert.deepEqual(first.rows.map(row => row.key), issues.slice(11, 21).map(row => row.key));
+    assert.equal(first.next, true);
+    const second = await jiraDeskPage(source, {...desk, page: 1}, new Map(), read);
+    assert.deepEqual(second.rows.map(row => row.key), issues.slice(21).map(row => row.key));
+    assert.equal(second.next, false);
+
+    const html = renderJiraRows({...second, label: () => "در صف"}, 1, false, false, {...helpers, fa: String});
+    assert.match(html, /<th scope="col">برچسب‌های Jira<\/th>/);
+    assert.match(html, /<bdi class="jira-label">unrelated<\/bdi> <bdi class="jira-label">radpa-demo<\/bdi>/);
 });
 
 test("keeps a Jira list retry action after the popup is gone", () => {

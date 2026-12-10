@@ -15,9 +15,9 @@ public interface JiraReader {
   Issue read(String key);
 
   record Summary(String key, String title, String status, String product, String priority,
-                 String type, String project, String customers, URI browseUrl, boolean closed) {
+                 String type, String project, String customers, List<String> labels, URI browseUrl, boolean closed) {
     public Summary(String key, String title, String status) {
-      this(key, title, status, "", "", "", "", "", null, false);
+      this(key, title, status, "", "", "", "", "", List.of(), null, false);
     }
   }
   record Page(List<Summary> issues, String nextCursor) {}
