@@ -7,7 +7,8 @@ import {deskSelection, emptyCase, filters, queueTitle, renderDesk, renderDeskFil
 import {jiraDeskPage, jiraOptionsMarkup, renderJiraDesk, renderJiraRows} from "./jira-desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
 import {jiraOpenLink, ticketIcon} from "./ticket-icons.mjs";
-import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleIdPattern, roleNames} from "./access.mjs";
+import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
+import {accessDirectory} from "./access-admin.mjs";
 import {featureById, featureViews, mountFeatureNav, syncNavGroups} from "./features.mjs";
 import {addNote, addReminder, loadPersonal, notesView, reminderSummary, remindersView, removeItem, savePersonal, savedView, toggleSaved, updateItem} from "./personal.mjs";
 import {loadSystem, systemView} from "./system.mjs";
@@ -108,7 +109,7 @@ let selected, view = "dashboard", filter = "all", query = "";
 let detailTab = "overview", mobileDetail = false;
 let menuOpen = false;
 let focusedCase = false;
-let accessTab = 'users';
+let accessScreen = {tab: "users", selected: null, query: "", creating: false};
 let noteSelection, noteQuery = "", reminderFilter = "all";
 let sidebarCollapsed = false;
 const compactSidebar = matchMedia("(max-width: 820px)");
@@ -386,47 +387,8 @@ function settingsView() {
 }
 
 function usersView() {
-    const canManageUsers = hasPermission(currentUser, 'USERS_MANAGE');
-    const canManageRoles = hasPermission(currentUser, 'ROLES_MANAGE');
-    const choices = (selected, label = 'انتخاب نقش‌ها') => '<details class="choice-list"><summary>' + label + '<span data-choice-count>' + (selected.length ? fa(selected.length) : 'انتخاب کنید') + '</span></summary><div class="choice-options">' + roleCatalog.map(role => '<label class="check"><input type="checkbox" name="roles" value="' + esc(role.id) + '"' + (selected.includes(role.id) ? ' checked' : '') + '><span>' + esc(role.name) + '</span></label>').join('') + '</div></details>';
-    const permissionGroups = [
-        ['رسیدگی به تیکت‌ها', ['TICKETS_READ', 'TICKETS_WRITE']],
-        ['دانش و ارزیابی', ['KNOWLEDGE_REVIEW', 'EVALUATIONS_MANAGE']],
-        ['اتصال به Jira', ['JIRA_READ', 'JIRA_PUBLISH']],
-        ['مدیریت سامانه', ['USERS_MANAGE', 'ROLES_MANAGE', 'SETTINGS_MANAGE']]
-    ];
-    const permissionChoices = selected => permissionGroups.map(([title, keys]) => {
-        const group = permissionCatalog.filter(permission => keys.includes(permission.key));
-        if (!group.length) return '';
-        const chosen = group.filter(permission => selected.includes(permission.key)).length;
-        return '<details class="permission-group"><summary>' + title + '<span data-choice-count>' + (chosen ? fa(chosen) : 'بدون انتخاب') + '</span></summary><div class="choice-options">' + group.map(permission => '<label class="check"><input type="checkbox" name="permissions" value="' + esc(permission.key) + '"' + (selected.includes(permission.key) ? ' checked' : '') + '><span>' + esc(permission.label) + '</span></label>').join('') + '</div></details>';
-    }).join('');
-    const permissionHint = '<p class="small">برای استفاده از ثبت شواهد Jira در میز تیکت، مجوز دیدن تیکت و Jira نیز لازم است. بازبینی دانش هم به مجوز دیدن تیکت نیاز دارد؛ این مجوزها می‌توانند از نقش دیگری برسند.</p>';
-    const createUser = canManageUsers && currentUser.loginMode !== 'oidc'
-        ? '<details class="panel access-create"><summary>' + icon("plus") + ' افزودن کاربر</summary>'
-            + '<form id="user-create-form"><div class="settings-line"><div class="field"><label for="user-username">نام کاربری</label><input id="user-username" name="username" dir="ltr" required minlength="3" maxlength="160" pattern="[A-Za-z0-9._@\\-]+" autocomplete="off" spellcheck="false"></div>'
-            + '<div class="field"><label for="user-password">رمز عبور اولیه</label><input id="user-password" name="password" dir="ltr" type="password" required minlength="12" maxlength="72" autocomplete="new-password" aria-describedby="user-password-hint"><small id="user-password-hint">۱۲ نویسه یا بیشتر، حداکثر ۷۲ بایت UTF-8.</small></div></div><div class="field"><span class="field-label">نقش‌های کاربر</span>' + choices([], 'انتخاب نقش برای کاربر') + '</div><div class="access-form-footer"><button class="primary" type="submit">ساخت کاربر</button></div></form></details>' : '';
-    const refreshIcon = '<svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v4h-4M4 17v-4h4"/><path d="M19.9 11a8 8 0 0 0-14.5-3.6M4.1 13a8 8 0 0 0 14.5 3.6"/></svg>';
-    const users = canManageUsers ? '<section class="panel access-users"><div class="access-section-heading"><h2>کاربران</h2><div class="access-heading-actions"><span class="count-pill">' + fa(userAccounts.length) + ' کاربر</span><button class="secondary icon-button" type="button" aria-label="تازه‌سازی فهرست کاربران" title="تازه‌سازی" data-users-refresh>' + refreshIcon + '</button></div></div>'
-        + (userAccounts.length ? '<div class="users-list">' + userAccounts.map(user => {
-            const ownAccount = user.username === currentUser.username;
-            const assigned = user.roles || (user.role ? [user.role] : []);
-            const labels = assigned.map(id => '<span class="badge">' + esc(roleCatalog.find(role => role.id === id)?.name || id) + '</span>').join('');
-            return '<article class="user-row"><div class="user-identity"><span class="user-avatar" aria-hidden="true">' + esc(user.username.slice(0, 1).toUpperCase()) + '</span><div><h3><bdi>' + esc(user.username) + '</bdi>' + (ownAccount ? ' <span class="badge">شما</span>' : '') + '</h3><div class="user-role-badges">' + labels + '</div></div></div>'
-                + (ownAccount ? '<p class="user-role-hint">حساب فعال</p>'
-                    : '<details class="user-edit"><summary>ویرایش نقش‌ها</summary><form class="user-role-form" data-username="' + esc(user.username) + '"><fieldset><legend class="visually-hidden">دسترسی کاربر</legend>' + choices(assigned) + '</fieldset><button class="primary" type="submit">ذخیرهٔ نقش‌ها</button></form></details>')
-                + '<details class="user-audit"><summary>سابقهٔ حساب</summary><p>ایجاد توسط ' + esc(user.createdBy || 'سامانه') + ' · آخرین تغییر توسط ' + esc(user.updatedBy || 'سامانه') + '</p></details></article>';
-        }).join('') + '</div>' : '<p class="empty">هنوز حسابی ایجاد نشده است.</p>')
-        + '<p class="small">تغییر دسترسی در درخواست بعدی اعمال می‌شود. سامانه باید دست‌کم یک مدیر سیستم داشته باشد.</p></section>' : '';
-    const roles = canManageRoles ? '<section class="panel access-roles"><div class="access-section-heading"><h2>نقش‌ها</h2><div class="access-heading-actions"><span class="count-pill">' + fa(roleCatalog.length) + ' نقش</span><button class="secondary icon-button" type="button" aria-label="تازه‌سازی فهرست نقش‌ها" title="تازه‌سازی" data-roles-refresh>' + refreshIcon + '</button></div></div>'
-        + '<details class="role-create"><summary>' + icon("plus") + ' تعریف نقش</summary><form id="role-create-form"><div class="settings-line"><div class="field"><label for="role-id">شناسهٔ سیستمی</label><input id="role-id" name="id" required dir="ltr" spellcheck="false" minlength="3" maxlength="80" pattern="' + roleIdPattern + '" placeholder="SUPPORT_LEAD"></div><div class="field"><label for="role-name">نام نمایشی نقش</label><input id="role-name" name="name" required maxlength="160" placeholder="سرپرست پشتیبانی"></div></div><div class="field"><span class="field-label">دسترسی‌های این نقش</span><div class="permission-groups">' + permissionChoices([]) + '</div></div><button class="primary" type="submit">افزودن نقش</button></form></details>'
-        + '<div class="role-cards">' + roleCatalog.map(role => role.id === 'SYSTEM_ADMIN'
-            ? '<article class="role-card role-card-protected"><div class="role-card-title"><h3>' + esc(role.name) + '</h3><span class="badge">نقش پایه</span></div></article>'
-            : '<details class="role-card"><summary class="role-card-title"><strong>' + esc(role.name) + '</strong><code dir="ltr">' + esc(role.id) + '</code></summary><form class="role-edit-form" data-role-id="' + esc(role.id) + '"><label class="field">نام نمایشی<input name="name" required maxlength="160" value="' + esc(role.name) + '"></label><div class="permission-groups">' + permissionChoices(role.permissions || []) + '</div><button class="primary" type="submit">ذخیرهٔ نقش</button></form></details>').join('') + '</div>' + permissionHint + '</section>' : '';
-    const active = canManageRoles && (!canManageUsers || accessTab === 'roles') ? 'roles' : 'users';
-    const tabs = canManageUsers && canManageRoles ? '<div class="access-tabs" role="group" aria-label="مدیریت دسترسی">' + [['users', 'کاربران'], ['roles', 'نقش‌ها']].map(([key, title]) =>
-        '<button type="button" data-access-tab="' + key + '" aria-pressed="' + (key === active) + '">' + title + '</button>').join('') + '</div>' : '';
-    return '<div class="access-page">' + tabs + (active === 'users' ? createUser + users : roles) + '</div>';
+    return accessDirectory({screen: accessScreen, users: userAccounts, roles: roleCatalog,
+        permissions: permissionCatalog, identity: currentUser, esc, fa, icon: navIcon});
 }
 
 async function loadAccessAdmin() {
@@ -525,8 +487,8 @@ function renderJiraInbox() {
         <h2 tabindex="-1" id="active-ticket-title">${esc(issue?.title || jiraOpenKey)}</h2>
         <div class="actions">
             ${issue?.browseUrl ? jiraOpenLink(issue.browseUrl, esc) : ""}
-            ${eligible && deskHelpers.canReviewJira ? `<button class="primary ticket-icon" type="button"
-                data-action="analyze-jira-feature" aria-label="${label}" title="${label}" ${running ? "disabled" : ""}>${ticketIcon("analyze")}</button>` : ""}
+            ${eligible && deskHelpers.canReviewJira ? `<button class="primary case-action-label" type="button"
+                data-action="analyze-jira-feature" ${running ? "disabled" : ""}>${ticketIcon("analyze")}<span>${label}</span></button>` : ""}
         </div>
         ${result ? `<section id="desk-tab-content">${renderJiraReview(result, esc, reviewMessage)}</section>` : ""}
         ${!eligible ? `<p>${esc(jiraMessage("noCase"))}</p>` : ""}
@@ -1115,9 +1077,18 @@ document.addEventListener('click', async e => {
         }
         const accessSwitch = e.target.closest('[data-access-tab]');
         if (accessSwitch) {
-            accessTab = accessSwitch.dataset.accessTab;
+            const tab = accessSwitch.dataset.accessTab;
+            accessScreen = {tab, selected: null, query: "", creating: false};
             render();
-            $('[data-access-tab="' + accessTab + '"]')?.focus({preventScroll: true});
+            $('[data-access-tab="' + tab + '"]')?.focus({preventScroll: true});
+            return;
+        }
+        const accessItem = e.target.closest('[data-access-select], [data-access-add], [data-access-cancel]');
+        if (accessItem) {
+            accessScreen.selected = accessItem.dataset.accessSelect ?? accessScreen.selected;
+            accessScreen.creating = accessItem.hasAttribute('data-access-add');
+            render();
+            $('#access-editor-title')?.focus({preventScroll: !compactSidebar.matches});
             return;
         }
         const row = e.target.closest("[data-ticket]");
@@ -1138,9 +1109,11 @@ document.addEventListener('click', async e => {
         }
         const jiraPageButton = e.target.closest("[data-jira-page]");
         if (jiraPageButton) {
-            jiraPage += Number(jiraPageButton.dataset.jiraPage);
+            const direction = jiraPageButton.dataset.jiraPage;
+            jiraPage += Number(direction);
             await loadJiraList();
             $("#queue-title")?.scrollIntoView({block: "nearest"});
+            ($('[data-jira-page="' + direction + '"]:not(:disabled)') || $("[data-jira-page-current]"))?.focus({preventScroll: true});
             return;
         }
         if (e.target.closest("[data-jira-refresh]")) {
@@ -1341,6 +1314,12 @@ document.addEventListener('input', e => {
         search.focus({preventScroll: true});
         search.setSelectionRange(e.target.selectionStart, e.target.selectionEnd);
     }
+    if (e.target.id === "access-query") {
+        accessScreen.query = e.target.value;
+        const next = document.createElement("template");
+        next.innerHTML = usersView();
+        $('#access-items').replaceChildren(...next.content.querySelector('#access-items').childNodes);
+    }
     if (e.target.id === 'search') {
         query = e.target.value;
         if (location.hash.startsWith("#inbox/")) history.replaceState(null, "", inboxHash());
@@ -1419,16 +1398,18 @@ document.addEventListener('submit', async e => {
         }
         return;
     }
-    if (e.target.id === 'role-create-form' || e.target.matches('.role-edit-form')) {
+    const creatingRole = e.target.matches('#role-create-form');
+    if (creatingRole || e.target.matches('.role-edit-form')) {
         e.preventDefault();
         const submit = e.target.querySelector('[type=submit]');
         submit.disabled = true;
         try {
             const form = new FormData(e.target);
             const body = {name: String(form.get('name')).trim(), permissions: form.getAll('permissions')};
-            if (e.target.id === 'role-create-form') {
+            if (creatingRole) {
                 body.id = String(form.get('id')).trim().toUpperCase();
                 await api('POST', '/admin/roles', body);
+                accessScreen = {...accessScreen, selected: body.id, creating: false, query: ""};
             } else {
                 await api('PUT', '/admin/roles/' + encodeURIComponent(e.target.dataset.roleId), body);
             }
@@ -1467,7 +1448,8 @@ document.addEventListener('submit', async e => {
             }
             const roles = form.getAll('roles');
             if (!roles.length) throw Error('دست‌کم یک نقش انتخاب کنید.');
-            await api('POST', '/admin/users', {username: form.get('username'), password: form.get('password'), roles});
+            const created = await api('POST', '/admin/users', {username: form.get('username'), password: form.get('password'), roles});
+            accessScreen = {...accessScreen, selected: created.username, creating: false, query: ""};
             await loadAccessAdmin();
             render();
             toast(message("users.created"));
@@ -1506,11 +1488,6 @@ document.addEventListener('submit', async e => {
     }
 });
 document.addEventListener('change', e => {
-    const picker = e.target.closest('.choice-list, .permission-group');
-    if (picker && e.target.type === 'checkbox') {
-        const count = picker.querySelectorAll('input:checked').length;
-        picker.querySelector('[data-choice-count]').textContent = count ? fa(count) : 'بدون انتخاب';
-    }
     if (e.target.name === 'requirements') {
         const related = document.querySelector('[data-evidence-field="' + e.target.value + '"]');
         if (related) {
@@ -1555,7 +1532,7 @@ async function pollState() {
             accept(next);
             if (view === "inbox" && state.jiraDesk && !jiraOpenKey) void loadJiraList(newJiraCase);
             else if (view === "inbox" && !state.jiraDesk && document.activeElement.id === "search") refreshSearchResults(true);
-            else render();
+            else if (view !== "users") render();
         }
     } catch {} finally {
         refreshing = false;

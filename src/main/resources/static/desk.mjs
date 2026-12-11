@@ -114,7 +114,7 @@ export function renderRows(tickets, desk, { esc, badge, date }) {
 }
 
 export function nextAction(ticket) {
-  const startLabel = ticket.jira ? "شروع رسیدگی در ردپا" : "شروع رسیدگی";
+  const startLabel = "شروع رسیدگی کارشناس";
   if (ticket.phase === "resolved") return ["نتیجهٔ رسیدگی ثبت شد", "علت و اقدام ثبت‌شده در بخش نتیجه در دسترس‌اند."];
   if (ticket.humanStarted || ticket.phase === "handling") return ["در حال رسیدگی", "پیشنهاد ردپا را مرور کنید و پس از رسیدگی، علت و اقدام انجام‌شده را ثبت کنید.", "resolve", "ثبت نتیجه"];
   if (ticket.urgent) return ["این تیکت فوری است", "رسیدگی را بدون انتظار برای تکمیل اطلاعات شروع کنید.", "start", startLabel];
@@ -122,12 +122,14 @@ export function nextAction(ticket) {
   if (ticket.phase === "waiting") return ["منتظر پاسخ درخواست‌کننده", "وقتی پاسخ رسید، آن را در پرونده ثبت کنید.", "reply", "ثبت پاسخ تکمیلی"];
   if (ticket.phase === "ready") return ["آمادهٔ رسیدگی", "اطلاعات لازم تکمیل شده است. می‌توانید رسیدگی را شروع کنید یا پرونده را به صف پشتیبان بسپارید.", "start", startLabel];
   if (ticket.phase === "support") return ["در صف پشتیبان", "شرح و بررسی ردپا را مرور کنید و رسیدگی را به عهده بگیرید.", "start", startLabel];
-  return ["بررسی اولیه لازم است", "ردپا شرح تیکت را برای یافتن سابقهٔ مرتبط بررسی می‌کند.", "analyze", "بررسی با ردپا"];
+  return ["بررسی اولیه لازم است", "ردپا شرح تیکت را برای یافتن سابقهٔ مرتبط بررسی می‌کند.", "analyze", "تحلیل با ردپا"];
 }
 
 function actionButton(action, label, style = "secondary", disabled = false) {
-  if (action === "analyze") return `<button type="button" class="${style} ticket-icon ticket-analyze"
-    data-action="analyze" aria-label="${label}" title="${label}"${disabled ? " disabled" : ""}>${ticketIcon("analyze")}</button>`;
+  if (action === "analyze") return `<button type="button" class="${style} ticket-analyze case-action-label"
+    data-action="analyze" title="یافتن سوابق مشابه و پیشنهاد اقدام بعدی"${disabled ? " disabled" : ""}>${ticketIcon("analyze")}<span>${label}</span></button>`;
+  if (action === "start") return `<button type="button" class="${style} case-action-label" data-action="start"
+    title="ثبت شروع رسیدگی توسط شما"${disabled ? " disabled" : ""}>${ticketIcon("start")}<span>${label}</span></button>`;
   return action ? `<button type="button" class="${style}" data-action="${action}"${disabled ? " disabled" : ""}>${label}</button>` : "";
 }
 
@@ -140,7 +142,7 @@ function jiraRefreshButton() {
 function secondaryActions(ticket, primary, busy) {
   if (ticket.phase === "resolved" || ticket.humanStarted || ticket.phase === "handling") return "";
   const handover = ticket.phase === "ready" ? actionButton("handover", "تحویل به صف پشتیبان", "secondary", busy) : "";
-  const start = primary !== "start" ? actionButton("start", ticket.jira ? "شروع رسیدگی در ردپا" : "شروع رسیدگی", "secondary", busy) : "";
+  const start = primary !== "start" ? actionButton("start", "شروع رسیدگی کارشناس", "secondary", busy) : "";
   return handover || start;
 }
 
@@ -217,7 +219,7 @@ export function renderTicket(ticket, detailTab, helpers) {
           ${ticket.phase === "waiting" && ticket.jira
             ? '<button type="button" class="primary" data-tab="comments" data-next-tab>دیدن پاسخ‌ها</button>'
             : (action === "analyze" ? canReview : canWriteTicket) ? actionButton(action, label, "primary", busy) : ""}
-          ${action !== "analyze" && canReview ? actionButton("analyze", "بررسی با ردپا", "secondary", busy) : ""}
+          ${action !== "analyze" && canReview ? actionButton("analyze", "تحلیل با ردپا", "secondary", busy) : ""}
         </div>
         ${shortcuts ? `<div class="actions desk-secondary-actions">${shortcuts}</div>` : ""}
       </section>
@@ -336,10 +338,18 @@ export function renderJiraReview(review, esc, message) {
     <h3 class="section-title">${esc(message("heading"))}</h3>
     <p class="description">${esc(review.summary)}</p>
     ${review.followUp ? `<h4>${esc(message("followUp"))}</h4><p class="description">${esc(review.followUp)}</p>` : ""}
-    <h4>${esc(message(review.supportLinks ? "supportLinks" : "similar"))}</h4>
-    ${review.similar.length ? `<ul>${review.similar.map(match => `
-      <li><a href="${esc(match.url)}" target="_blank" rel="noopener noreferrer"><bdi>${esc(match.key)}</bdi></a>
-        ${review.supportLinks ? `<span> ${esc(match.title)}</span><small> ${esc(match.status)}</small>` : ""}
-        <p>${esc(match.reason)}</p>${match.resolution ? `<p>${esc(match.resolution)}</p>` : ""}</li>`).join("")}</ul>`
-        : `<p class="empty">${esc(message(review.supportLinks ? "supportLinksEmpty" : "empty"))}</p>`}`;
+    <section class="similar-cases">
+      <h4>${esc(message(review.supportLinks ? "supportLinks" : "similar"))}</h4>
+      ${review.similar.length ? `<ul class="similar-case-list">${review.similar.map(match => `
+        <li class="similar-case">
+          <div class="similar-case-head"><div class="similar-case-label">
+            <bdi class="ticket-key">${esc(match.key)}</bdi>${match.title ? `<strong>${esc(match.title)}</strong>` : ""}
+            ${match.status ? `<span class="similar-case-status">${esc(match.status)}</span>` : ""}
+          </div>${/^https?:\/\//i.test(match.url ?? "") ? `<a class="similar-case-link" href="${esc(match.url)}" target="_blank"
+            rel="noopener noreferrer" aria-label="مشاهدهٔ ${esc(match.key)} در Jira">${ticketIcon("external")}مشاهده در Jira</a>` : ""}</div>
+          ${match.reason ? `<p>${esc(match.reason)}</p>` : ""}
+          ${match.resolution ? `<div class="similar-case-resolution"><span>راهکار ثبت‌شده</span><p>${esc(match.resolution)}</p></div>` : ""}
+        </li>`).join("")}</ul>`
+          : `<p class="empty">${esc(message(review.supportLinks ? "supportLinksEmpty" : "empty"))}</p>`}
+    </section>`;
 }

@@ -83,9 +83,11 @@ export function renderJiraRows(result, page, pending, error, {esc, fa, jiraMessa
       </ul>
       ${!result.rows.length ? `<p class="empty">${label("emptyPage")}</p>` : ""}
       <nav class="jira-pagination" aria-label="${label("pagination")}">
-        <button class="secondary" type="button" data-jira-page="-1" ${page === 0 ? "disabled" : ""}>${label("previous")}</button>
-        <span aria-live="polite">${label("page")} ${fa(page + 1)}</span>
-        <button class="secondary" type="button" data-jira-page="1" ${!result.next ? "disabled" : ""}>${label("next")}</button>
+        <button type="button" data-jira-page="-1" aria-label="${label("previous")}" title="${label("previous")}" ${page === 0 ? "disabled" : ""}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m6 4 4 4-4 4"/></svg></button>
+        <span aria-live="polite" tabindex="-1" data-jira-page-current>${label("page")} <strong>${fa(page + 1)}</strong></span>
+        <button type="button" data-jira-page="1" aria-label="${label("next")}" title="${label("next")}" ${!result.next ? "disabled" : ""}>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m10 4-4 4 4 4"/></svg></button>
       </nav>`;
 }
 
