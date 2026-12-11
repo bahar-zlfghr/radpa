@@ -10,6 +10,7 @@ services:
       RADPA_JIRA_BASE_URL: ${RADPA_JIRA_BASE_URL}
       JIRA_EMAIL: ${JIRA_EMAIL}
       JIRA_API_TOKEN: ${JIRA_API_TOKEN}
+      RADPA_KIBANA_PUBLIC_URL: ${RADPA_KIBANA_PUBLIC_URL:-http://127.0.0.1:5601}
       RADPA_RATE_DB: /state/incidents.sqlite
     volumes:
       - ./scripts/failure-rate-tasks.py:/worker.py:ro

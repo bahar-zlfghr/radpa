@@ -35,6 +35,8 @@ services:
       RADPA_JIRA_JQL: '${RADPA_JIRA_JQL:-project = RADPA AND labels = "radpa-demo" ORDER BY created DESC}'
       RADPA_JIRA_USERNAME: ${RADPA_JIRA_USERNAME:-${JIRA_EMAIL:-}}
       JIRA_API_TOKEN: ${JIRA_API_TOKEN:-}
+      RADPA_SOFTWARE_PROJECT: ${RADPA_SOFTWARE_PROJECT:-}
+      RADPA_SOFTWARE_COMMENT_ROLE: ${RADPA_SOFTWARE_COMMENT_ROLE:-Administrator}
       RADPA_JSM_URL: ${RADPA_JSM_URL:-}
       JIRA_EMAIL: ${JIRA_EMAIL:-}
       RADPA_JIRA_INTAKE_ENABLED: ${RADPA_JIRA_INTAKE_ENABLED:-false}
@@ -131,34 +133,6 @@ services:
       kibana:
         condition: service_healthy
 
-  gitlab:
-    image: gitlab/gitlab-ce:19.6.3-ce.0
-    hostname: gitlab.local
-    restart: unless-stopped
-    environment:
-      GITLAB_OMNIBUS_CONFIG: |
-        external_url 'http://127.0.0.1:8929'
-        gitlab_rails['gitlab_shell_ssh_port'] = 2424
-        nginx['listen_port'] = 8929
-        nginx['listen_https'] = false
-    ports:
-      - "127.0.0.1:8929:8929"
-      - "127.0.0.1:2424:22"
-    volumes:
-      - gitlab-config:/etc/gitlab
-      - gitlab-logs:/var/log/gitlab
-      - gitlab-data:/var/opt/gitlab
-    shm_size: "256m"
-    healthcheck:
-      test: ["CMD-SHELL", "curl --fail --silent http://localhost:8929/-/health"]
-      interval: 30s
-      timeout: 10s
-      start_period: 5m
-      retries: 10
-
 volumes:
   radpa-app-data:
   elasticsearch-data:
-  gitlab-config:
-  gitlab-logs:
-  gitlab-data:

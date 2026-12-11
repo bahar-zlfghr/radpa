@@ -8,6 +8,7 @@ import re
 import sqlite3
 import time
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 from urllib.error import HTTPError, URLError
 
@@ -42,6 +43,46 @@ def groups(end):
         page["after"] = result["after_key"]
 
 
+def discover_link(group, end):
+    base = os.getenv("RADPA_KIBANA_PUBLIC_URL", "http://127.0.0.1:5601").rstrip("/")
+    parsed = urlsplit(base)
+    if parsed.scheme not in {"https", "http"} or not parsed.hostname or parsed.username or parsed.query or parsed.fragment:
+        raise ValueError("Invalid public Kibana URL")
+    index = os.getenv("RADPA_ELASTIC_TRACES_INDEX", "traces-apm-*")
+    if not re.fullmatch(r"[a-zA-Z0-9_*.,-]+", index):
+        raise ValueError("Invalid traces index pattern")
+    filters = ['processor.event == "transaction"', 'event.outcome == "failure"']
+    for field, value in [("service.name", group["service"]), ("transaction.name", group["operation"]),
+                         ("service.environment", group["environment"])]:
+        filters.append(field + (" IS NULL" if value is None else " == " + json.dumps(value, ensure_ascii=False)))
+    state = {"query": {"esql": "FROM " + index + " | WHERE " + " AND ".join(filters)},
+             "timeRange": {"from": (end - timedelta(minutes=15)).isoformat(), "to": end.isoformat()}}
+    return base + "/app/r?" + urlencode({"l": "DISCOVER_APP_LOCATOR", "v": "9.6.0", "p": json.dumps(state)})
+
+
+def link_block(group, end):
+    return {"type": "paragraph", "content": [{"type": "text", "text": "View failures in Kibana",
+            "marks": [{"type": "link", "attrs": {"href": discover_link(group, end)}}]}]}
+
+
+def add_missing_link(base, headers, issue, group):
+    doc = issue.get("fields", {}).get("description")
+    if not doc:
+        return
+    parts = [part for block in doc["content"] for part in block.get("content", [])]
+    if any(part.get("text") == "View failures in Kibana" and part.get("marks") for part in parts):
+        return
+    for part in parts:
+        match = re.search(r"15 minutes ending ([^ ]+)\. Environment:", part.get("text", ""))
+        if match:
+            doc["content"].append(link_block(group, datetime.fromisoformat(match[1])))
+            req = Request(base + "/rest/api/3/issue/" + issue["key"], method="PUT", headers=headers,
+                          data=json.dumps({"fields": {"description": doc}}).encode())
+            with urlopen(req, timeout=30):
+                pass
+            return
+
+
 def scan(args, db):
     end = datetime.now(timezone.utc)
     found = 0
@@ -60,8 +101,9 @@ def scan(args, db):
             raise ValueError("HTTPS Jira URL required")
         auth = os.environ["JIRA_EMAIL"] + ":" + os.environ["JIRA_API_TOKEN"]
         headers = {"Authorization": "Basic " + base64.b64encode(auth.encode()).decode()}
-        existing = api(base + "/rest/api/3/search/jql", {"jql": f'project = "{args.project}" AND labels = "{label}" AND statusCategory != Done', "fields": ["key"], "maxResults": 1}, headers)
+        existing = api(base + "/rest/api/3/search/jql", {"jql": f'project = "{args.project}" AND labels = "{label}" AND statusCategory != Done', "fields": ["description"], "maxResults": 1}, headers)
         if existing["issues"]:
+            add_missing_link(base, headers, existing["issues"][0], g)
             with db:
                 db.execute("UPDATE incidents SET ticket=? WHERE id=? AND ticket='pending'",
                            (existing["issues"][0]["key"], args.project + label))
@@ -88,7 +130,7 @@ def scan(args, db):
         detail = f"{failed}/{total} observed transactions failed over 15 minutes ending {end.isoformat()}. Environment: {g['environment']}. Investigate the affected operation."
         fields = {"project": {"key": args.project}, "issuetype": {"name": "Task"}, "summary": summary,
                   "labels": [label], "description": {"type": "doc", "version": 1, "content": [
-                      {"type": "paragraph", "content": [{"type": "text", "text": detail}]}]}}
+                      {"type": "paragraph", "content": [{"type": "text", "text": detail}]}, link_block(g, end)]}}
         try:
             issue = api(base + "/rest/api/3/issue", {"fields": fields}, headers)
         except HTTPError as error:
