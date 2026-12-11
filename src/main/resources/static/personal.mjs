@@ -1,5 +1,7 @@
 // "میز کار من": notes, reminders and saved requests.
 // Kept in this browser only (per user); nothing is sent to the server or to Jira.
+import {calendarMarkup} from "./persian-calendar.mjs";
+
 const keyFor = username => "radpa:personal:" + (username || "guest");
 const empty = () => ({notes: [], reminders: [], saved: []});
 
@@ -61,7 +63,7 @@ export function removeItem(personal, list, id) {
     return {...personal, [list]: personal[list].filter(item => (item.id ?? item) !== id)};
 }
 
-const timeFormat = new Intl.DateTimeFormat("fa-IR", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+const timeFormat = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
 
 function emptyState(icon, title, hint) {
     return '<div class="me-empty">' + icon + "<h3>" + title + "</h3><p>" + hint + "</p></div>";
@@ -90,10 +92,10 @@ export function notesView(personal, {esc, icon, selection, query = ""}) {
 }
 
 export function remindersView(personal, {esc, icon, fa = String, now = Date.now(), filter = "all"}) {
-    const form = '<form class="me-compose" data-personal-form="reminder"><div class="me-compose-row">'
-        + '<input name="title" maxlength="200" placeholder="چه چیزی را پیگیری کنید؟" aria-label="عنوان یادآور" required>'
-        + '<input name="due" type="datetime-local" aria-label="زمان یادآوری">'
-        + '<input name="ticketKey" dir="ltr" maxlength="40" placeholder="کلید درخواست" aria-label="کلید درخواست">'
+    const form = '<form class="me-compose reminder-form" data-personal-form="reminder"><div class="reminder-form-grid">'
+        + '<label class="reminder-title">عنوان یادآور<input name="title" maxlength="200" placeholder="چه چیزی را پیگیری کنید؟" required></label>'
+        + calendarMarkup()
+        + '<label class="reminder-ticket">کلید درخواست<input name="ticketKey" dir="ltr" maxlength="40" placeholder="اختیاری"></label>'
         + '<button class="primary" type="submit">افزودن یادآور</button></div></form>';
     const tomorrow = new Date(startOfDay(now));
     tomorrow.setDate(tomorrow.getDate() + 1);

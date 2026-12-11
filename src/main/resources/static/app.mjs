@@ -2,8 +2,8 @@ import {jiraStatusLabel} from "./jira-status-labels.mjs";
 import {openJiraClosures,checkClosureNotice} from "./jira-closure.mjs";
 import {openJiraAssistance} from "./jira-assistance.mjs";
 import {fieldLabels, phases} from './labels.mjs';
-import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog, jiraReviewConnectUrl, takeJiraReviewIntent} from "./jira.mjs";
-import {deskSelection, emptyCase, filters, queueTitle, renderDesk, renderDeskFilters, renderJiraReview, renderRows, renderTicket} from "./desk.mjs";
+import {jiraLogView, loadJiraStatus, publishJiraLog, jiraReviewConnectUrl, takeJiraReviewIntent} from "./jira.mjs";
+import {deskSelection, emptyCase, filters, queueTitle, renderDesk, renderDeskFilters, renderJiraReview, renderRows, renderTicket, saveTicketButton} from "./desk.mjs";
 import {jiraDeskPage, jiraOptionsMarkup, renderJiraDesk, renderJiraRows} from "./jira-desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
 import {jiraOpenLink, ticketIcon} from "./ticket-icons.mjs";
@@ -14,6 +14,7 @@ import {loadSystem, systemView} from "./system.mjs";
 import {applyTheme, mountMySettings, startGuide} from "./experience.mjs";
 import {symbol} from "./symbols.mjs";
 import {mountWorkspaceTools} from "./workspace-tools.mjs";
+import {handleCalendarClick, reminderTimestamp} from "./persian-calendar.mjs";
 
 const $ = selector => document.querySelector(selector);
 const messages = new Map(Array.from($("#workspace-messages").content.querySelectorAll("[data-key]"),
@@ -198,7 +199,7 @@ async function analyzeTicket(ticket, resumeReview = false) {
     }
 }
 
-const ticketDateFormatter = new Intl.DateTimeFormat('fa-IR', {
+const ticketDateFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -226,14 +227,14 @@ const content = {
     notes: () => notesView(personal, {esc, icon, selection: noteSelection, query: noteQuery}),
     reminders: () => remindersView(personal, {esc, icon, fa, now: now(), filter: reminderFilter}),
     saved: () => savedView(personal, deskTickets(), {esc, icon, badge}),
-    system: () => systemView(systemData, {esc, fa, identity: currentUser}),
+    system: () => systemView(systemData, {esc, fa, icon: navIcon, identity: currentUser, jiraStatus, intakeEnabled: state.jiraDesk}),
 };
 for (const id of Object.keys(content)) {
     const feature = featureById(id);
     if (feature) pages[id] = [feature.title, feature.description];
 }
 
-const dayFormatter = new Intl.DateTimeFormat('fa-IR', {weekday: 'long', day: 'numeric', month: 'long'});
+const dayFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {weekday: 'long', day: 'numeric', month: 'long'});
 function greeting() {
     const hour = new Date(now()).getHours();
     const part = hour < 12 ? 'صبح بخیر' : hour < 17 ? 'ظهر بخیر' : 'عصر بخیر';
@@ -246,24 +247,27 @@ function visibleViews() {
 }
 function storePersonal(next) {
     personal = next;
-    if (!savePersonal(currentUser.username, personal)) toast('ذخیره روی این مرورگر ممکن نشد.', 'warning');
+    const stored = savePersonal(currentUser.username, personal);
+    if (!stored) toast('ذخیره روی این مرورگر ممکن نشد.', 'warning');
     render();
+    return stored;
 }
 function openTicketByKey(key) {
     const ticket = deskTickets().find(t => t.key === key);
-    if (!ticket) {
+    const remoteKey = state.jiraDesk && hasPermission(currentUser, "JIRA_READ") && /^[A-Z][A-Z0-9_]*-\d+$/.test(key);
+    if (!ticket && !remoteKey) {
         toast('درخواست ' + key + ' در میز فعلی پیدا نشد.', 'warning');
         return;
     }
     filter = 'all';
     query = '';
-    return go('inbox', ticket.key);
+    return go('inbox', ticket?.key ?? key);
 }
 
 function header() {
     const [pageTitle, description] = pages[view];
     const title = view === "inbox" ? queueTitle(filter) : pageTitle;
-    const create = hasPermission(currentUser, 'TICKETS_READ') && hasPermission(currentUser, 'TICKETS_WRITE') && !state.jiraDesk && ["inbox", "dashboard"].includes(view) ? '<button class="secondary create-ticket" data-action="new">'
+    const create = hasPermission(currentUser, 'TICKETS_READ') && hasPermission(currentUser, 'TICKETS_WRITE') && !state.jiraDesk && view === "dashboard" ? '<button class="secondary create-ticket" data-action="new">'
         + icon("plus") + 'ثبت درخواست نمونه</button>' : "";
     return '<header class="topbar"><div><h1 tabindex="-1">' + title + '</h1><p>' + description + '</p><small>'
         + esc((currentUser.roles || [currentUser.role]).map(id => roleCatalog.find(r => r.id === id)?.name || roleNames[id] || id).join('، ')) + ' · ' + esc(currentUser.username || '') + '</small></div>'
@@ -351,14 +355,34 @@ function exportJson(value, name) {
 }
 
 function settingsView() {
-    const jiraTools = hasPermission(currentUser, "JIRA_READ") ? `<section class="panel settings-tools" aria-labelledby="jira-tools-title">
+    const tools = [
+        ...(hasPermission(currentUser, "TICKETS_WRITE") ? [
+            ["jira-assistance", "spark", "پیشنهادها و تنظیمات ردپا", "قواعد بررسی و پیشنهادهای پرتکرار"],
+            ["jira-closures", "check", "نتیجهٔ تیکت‌های بسته‌شده", "مرور و ثبت نتیجهٔ پرونده‌ها"],
+        ] : []),
+        ["jira-email-settings", "bell", emailMessage("title"), "گیرنده، الگو و فیلترهای اعلان"],
+    ];
+    const jiraTools = hasPermission(currentUser, "JIRA_READ") ? `<section class="settings-section" aria-labelledby="jira-tools-title">
         <h2 id="jira-tools-title">ابزارهای Jira و ردپا</h2>
-        ${hasPermission(currentUser, "TICKETS_WRITE") ? '<button type="button" class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button><button type="button" class="secondary" data-action="jira-closures">نتیجهٔ تیکت‌های بسته‌شده</button>' : ""}
-        <button type="button" class="secondary" data-action="jira-email-settings">${esc(emailMessage("title"))}</button>
+        <div class="settings-link-list">${tools.map(([action, symbol, title, description]) => `<button type="button" class="settings-link" data-action="${action}">
+            <span class="settings-link-icon">${navIcon(symbol)}</span><span class="settings-link-text"><strong>${esc(title)}</strong><small>${description}</small></span>${icon("arrow")}
+        </button>`).join("")}</div>
     </section>` : "";
     if (!hasPermission(currentUser, "SETTINGS_MANAGE")) return jiraTools;
-    return jiraTools + jiraSettingsView(jiraStatus, state.jiraDesk, esc)
-        + '<section class="panel"><h2>مهلت تکمیل اطلاعات</h2><p>پس از پایان این مهلت، تیکت ناقصِ در انتظار به صف پشتیبان تحویل می‌شود؛ مگر اینکه کارشناس رسیدگی را شروع کرده باشد.</p><form id="settings-form"><div class="settings-line"><div class="field"><label for="wait-minutes">مدت انتظار به دقیقه</label><input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="' + state.settings.waitMinutes + '"></div><button class="primary" type="submit">ذخیره تنظیمات</button></div></form><p class="small">در این نسخه: زمان تقویمی از اولین درخواست اطلاعات محاسبه می‌شود؛ پاسخ ناقص مهلت را تمدید نمی‌کند. مقدار جدید برای انتظارهای بعدی اعمال می‌شود.</p></section><section class="panel"><h2>زمان محیط نمونه</h2><p>برای مشاهده تحویل پس از پایان مهلت، زمان نمونه را جلو ببرید.</p><button class="secondary" data-action="advance">جلو بردن زمان به اندازه مهلت انتظار</button></section><section class="panel"><h2>داده‌ها و حدود نسخه</h2><p>منطق گردش کار و زمان‌بند با Java 21 و Spring Boot روی سرور محلی اجرا می‌شوند. داده‌های محلی در SQLite نگهداری می‌شوند. تیکت‌های جیرا مستقیماً از Jira نمایش داده می‌شوند.</p><div class="actions"><button class="secondary" data-action="export">دریافت پشتیبان JSON</button><button class="danger" data-action="reset">بازنشانی محیط نمونه</button></div><p class="small">بازنشانی، داده‌های همین برنامه را با نمونه اولیه جایگزین می‌کند؛ فایل اصلی شما تغییر نمی‌کند.</p></section>';
+    return jiraTools + `<section class="settings-section">
+        <h2>گردش کار درخواست‌ها</h2>
+        <form id="settings-form" class="settings-box">
+            <div class="settings-line"><div class="field"><label for="wait-minutes">مهلت تکمیل اطلاعات به دقیقه</label>
+            <input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="${state.settings.waitMinutes}"></div>
+            <button class="primary" type="submit">ذخیره</button></div>
+            <p class="small">پس از پایان مهلت، پروندهٔ ناقص به صف پشتیبان می‌رود. تغییر مهلت برای انتظارهای بعدی اعمال می‌شود.</p>
+        </form></section>
+        <details class="settings-box settings-demo"><summary>محیط نمونه و پشتیبان</summary>
+            <p class="small">بازنشانی، داده‌های همین محیط را با نمونهٔ اولیه جایگزین می‌کند.</p>
+            <div class="actions"><button type="button" class="secondary" data-action="advance">جلو بردن زمان نمونه</button>
+            <button type="button" class="secondary" data-action="export">دریافت پشتیبان JSON</button>
+            <button type="button" class="danger" data-action="reset">بازنشانی محیط نمونه</button></div>
+        </details>`;
 }
 
 function usersView() {
@@ -388,16 +412,17 @@ function usersView() {
             const ownAccount = user.username === currentUser.username;
             const assigned = user.roles || (user.role ? [user.role] : []);
             const labels = assigned.map(id => '<span class="badge">' + esc(roleCatalog.find(role => role.id === id)?.name || id) + '</span>').join('');
-            return '<article class="user-row"><div><h3><bdi>' + esc(user.username) + '</bdi>' + (ownAccount ? ' <span class="badge">شما</span>' : '') + '</h3><div class="user-role-badges">' + labels + '</div><details class="user-audit"><summary>سابقهٔ حساب</summary><p>ایجاد توسط ' + esc(user.createdBy || 'سامانه') + ' · آخرین تغییر توسط ' + esc(user.updatedBy || 'سامانه') + '</p></details></div>'
-                + (ownAccount ? '<p class="user-role-hint">نقش حساب فعال از همین حساب قابل تغییر نیست.</p>'
-                    : '<form class="user-role-form" data-username="' + esc(user.username) + '"><fieldset><legend class="visually-hidden">دسترسی کاربر</legend>' + choices(assigned) + '</fieldset><button class="secondary" type="submit">ذخیرهٔ نقش‌ها</button></form>') + '</article>';
+            return '<article class="user-row"><div class="user-identity"><span class="user-avatar" aria-hidden="true">' + esc(user.username.slice(0, 1).toUpperCase()) + '</span><div><h3><bdi>' + esc(user.username) + '</bdi>' + (ownAccount ? ' <span class="badge">شما</span>' : '') + '</h3><div class="user-role-badges">' + labels + '</div></div></div>'
+                + (ownAccount ? '<p class="user-role-hint">حساب فعال</p>'
+                    : '<details class="user-edit"><summary>ویرایش نقش‌ها</summary><form class="user-role-form" data-username="' + esc(user.username) + '"><fieldset><legend class="visually-hidden">دسترسی کاربر</legend>' + choices(assigned) + '</fieldset><button class="primary" type="submit">ذخیرهٔ نقش‌ها</button></form></details>')
+                + '<details class="user-audit"><summary>سابقهٔ حساب</summary><p>ایجاد توسط ' + esc(user.createdBy || 'سامانه') + ' · آخرین تغییر توسط ' + esc(user.updatedBy || 'سامانه') + '</p></details></article>';
         }).join('') + '</div>' : '<p class="empty">هنوز حسابی ایجاد نشده است.</p>')
         + '<p class="small">تغییر دسترسی در درخواست بعدی اعمال می‌شود. سامانه باید دست‌کم یک مدیر سیستم داشته باشد.</p></section>' : '';
-    const roles = canManageRoles ? '<section class="panel access-roles"><div class="access-section-heading"><div><span class="eyebrow">کنترل دسترسی</span><h2>نقش‌ها</h2><p>نقش‌ها در پایگاه داده نگهداری می‌شوند؛ مجوز هر نقش را جداگانه تنظیم کنید.</p></div><div class="access-heading-actions"><span class="count-pill">' + fa(roleCatalog.length) + ' نقش</span><button class="secondary icon-button" aria-label="تازه‌سازی فهرست نقش‌ها" title="تازه‌سازی" data-roles-refresh>' + refreshIcon + '</button></div></div>' + permissionHint
-        + '<form id="role-create-form"><h3>تعریف نقش</h3><div class="settings-line"><div class="field"><label for="role-id">شناسهٔ سیستمی</label><input id="role-id" name="id" required minlength="3" maxlength="80" pattern="' + roleIdPattern + '" placeholder="SUPPORT_LEAD"><small>برای شناسه از حروف لاتین و زیرخط استفاده کنید.</small></div><div class="field"><label for="role-name">نام نمایشی نقش</label><input id="role-name" name="name" required maxlength="160" placeholder="سرپرست پشتیبانی"></div></div><div class="field"><span class="field-label">دسترسی‌های این نقش</span><div class="permission-groups">' + permissionChoices([]) + '</div></div><button class="primary" type="submit">افزودن نقش</button></form>'
+    const roles = canManageRoles ? '<section class="panel access-roles"><div class="access-section-heading"><h2>نقش‌ها</h2><div class="access-heading-actions"><span class="count-pill">' + fa(roleCatalog.length) + ' نقش</span><button class="secondary icon-button" type="button" aria-label="تازه‌سازی فهرست نقش‌ها" title="تازه‌سازی" data-roles-refresh>' + refreshIcon + '</button></div></div>'
+        + '<details class="role-create"><summary>' + icon("plus") + ' تعریف نقش</summary><form id="role-create-form"><div class="settings-line"><div class="field"><label for="role-id">شناسهٔ سیستمی</label><input id="role-id" name="id" required dir="ltr" spellcheck="false" minlength="3" maxlength="80" pattern="' + roleIdPattern + '" placeholder="SUPPORT_LEAD"></div><div class="field"><label for="role-name">نام نمایشی نقش</label><input id="role-name" name="name" required maxlength="160" placeholder="سرپرست پشتیبانی"></div></div><div class="field"><span class="field-label">دسترسی‌های این نقش</span><div class="permission-groups">' + permissionChoices([]) + '</div></div><button class="primary" type="submit">افزودن نقش</button></form></details>'
         + '<div class="role-cards">' + roleCatalog.map(role => role.id === 'SYSTEM_ADMIN'
-            ? '<article class="role-card role-card-protected"><div class="role-card-title"><div><span class="eyebrow">نقش پایه</span><h3>' + esc(role.name) + '</h3></div><span class="badge">قفل‌شده</span></div><p>این نقش برای حفظ دسترسی مدیریتی سامانه قابل ویرایش نیست.</p></article>'
-            : '<form class="role-edit-form role-card" data-role-id="' + esc(role.id) + '"><div class="role-card-title"><div><span class="eyebrow">نقش</span><code>' + esc(role.id) + '</code></div><button class="secondary" type="submit">ذخیره</button></div><label class="field">نام نمایشی<input name="name" required maxlength="160" value="' + esc(role.name) + '"></label><div class="permission-groups">' + permissionChoices(role.permissions || []) + '</div></form>').join('') + '</div></section>' : '';
+            ? '<article class="role-card role-card-protected"><div class="role-card-title"><h3>' + esc(role.name) + '</h3><span class="badge">نقش پایه</span></div></article>'
+            : '<details class="role-card"><summary class="role-card-title"><strong>' + esc(role.name) + '</strong><code dir="ltr">' + esc(role.id) + '</code></summary><form class="role-edit-form" data-role-id="' + esc(role.id) + '"><label class="field">نام نمایشی<input name="name" required maxlength="160" value="' + esc(role.name) + '"></label><div class="permission-groups">' + permissionChoices(role.permissions || []) + '</div><button class="primary" type="submit">ذخیرهٔ نقش</button></form></details>').join('') + '</div>' + permissionHint + '</section>' : '';
     const active = canManageRoles && (!canManageUsers || accessTab === 'roles') ? 'roles' : 'users';
     const tabs = canManageUsers && canManageRoles ? '<div class="access-tabs" role="group" aria-label="مدیریت دسترسی">' + [['users', 'کاربران'], ['roles', 'نقش‌ها']].map(([key, title]) =>
         '<button type="button" data-access-tab="' + key + '" aria-pressed="' + (key === active) + '">' + title + '</button>').join('') + '</div>' : '';
@@ -425,6 +450,7 @@ let jiraMessageSettings;
 const customerMessagePath = id => "/tickets/" + encodeURIComponent(id) + "/jira-review/customer-message";
 const pendingTicketCommands = new Set();
 const deskHelpers = {esc, fa, date, badge, icon, now, evidenceCards, jiraMessage,
+    isSaved: key => visibleViews().includes("saved") ? personal.saved.includes(key) : undefined,
     jiraDetail: id => activeJiraSource?.id === id ? activeJiraSource : null,
     jiraReview: id => jiraReviewRuns.get(id),
     jiraCustomerMessage: id => jiraCustomerMessages.get(id),
@@ -444,14 +470,16 @@ async function updateJiraStatus(verify = false) {
     if (jiraStatus.pending) return;
     jiraStatus.pending = true;
     jiraStatus.error = null;
+    if (verify) jiraStatus.verifiedAt = null;
     try {
         jiraStatus.data = await loadJiraStatus(api, verify);
+        if (verify && jiraStatus.data.reachable) jiraStatus.verifiedAt = Date.now();
     } catch (error) {
-        jiraStatus.error = true;
-        if (view === "settings" || view === "inbox" && jiraOpenKey) toast(error.message, "error");
+        jiraStatus.error = error.message;
+        if (view === "inbox" && jiraOpenKey) toast(error.message, "error");
     } finally {
         jiraStatus.pending = false;
-        if (view === "settings" || view === "inbox") render();
+        if (view === "system" || view === "inbox") render();
     }
 }
 
@@ -493,6 +521,7 @@ function renderJiraInbox() {
     const running = pendingTicketCommands.has(jiraOpenKey);
     const label = esc(reviewMessage("featureReviewAction"));
     const fallback = `<div class="detail-main">
+        <div class="case-toolbar"><bdi class="ticket-key">${esc(jiraOpenKey)}</bdi>${saveTicketButton(jiraOpenKey, deskHelpers)}</div>
         <h2 tabindex="-1" id="active-ticket-title">${esc(issue?.title || jiraOpenKey)}</h2>
         <div class="actions">
             ${issue?.browseUrl ? jiraOpenLink(issue.browseUrl, esc) : ""}
@@ -682,7 +711,7 @@ function render() {
     const queue = state.jiraDesk ? $(".jira-board .desk-queue") : $("#rows");
     if (queue?.clientHeight) queueScroll = queue.scrollTop;
     const focused = document.activeElement;
-    const attribute = ["data-ticket", "data-jira-open", "data-filter", "data-queue", "data-nav", "data-tab", "data-action"]
+    const attribute = ["data-save-ticket", "data-ticket", "data-jira-open", "data-filter", "data-queue", "data-nav", "data-tab", "data-action"]
         .find(name => focused?.hasAttribute(name));
     if (view === "inbox") {
         if (!state.jiraDesk) ensureSelection();
@@ -788,7 +817,7 @@ async function applyRoute() {
         void loadJiraOptions();
         if (jiraOpenKey && !selected && deskHelpers.canReviewJira) void loadJiraFeaturePreview(jiraOpenKey);
     }
-    if (view === "settings" && hasPermission(currentUser, "SETTINGS_MANAGE") || view === "inbox" && canPublishJiraLogs(currentUser) && !jiraStatus.data) {
+    if (view === "inbox" && canPublishJiraLogs(currentUser) && !jiraStatus.data) {
         await updateJiraStatus();
     } else if (view === "evaluation") {
         try {
@@ -823,6 +852,10 @@ function modal(title, content, onSubmit) {
     const d = $('#modal');
     d.innerHTML = '<form id="modal-form"><div class="modal-head"><h2>' + title + '</h2><button class="close" type="button" data-close aria-label="بستن">×</button></div><div class="modal-body">' + content + '<div class="form-error" role="alert"></div><div class="modal-footer"><button type="button" class="secondary" data-close>انصراف</button><button class="primary" type="submit">ثبت</button></div></div></form>';
     d.querySelectorAll('[data-close]').forEach(b => b.onclick = () => d.close());
+    $('#modal-form').addEventListener('invalid', event => {
+        const group = event.target.closest('.jira-editor-group');
+        if (group) group.open = true;
+    }, true);
     let submitting = false;
     $('#modal-form').onsubmit = async e => {
         e.preventDefault();
@@ -852,28 +885,29 @@ async function openJiraEmailSettings() {
     ]);
     const label = key => esc(emailMessage(key));
     const fields = ["priority", "type", "product", "project", "customers"];
-    const data = `
+    const data = `<div class="jira-editor">
       ${configured ? "" : `<p class="notice">${label("unconfigured")}</p>`}
+      <details class="jira-editor-group" open><summary>محتوای اعلان</summary><div>
       <label class="check"><input type="checkbox" name="enabled"${preferences.enabled ? " checked" : ""}>${label("enabled")}</label>
       <label class="field">${label("recipient")}<input type="email" name="email" maxlength="254" dir="ltr" value="${esc(preferences.email)}"></label>
       <label class="field">${label("subject")}<input name="subject" required maxlength="180" value="${esc(preferences.subject)}"></label>
       <label class="field">${label("body")}<textarea name="body" required maxlength="4000" rows="4">${esc(preferences.body)}</textarea></label>
       <p class="small">${label("variables")}</p>
-      <fieldset class="jira-email-filters">
-        <legend>${label("filters")}</legend>
+      </div></details>
+      <details class="jira-editor-group"><summary>${label("filters")}</summary><div class="jira-email-filters">
         <p class="small">${label("filterRule")}</p>
         ${!options?.complete ? `<p class="notice">${label("optionsUnavailable")}</p>` : ""}
         <div class="form-grid">${fields.map(name => `<label class="field">${esc(jiraMessage(name))}
           <select name="${name}">${jiraOptionsMarkup(options?.[name] ?? [], preferences.filters[name], esc, jiraMessage)}</select>
         </label>`).join("")}</div>
-      </fieldset>
-      <details><summary>وضعیت ارسال اعلان‌ها</summary>
+      </div></details>
+      <details class="jira-editor-group"><summary>وضعیت ارسال اعلان‌ها</summary><div>
       ${deliveries.length ? deliveries.map(d=>`<article class="comment"><bdi>${esc(d.issueId)}</bdi>
         <p>${esc(d.subject)} · <bdi>${esc(d.recipient)}</bdi></p><p data-delivery-state>${esc(jiraStatusLabel(d.status))}</p>
         ${["FAILED","SENDING"].includes(d.status) ? `<p>پس از یک دقیقه و بررسی سامانهٔ ایمیل، نتیجه را مشخص کنید؛ ایمیل دوباره ارسال نمی‌شود.</p>
         <button type="button" class="secondary" data-email-reconcile="${esc(d.issueId)}" data-sent="true">ارسال را تأیید می‌کنم</button>
         <button type="button" class="secondary" data-email-reconcile="${esc(d.issueId)}" data-sent="false">پایان پیگیری بدون ارسال مجدد</button>` : ""}</article>`).join("") : "<p>هنوز اعلانی ثبت نشده است.</p>"}
-      </details>`;
+      </div></details></div>`;
     modal(label("title"), data, async form => {
         await api("PUT", "/jira-email/settings", {
             enabled: form.has("enabled"), email: form.get("email"), subject: form.get("subject"), body: form.get("body"),
@@ -938,6 +972,16 @@ function resolveModal(t) {
 
 document.addEventListener('click', async e => {
     try {
+        if (e.target.closest("[data-persian-calendar]")) return handleCalendarClick(e.target);
+        const bookmark = e.target.closest("[data-save-ticket]");
+        if (bookmark && visibleViews().includes("saved")) {
+            const key = bookmark.dataset.saveTicket;
+            const saved = personal.saved.includes(key);
+            if (storePersonal(toggleSaved(personal, key))) {
+                toast(saved ? "تیکت از ذخیره‌شده‌ها برداشته شد." : "تیکت در ذخیره‌شده‌ها قرار گرفت.");
+            }
+            return;
+        }
         if (e.target.closest("[data-case-focus]")) {
             focusedCase = !focusedCase;
             syncCaseFocus();
@@ -1112,7 +1156,7 @@ document.addEventListener('click', async e => {
         if (tab) {
             detailTab = tab.dataset.tab;
             renderOpenTicket();
-            $('#detail .desk-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
+            $('#detail .case-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
             const ticket = state.tickets.find(row => row.id === selected);
             const projectType = activeJiraSource?.id === ticket?.id && activeJiraSource?.data?.projectType;
             if (detailTab === "analysis" && ticket?.jira && deskHelpers.canReviewJira
@@ -1172,8 +1216,11 @@ document.addEventListener('click', async e => {
             return;
         }
         if (action === 'jira-status-check') {
-            button.disabled = true;
-            await updateJiraStatus(true);
+            if (view === "system" && hasPermission(currentUser, "JIRA_READ")) {
+                const pending = updateJiraStatus(true);
+                render();
+                await pending;
+            }
             return;
         }
         if (action === 'jira-log-publish') {
@@ -1320,8 +1367,10 @@ document.addEventListener('submit', async e => {
             if (noteSelection) $('[data-note-open="' + CSS.escape(noteSelection) + '"]')?.focus();
         }
         if (kind === "reminder") {
-            const due = form.get("due") ? new Date(form.get("due")).getTime() : null;
-            storePersonal(addReminder(personal, form.get("title"), Number.isFinite(due) ? due : null, key));
+            const day = form.get("dueDay");
+            const due = reminderTimestamp(day, form.get("dueTime") || "09:00");
+            if (day && due === null) return toast("تاریخ یا ساعت یادآور معتبر نیست.", "error");
+            storePersonal(addReminder(personal, form.get("title"), due, key));
         }
         if (kind === "saved" && key) storePersonal(toggleSaved(personal, key));
         $("[data-personal-form] textarea, [data-personal-form] input[name=title]")?.focus();

@@ -18,15 +18,15 @@ export async function checkClosureNotice(helpers) {
 export async function openJiraClosures(helpers,offset=0) {
     const {api,esc,modal,toast}=helpers;
     const reviews=await api("GET","/jira-closure?offset="+offset);
-    modal("بررسی نتیجهٔ تیکت‌های بسته‌شده",`
+    modal("بررسی نتیجهٔ تیکت‌های بسته‌شده",`<div class="jira-editor">
       <p>پاسخ‌ها با ذخیرهٔ پیش‌نویس حفظ می‌شوند. ثبت نهایی، نتیجه را با تأیید شما در کامنت داخلی جیرا منتشر می‌کند.</p>
-      ${helpers.canReviewKnowledge?'<button type="button" class="secondary" data-closure-template>تنظیم اقلام چک‌لیست</button>':""}
+      <div class="actions">${helpers.canReviewKnowledge?'<button type="button" class="secondary" data-closure-template>تنظیم اقلام چک‌لیست</button>':""}
       ${offset>0?'<button type="button" class="secondary" data-closure-prev>صفحهٔ قبل</button>':""}
-      ${reviews.length===100?'<button type="button" class="secondary" data-closure-next>صفحهٔ بعد</button>':""}
+      ${reviews.length===100?'<button type="button" class="secondary" data-closure-next>صفحهٔ بعد</button>':""}</div>
       ${reviews.map(r=>`<article class="comment"><h3><bdi>${esc(r.issueKey)}</bdi> · دورهٔ ${r.cycle}</h3>
         <p>مسئول: ${esc(r.owner??"واگذار نشده")} · ${esc(jiraStatusLabel(r.state))}</p>
         ${!r.owner && r.state==="PENDING"?`<button type="button" class="secondary" data-claim-closure="${esc(r.id)}">پذیرش مسئولیت چک‌لیست</button>`:
-            r.owner===helpers.username?`<button type="button" class="secondary" data-open-closure="${esc(r.id)}">نمایش نتیجه و چک‌لیست</button>`:""}</article>`).join("") || "<p>چک‌لیست تازه‌ای وجود ندارد.</p>"}`,
+            r.owner===helpers.username?`<button type="button" class="secondary" data-open-closure="${esc(r.id)}">نمایش نتیجه و چک‌لیست</button>`:""}</article>`).join("") || "<p>چک‌لیست تازه‌ای وجود ندارد.</p>"}</div>`,
         async()=>{});
     document.querySelector("#modal-form [type=submit]").textContent="بستن";
     document.querySelectorAll("[data-open-closure]").forEach(button=>button.onclick=async()=>{

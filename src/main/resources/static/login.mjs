@@ -88,7 +88,7 @@ void checkSession();
 const clock = document.querySelector("#login-clock");
 const date = document.querySelector("#login-date");
 const clockFormat = new Intl.DateTimeFormat("fa-IR", {hour: "2-digit", minute: "2-digit"});
-const dateFormat = new Intl.DateTimeFormat("fa-IR", {weekday: "long", day: "numeric", month: "long"});
+const dateFormat = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {weekday: "long", day: "numeric", month: "long"});
 const tick = () => {
     const now = new Date();
     clock.textContent = clockFormat.format(now);

@@ -1,4 +1,5 @@
 import {strict as assert} from "node:assert";
+import {reminderTimestamp} from "../../main/resources/static/persian-calendar.mjs";
 import {test} from "node:test";
 import {featureEnabled, featureViews} from "../../main/resources/static/features.mjs";
 import {addNote, addReminder, reminderSummary, toggleSaved} from "../../main/resources/static/personal.mjs";
@@ -26,4 +27,13 @@ test("personal desk keeps notes, reminders and saved requests", () => {
     assert.deepEqual(reminderSummary(personal, now), {today: 1, overdue: 1});
     personal = toggleSaved(toggleSaved(personal, "CINS-2"), "CINS-3");
     assert.deepEqual(toggleSaved(personal, "CINS-2").saved, ["CINS-3"]);
+});
+
+test("converts Persian reminder dates to the intended local time and rejects invalid days", () => {
+    assert.equal(reminderTimestamp("1403-1-1", "14:25"), new Date(2024, 2, 20, 14, 25).getTime());
+    assert.equal(reminderTimestamp("1403-12-30"), new Date(2025, 2, 20, 9).getTime());
+    assert.equal(reminderTimestamp("1402-12-30"), null);
+    assert.equal(reminderTimestamp("1403-7-31"), null);
+    assert.equal(reminderTimestamp("1403-1-1", "24:05"), null);
+    assert.equal(reminderTimestamp(""), null);
 });

@@ -29,25 +29,6 @@ export function takeJiraReviewIntent(ticket, username, storage) {
     }
 }
 
-export function jiraSettingsView({data, error, pending}, intakeEnabled, esc) {
-    return `
-      <section class="panel" aria-labelledby="jira-settings-title">
-        <div class="row-meta">
-          <h2 id="jira-settings-title">اتصال جیرا</h2>
-          <button type="button" class="secondary" data-action="jira-status-check" ${pending ? "disabled" : ""}>
-            ${pending ? "در حال بررسی…" : "بررسی اتصال"}
-          </button>
-        </div>
-        ${data ? `<ul>
-          <li>اتصال خواندنی: ${data.configured ? "تنظیم شده" : "تنظیم نشده"}</li>
-          <li>دریافت خودکار در میز: ${intakeEnabled ? "فعال" : "غیرفعال"}</li>
-          <li>پیکربندی ثبت شواهد: ${data.internalCommentsConfigured ? "تکمیل شده" : "تکمیل نشده"}</li>
-          <li>شیوهٔ ثبت خلاصهٔ لاگ: ${data.logAutomatic ? "خودکار" : "دستی"}</li>
-        </ul>` : ""}
-        ${data?.reachable && !error ? '<p class="notice green" role="status">خواندن از جیرا موفق بود.</p>' : ""}
-      </section>`;
-}
-
 export function publishJiraLog(ticketId, api) {
     return api("POST", "/tickets/" + encodeURIComponent(ticketId) + "/jira-log");
 }

@@ -47,6 +47,13 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
   const actionable = tickets.filter(ticket => dashboardQueue(ticket) === "attention")
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.createdAt - a.createdAt);
   const openReminders = reminderItems?.filter(item => !item.done).slice(0, 3);
+  const canManageAccess = hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE');
+  const canManageSettings = hasPermission(identity, 'SETTINGS_MANAGE');
+  const adminLinks = [
+    ...(canManageAccess ? [["users", "users", "کاربران و نقش‌ها"]] : []),
+    ...(canManageSettings ? [["settings", "settings", "تنظیمات"]] : []),
+    ...(canManageAccess || canManageSettings ? [["system", "pulse", "وضعیت سیستم"]] : []),
+  ];
   return `
       ${homeHero(actionable, {esc, fa, icon, reminders, greeting})}
     <div class="dashboard-grid">
@@ -89,8 +96,13 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
             <span class="flow-track"><span class="${tone}" style="width:${tickets.length ? (counts[key] / tickets.length * 100).toFixed(2) : 0}%"></span></span>
           </button>`).join("")}
       </section>
-      ${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') || hasPermission(identity, 'SETTINGS_MANAGE') ? `<section class="panel"><div class="row-meta"><h2>مدیریت سامانه</h2><div class="actions">${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') ? `<button type="button" class="secondary" data-nav="users">مدیریت دسترسی ${icon("arrow")}</button>` : ""}${hasPermission(identity, 'SETTINGS_MANAGE') ? `<button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button>` : ""}<button type="button" class="secondary" data-nav="system">وضعیت سیستم ${icon("arrow")}</button></div></div></section>` : ""}
-    </details>`;
+    </details>
+    ${adminLinks.length ? `<section class="home-admin" aria-labelledby="home-admin-heading">
+      <h2 id="home-admin-heading">مدیریت سامانه</h2>
+      <div class="home-admin-links">${adminLinks.map(([view, symbol, label]) => `<button type="button" data-nav="${view}">
+        <span class="settings-link-icon">${icon(symbol)}</span><strong>${label}</strong>${icon("arrow")}
+      </button>`).join("")}</div>
+    </section>` : ""}`;
 }
 
 // Home hero: one sentence on what is waiting, a quiet search and four shortcuts.
