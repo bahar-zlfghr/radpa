@@ -67,6 +67,7 @@ test("renders distinct Jira search fields with an explicit submit", () => {
     assert.match(html, /<option value="باران">باران<\/option>/);
     assert.match(html, /value="waiting" selected/);
     assert.match(html, /type="submit" class="primary">جست‌وجو/);
+    assert.doesNotMatch(html, /data-action="jira-(?:assistance|closures|email-settings)"/);
 });
 
 test("combines a full label match with the product filter before pagination", async () => {

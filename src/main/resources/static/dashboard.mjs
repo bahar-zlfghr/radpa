@@ -46,10 +46,9 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
     [key, tickets.filter(ticket => dashboardQueue(ticket) === key).length]));
   const actionable = tickets.filter(ticket => dashboardQueue(ticket) === "attention")
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.createdAt - a.createdAt);
-  const first = actionable[0];
   const openReminders = reminderItems?.filter(item => !item.done).slice(0, 3);
   return `
-      ${homeHero(actionable, first, {esc, fa, icon, identity, reminders, greeting})}
+      ${homeHero(actionable, {esc, fa, icon, reminders, greeting})}
     <div class="dashboard-grid">
       <section class="dash-card" aria-labelledby="attention-title">
         <header><div><h2 id="attention-title">درخواست‌های نیازمند اقدام</h2><p>درخواست‌های فوری در اولویت‌اند.</p></div>
@@ -92,7 +91,7 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
 }
 
 // Home hero: one sentence on what is waiting, a quiet search and four shortcuts.
-function homeHero(actionable, first, { esc, fa, icon, reminders, greeting }) {
+function homeHero(actionable, { esc, fa, icon, reminders, greeting }) {
   const urgent = actionable.filter(ticket => ticket.urgent).length;
   const parts = [
     urgent ? `<b class="home-urgent">${fa(urgent)} فوری</b>` : "",
@@ -106,12 +105,11 @@ function homeHero(actionable, first, { esc, fa, icon, reminders, greeting }) {
       <p class="home-date">${esc(greeting)}</p>
       <h2 id="home-title">${actionable.length ? `${fa(actionable.length)} درخواست در انتظار اقدام شماست` : "درخواستی منتظر اقدام شما نیست"}</h2>
       <p class="home-sub">${parts.length ? parts.join("، ") : "همه‌چیز مرتب است؛ وضعیت بقیهٔ درخواست‌ها پایین صفحه است."}</p>
-      <form class="home-search" role="search" data-home-search>
-        <label class="visually-hidden" for="home-query">جستجو</label>
-        ${icon("search")}<input id="home-query" name="q" type="search" autocomplete="off" placeholder="جستجو در درخواست‌ها، دانش و یادداشت‌ها…">
-      </form>
+      <button class="home-search" type="button" data-spot-open aria-keyshortcuts="Control+k">
+        ${icon("search")}<span>جست‌وجو در پرونده‌ها، دانش و یادداشت‌ها…</span><kbd>Ctrl K</kbd>
+      </button>
       <nav class="home-shortcuts" aria-label="دسترسی سریع">
-        ${shortcut(first ? `data-ticket="${esc(first.id)}"` : 'data-nav="inbox"', "spark", "دستیار", first ? "بررسی اولین درخواست" : "درخواست‌ها")}
+        ${shortcut('data-cop-open', "spark", "دستیار", "Ctrl J")}
         ${shortcut('data-nav="saved"', "bookmark", "ذخیره‌شده‌ها", "درخواست‌های دم دست")}
         ${shortcut('data-nav="reminders"', "bell", "یادآورها", reminders.today ? `${fa(reminders.today)} مورد امروز` : "پیگیری‌ها")}
         ${shortcut('data-nav="notes"', "note", "یادداشت‌ها", "نکته‌های شما")}

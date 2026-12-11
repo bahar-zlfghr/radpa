@@ -171,7 +171,11 @@ export function renderTicket(ticket, detailTab, helpers) {
       <div class="detail-meta"><span class="ticket-key">${esc(ticket.key)}</span>
         <span class="desk-status">ردپا ${badge(ticket)}</span>
         ${source?.data ? `<span class="desk-status">Jira <span class="badge">${esc(source.data.summary.status)}</span></span>` : ""}
-        ${ticket.urgent ? '<span class="urgent">فوری</span>' : ""}</div>
+        ${ticket.urgent ? '<span class="urgent">فوری</span>' : ""}
+        <button type="button" class="cop-icon case-focus-toggle" data-case-focus aria-pressed="false" aria-label="حالت تمرکز" title="حالت تمرکز">
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><circle cx="12" cy="12" r="3"/></svg>
+        </button>
+      </div>
       <h2 tabindex="-1" id="active-ticket-title">${esc(source?.data?.summary.title ?? ticketTitle(ticket))}</h2>
       ${source?.data ? `<div class="actions">
         ${jiraOpenLink(source.data.browseUrl, esc)}

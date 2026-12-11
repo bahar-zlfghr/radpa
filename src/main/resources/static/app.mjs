@@ -13,6 +13,7 @@ import {addNote, addReminder, loadPersonal, notesView, reminderSummary, reminder
 import {loadSystem, systemView} from "./system.mjs";
 import {applyTheme, mountMySettings, startGuide} from "./experience.mjs";
 import {symbol} from "./symbols.mjs";
+import {mountWorkspaceTools} from "./workspace-tools.mjs";
 
 const $ = selector => document.querySelector(selector);
 const messages = new Map(Array.from($("#workspace-messages").content.querySelectorAll("[data-key]"),
@@ -45,6 +46,8 @@ const iconPaths = {
     book: '<path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1v15"/>',
     settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="white"/><circle cx="15" cy="17" r="3" fill="white"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
+    compose: '<path d="M12 5H5v14h14v-7m-9 2 1-4 7-7 3 3-7 7z"/>',
     upload: '<path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/>',
     check: '<path d="m5 12 4 4L19 6"/>',
     users: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m8-10a4 4 0 100-8 4 4 0 000 8zm10 10v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/>',
@@ -62,6 +65,7 @@ const icon = name => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="
     + (iconPaths[name] || '') + '</svg>';
 let personal = {notes: [], reminders: [], saved: []}, systemData;
 let state, currentUser, serverSkew = 0, knowledgeQuery = '', knowledgeFilter = 'all', knowledgePage = 0, evaluationRuns = [], userAccounts = [], roleCatalog = [], permissionCatalog = [];
+let syncWorkspaceTools = () => {};
 
 async function api(method, path, body) {
     const multipart = body instanceof FormData;
@@ -101,6 +105,7 @@ async function refresh() {
 let selected, view = "dashboard", filter = "all", query = "";
 let detailTab = "overview", mobileDetail = false;
 let menuOpen = false;
+let focusedCase = false;
 let sidebarCollapsed = false;
 const compactSidebar = matchMedia("(max-width: 820px)");
 
@@ -209,8 +214,7 @@ const pages = {
 };
 
 const content = {
-    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon: navIcon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge, reminders: reminderSummary(personal, now()), reminderItems: visibleViews().includes("reminders") ? personal.reminders : null, greeting: greeting()})
-        + (hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE") ? '<section class="panel"><button class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button><button class="secondary" data-action="jira-closures">نتیجهٔ تیکت‌های بسته‌شده</button></section>' : ""),
+    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon: navIcon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge, reminders: reminderSummary(personal, now()), reminderItems: visibleViews().includes("reminders") ? personal.reminders : null, greeting: greeting()}),
     inbox: () => state.jiraDesk ? renderJiraInbox() : renderDesk(deskTickets(), deskState(), deskHelpers),
     knowledge: knowledgeView,
     evaluation: evaluationView,
@@ -232,7 +236,11 @@ function greeting() {
     const part = hour < 12 ? 'صبح بخیر' : hour < 17 ? 'ظهر بخیر' : 'عصر بخیر';
     return dayFormatter.format(new Date(now())) + ' | ' + part + (currentUser?.username ? ' ' + currentUser.username : '');
 }
-const visibleViews = () => [...allowedViews(currentUser, currentUser.loginMode), ...featureViews(currentUser, state?.features)];
+function visibleViews() {
+    const views = allowedViews(currentUser, currentUser.loginMode);
+    if (!views.includes("settings") && hasPermission(currentUser, "JIRA_READ")) views.push("settings");
+    return [...views, ...featureViews(currentUser, state?.features)];
+}
 function storePersonal(next) {
     personal = next;
     if (!savePersonal(currentUser.username, personal)) toast('ذخیره روی این مرورگر ممکن نشد.', 'warning');
@@ -339,7 +347,13 @@ function exportJson(value, name) {
 }
 
 function settingsView() {
-    return jiraSettingsView(jiraStatus, state.jiraDesk, esc)
+    const jiraTools = hasPermission(currentUser, "JIRA_READ") ? `<section class="panel settings-tools" aria-labelledby="jira-tools-title">
+        <h2 id="jira-tools-title">ابزارهای Jira و ردپا</h2>
+        ${hasPermission(currentUser, "TICKETS_WRITE") ? '<button type="button" class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button><button type="button" class="secondary" data-action="jira-closures">نتیجهٔ تیکت‌های بسته‌شده</button>' : ""}
+        <button type="button" class="secondary" data-action="jira-email-settings">${esc(emailMessage("title"))}</button>
+    </section>` : "";
+    if (!hasPermission(currentUser, "SETTINGS_MANAGE")) return jiraTools;
+    return jiraTools + jiraSettingsView(jiraStatus, state.jiraDesk, esc)
         + '<section class="panel"><h2>مهلت تکمیل اطلاعات</h2><p>پس از پایان این مهلت، تیکت ناقصِ در انتظار به صف پشتیبان تحویل می‌شود؛ مگر اینکه کارشناس رسیدگی را شروع کرده باشد.</p><form id="settings-form"><div class="settings-line"><div class="field"><label for="wait-minutes">مدت انتظار به دقیقه</label><input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="' + state.settings.waitMinutes + '"></div><button class="primary" type="submit">ذخیره تنظیمات</button></div></form><p class="small">در این نسخه: زمان تقویمی از اولین درخواست اطلاعات محاسبه می‌شود؛ پاسخ ناقص مهلت را تمدید نمی‌کند. مقدار جدید برای انتظارهای بعدی اعمال می‌شود.</p></section><section class="panel"><h2>زمان محیط نمونه</h2><p>برای مشاهده تحویل پس از پایان مهلت، زمان نمونه را جلو ببرید.</p><button class="secondary" data-action="advance">جلو بردن زمان به اندازه مهلت انتظار</button></section><section class="panel"><h2>داده‌ها و حدود نسخه</h2><p>منطق گردش کار و زمان‌بند با Java 21 و Spring Boot روی سرور محلی اجرا می‌شوند. داده‌های محلی در SQLite نگهداری می‌شوند. تیکت‌های جیرا مستقیماً از Jira نمایش داده می‌شوند.</p><div class="actions"><button class="secondary" data-action="export">دریافت پشتیبان JSON</button><button class="danger" data-action="reset">بازنشانی محیط نمونه</button></div><p class="small">بازنشانی، داده‌های همین برنامه را با نمونه اولیه جایگزین می‌کند؛ فایل اصلی شما تغییر نمی‌کند.</p></section>';
 }
 
@@ -450,9 +464,7 @@ function jiraRows() {
 
 function renderJiraInbox() {
     const queue = renderJiraDesk({...deskState(), draft: jiraDraft,
-        options: jiraCatalog, optionStatus: jiraOptionStatus,
-        assistanceEnabled: hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE"),
-        emailSettingsLabel: hasPermission(currentUser, "JIRA_READ") ? emailMessage("title") : ""
+        options: jiraCatalog, optionStatus: jiraOptionStatus
     }, jiraRows(), deskHelpers);
     if (!jiraOpenKey) return `<div class="board desk-board jira-board">
         ${queue}
@@ -637,9 +649,18 @@ function renderOpenTicket() {
     const heading = detail.contains(focus) && focus.id;
     detail.innerHTML = renderTicket(open, detailTab,
         {...deskHelpers, outsideFilter: !state.jiraDesk && ticket && !visible.includes(ticket)});
+    syncCaseFocus();
     if (heading) document.getElementById(heading)?.focus({preventScroll: true});
     if (attribute) detail.querySelector("[" + attribute + '="' + CSS.escape(focus.getAttribute(attribute)) + '"]')
         ?.focus({preventScroll: true});
+}
+
+function syncCaseFocus() {
+    const button = $("[data-case-focus]");
+    if (!button) focusedCase = false;
+    $(".shell").classList.toggle("case-focused", focusedCase);
+    button?.setAttribute("aria-pressed", focusedCase);
+    button?.setAttribute("title", focusedCase ? "خروج از حالت تمرکز" : "حالت تمرکز");
 }
 
 function render() {
@@ -667,6 +688,8 @@ function render() {
     $(".workspace-inner").innerHTML = header() + content[view]();
     const renderedQueue = state.jiraDesk ? $(".jira-board .desk-queue") : $("#rows");
     if (renderedQueue) renderedQueue.scrollTop = queueScroll;
+    syncCaseFocus();
+    syncWorkspaceTools();
     if (attribute && !$("#modal").open) {
         $("#app").querySelector("[" + attribute + '="' + CSS.escape(focused.getAttribute(attribute)) + '"]')
             ?.focus({preventScroll: true});
@@ -727,7 +750,7 @@ async function applyRoute() {
         void loadJiraOptions();
         if (jiraOpenKey && !selected && deskHelpers.canReviewJira) void loadJiraFeaturePreview(jiraOpenKey);
     }
-    if (view === "settings" || view === "inbox" && canPublishJiraLogs(currentUser) && !jiraStatus.data) {
+    if (view === "settings" && hasPermission(currentUser, "SETTINGS_MANAGE") || view === "inbox" && canPublishJiraLogs(currentUser) && !jiraStatus.data) {
         await updateJiraStatus();
     } else if (view === "evaluation") {
         try {
@@ -877,6 +900,11 @@ function resolveModal(t) {
 
 document.addEventListener('click', async e => {
     try {
+        if (e.target.closest("[data-case-focus]")) {
+            focusedCase = !focusedCase;
+            syncCaseFocus();
+            return;
+        }
         if (e.target.closest("#menu-toggle")) {
             if (compactSidebar.matches) menuOpen = !menuOpen;
             else sidebarCollapsed = !sidebarCollapsed;
@@ -927,6 +955,7 @@ document.addEventListener('click', async e => {
             return applyFilters();
         }
         if (e.target.closest("[data-back-to-queue]")) {
+            focusedCase = false;
             const previousKey = jiraOpenKey;
             await go("inbox");
             const previousRow = previousKey && $('[data-jira-open="' + CSS.escape(previousKey) + '"]');
@@ -1445,6 +1474,33 @@ async function initialize() {
     personal = loadPersonal(currentUser.username);
     mountFeatureNav($("#app-nav"), navIcon, esc);
     mountMySettings($(".side-bottom"), currentUser, {esc, roleLabel: (currentUser.roles || [currentUser.role]).map(id => roleNames[id] || id).join('، ')});
+    syncWorkspaceTools = mountWorkspaceTools({esc, fa, icon: navIcon,
+        read() {
+            const views = visibleViews();
+            const tickets = views.includes('inbox') ? deskTickets() : [];
+            const ticket = view === 'inbox'
+                ? (state.jiraDesk ? tickets.find(row => row.key === jiraOpenKey) : tickets.find(row => row.id === selected))
+                : null;
+            return {views, tickets, ticket, personal, name: currentUser.username,
+                knowledge: views.includes('knowledge') ? state.knowledge : [],
+                reminderCounts: reminderSummary(personal, now())};
+        },
+        openTicket: key => go('inbox', key),
+        openView: go,
+        openKnowledge: (title, verified = true) => {
+            knowledgeFilter = verified ? 'verified' : 'all';
+            knowledgeQuery = title;
+            knowledgePage = 0;
+            return go('knowledge');
+        },
+        async openCase(key, tab) {
+            await go('inbox', key);
+            if (view === 'inbox' && deskTickets().some(row => row.key === key && row.id === selected)) {
+                detailTab = tab;
+                renderOpenTicket();
+            }
+        }
+    });
     $(".shell").hidden = false;
     window.addEventListener("hashchange", () => { void applyRoute(); });
     if (!location.hash) history.replaceState(null, "", "#dashboard");

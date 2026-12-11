@@ -36,8 +36,36 @@
             <span data-icon="menu" aria-hidden="true"></span>
         </button>
         <main class="workspace" id="workspace-main"><div class="workspace-inner"></div></main>
+        <button id="cop-fab" class="cop-fab" type="button" data-cop-open aria-label="دستیار ردپا" aria-keyshortcuts="Control+j" aria-expanded="false" aria-controls="cop" title="دستیار ردپا · Ctrl J">
+            <img th:src="@{/assets/radpa-mark.svg}" alt="">
+        </button>
+        <section id="cop" class="cop" role="dialog" aria-labelledby="cop-title" hidden>
+            <header class="cop-head">
+                <span class="cop-brand" aria-hidden="true"><img th:src="@{/assets/radpa-mark.svg}" alt=""></span>
+                <div class="cop-heading"><h2 id="cop-title">دستیار ردپا</h2><div class="cop-context"><span>فضای کاری شما</span><button type="button" data-cop-detach aria-label="گفت‌وگو بدون پرونده" hidden>×</button></div></div>
+                <button class="cop-icon" type="button" data-cop-new aria-label="گفت‌وگوی تازه" title="گفت‌وگوی تازه"><span data-icon="compose" aria-hidden="true"></span></button>
+                <button class="cop-icon" type="button" data-cop-close aria-label="بستن دستیار" title="بستن · Esc"><span data-icon="close" aria-hidden="true"></span></button>
+            </header>
+            <div class="cop-body" role="log" aria-label="گفت‌وگو" aria-live="polite"></div>
+            <div class="cop-chips" aria-label="پرسش‌های پیشنهادی"></div>
+            <form class="cop-compose">
+                <label class="visually-hidden" for="cop-query">پیام به دستیار</label>
+                <textarea id="cop-query" rows="1" maxlength="1000" placeholder="از ردپا بپرسید…"></textarea>
+                <button class="cop-send" type="submit" aria-label="فرستادن" disabled><span data-icon="upload" aria-hidden="true"></span></button>
+            </form>
+            <p class="cop-foot">پاسخ‌ها از پرونده‌ها، دانش و یادآورهای در دسترس شما می‌آیند.</p>
+        </section>
     </div>
 </div>
+<dialog id="spotlight" class="spotlight" aria-label="جست‌وجو در ردپا">
+    <form class="spotlight-query" data-home-search>
+        <span data-icon="search" aria-hidden="true"></span>
+        <label class="visually-hidden" for="spotlight-query">جست‌وجو</label>
+        <input id="spotlight-query" name="q" type="search" placeholder="پرونده، دانش، یادداشت یا اقدام" autocomplete="off">
+        <kbd>Esc</kbd>
+    </form>
+    <div class="spotlight-results"></div>
+</dialog>
 <dialog id="modal"></dialog>
 <div class="workspace-notifications">
     <div id="notifications-status" role="status"></div>
