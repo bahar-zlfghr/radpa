@@ -179,6 +179,7 @@ export function renderTicket(ticket, detailTab, helpers) {
       </div>` : ""}
     </div>
     <div class="detail-main desk-ticket-body">
+      <div class="desk-case">
       ${outsideFilter ? '<p class="desk-outside-filter">این پرونده با فیلتر فعلی در صف نمایش داده نمی‌شود. <button type="button" data-desk-reset>نمایش همهٔ تیکت‌ها</button></p>' : ""}
       <ol class="desk-workflow" aria-label="مراحل رسیدگی در ردپا">
         ${deskWorkflow(ticket).map(step => `<li class="desk-step ${step.state}"${step.state === "current" ? ' aria-current="step"' : ""}>${step.label}</li>`).join("")}
@@ -194,10 +195,14 @@ export function renderTicket(ticket, detailTab, helpers) {
         </div>
       </section>
       ${shortcuts ? `<div class="actions desk-secondary-actions">${shortcuts}</div>` : ""}
+        ${activeTab !== "overview" ? tabContent(ticket, "overview", helpers, source) : ""}
+      </div>
+      <aside class="desk-inspector" aria-label="شواهد و سوابق پرونده">
       <div class="tabs desk-tabs" role="group" aria-label="جزئیات پرونده">
         ${detailTabs.map(([id, name]) => `<button type="button" data-tab="${id}" class="${activeTab === id ? "active" : ""}" aria-pressed="${activeTab === id}">${name}</button>`).join("")}
       </div>
       <div id="desk-tab-content">${activeTab === "logs" ? jiraLogPanel(ticket.id, source?.data?.projectType) : tabContent(ticket, activeTab, helpers, source)}</div>
+      </aside>
     </div>`;
 }
 

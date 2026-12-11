@@ -91,8 +91,10 @@ test("combines a full label match with the product filter before pagination", as
     assert.deepEqual(second.rows.map(row => row.key), issues.slice(21).map(row => row.key));
     assert.equal(second.next, false);
 
-    const html = renderJiraRows({...second, label: () => "در صف"}, 1, false, false, {...helpers, fa: String});
-    assert.match(html, /<th scope="col">برچسب‌های Jira<\/th>/);
+    const html = renderJiraRows({...second, label: () => "در صف"}, 1, false, false, {...helpers, fa: String}, "TEST-22");
+    assert.match(html, /<dt>برچسب‌های Jira<\/dt>/);
+    assert.match(html, /data-jira-open="TEST-22" aria-pressed="true"/);
+    assert.match(html, /data-jira-open="TEST-23" aria-pressed="false"/);
     assert.match(html, /<bdi class="jira-label">unrelated<\/bdi> <bdi class="jira-label">radpa-demo<\/bdi>/);
 });
 

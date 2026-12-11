@@ -86,6 +86,13 @@ void checkSession();
 
 // Lock-screen clock, as in the B+ design.
 const clock = document.querySelector("#login-clock");
-const tick = () => { if (clock) clock.textContent = new Intl.DateTimeFormat("fa-IR", {hour: "2-digit", minute: "2-digit"}).format(new Date()); };
+const date = document.querySelector("#login-date");
+const clockFormat = new Intl.DateTimeFormat("fa-IR", {hour: "2-digit", minute: "2-digit"});
+const dateFormat = new Intl.DateTimeFormat("fa-IR", {weekday: "long", day: "numeric", month: "long"});
+const tick = () => {
+    const now = new Date();
+    clock.textContent = clockFormat.format(now);
+    date.textContent = dateFormat.format(now);
+};
 tick();
 setInterval(tick, 15_000);

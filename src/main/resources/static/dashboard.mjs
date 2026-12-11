@@ -8,7 +8,7 @@ const queues = [
   ["resolved", "بسته‌شده", "check", "green"],
 ];
 
-export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowledge = [], reminders = {today: 0, overdue: 0}, greeting = "" }) {
+export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowledge = [], reminders = {today: 0, overdue: 0}, reminderItems = null, greeting = "" }) {
   if (!hasPermission(identity, 'TICKETS_READ')) {
     const manageAccess = hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE');
     const manageSettings = hasPermission(identity, 'SETTINGS_MANAGE');
@@ -47,18 +47,9 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
   const actionable = tickets.filter(ticket => dashboardQueue(ticket) === "attention")
     .sort((a, b) => Number(b.urgent) - Number(a.urgent) || b.createdAt - a.createdAt);
   const first = actionable[0];
+  const openReminders = reminderItems?.filter(item => !item.done).slice(0, 3);
   return `
-      ${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') || hasPermission(identity, 'SETTINGS_MANAGE') ? `<section class="panel"><div class="row-meta"><div><h2>مدیریت سامانه</h2><p>امکانات مدیریت بر اساس مجوزهای حساب فعلی نمایش داده می‌شوند.</p></div><div class="actions">${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') ? `<button type="button" class="secondary" data-nav="users">مدیریت دسترسی ${icon("arrow")}</button>` : ""}${hasPermission(identity, 'SETTINGS_MANAGE') ? `<button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button>` : ""}<button type="button" class="secondary" data-nav="system">وضعیت سیستم ${icon("arrow")}</button></div></div></section>` : ""}
       ${homeHero(actionable, first, {esc, fa, icon, identity, reminders, greeting})}
-    <section class="dashboard-metrics" aria-label="خلاصهٔ درخواست‌ها">
-      ${queues.map(([key, label, symbol, tone]) => `
-        <button type="button" class="dashboard-metric" data-queue="${key}">
-          <span class="metric-icon ${tone}">${icon(symbol)}</span>
-          <span class="metric-label">${label}</span>
-          <strong>${fa(counts[key])}</strong>
-          <span class="metric-arrow">${icon("arrow")}</span>
-        </button>`).join("")}
-    </section>
     <div class="dashboard-grid">
       <section class="dash-card" aria-labelledby="attention-title">
         <header><div><h2 id="attention-title">درخواست‌های نیازمند اقدام</h2><p>درخواست‌های فوری در اولویت‌اند.</p></div>
@@ -71,6 +62,24 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
             ${ticket.urgent ? '<span class="urgent">فوری</span>' : badge(ticket)}
           </button></li>`).join("")}</ul>` : '<p class="empty">فعلاً درخواستی در این صف نیست.</p>'}
       </section>
+      ${openReminders ? `<section class="dash-card" aria-labelledby="home-day">
+        <header><h2 id="home-day">روز کاری من</h2>
+          <button type="button" class="dash-text-button" data-nav="reminders">یادآورها ${icon("arrow")}</button></header>
+        ${openReminders.length ? `<ul class="dashboard-list home-reminders">${openReminders.map(item =>
+          `<li><span class="dash-row-icon">${icon("bell")}</span><span class="dash-row-text"><strong>${esc(item.title)}</strong>
+            ${item.ticketKey ? `<span><bdi>${esc(item.ticketKey)}</bdi></span>` : ""}</span></li>`).join("")}</ul>`
+          : '<p class="empty">یادآور بازی ندارید.</p>'}
+      </section>` : ""}
+    </div>
+    <section class="dashboard-metrics" aria-label="خلاصهٔ درخواست‌ها">
+      ${queues.map(([key, label, symbol, tone]) => `
+        <button type="button" class="dashboard-metric" data-queue="${key}">
+          <span class="metric-icon ${tone}">${icon(symbol)}</span>
+          <span class="metric-label">${label}</span>
+          <strong>${fa(counts[key])}</strong>
+          <span class="metric-arrow">${icon("arrow")}</span>
+        </button>`).join("")}
+    </section>
       <section class="dash-card dashboard-flow" aria-labelledby="flow-title">
         <header><div><h2 id="flow-title">وضعیت صف‌ها</h2><p>${fa(tickets.length)} درخواست در ردپا</p></div></header>
         ${queues.map(([key, label, , tone]) => `
@@ -79,7 +88,7 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
             <span class="flow-track"><span class="${tone}" style="width:${tickets.length ? (counts[key] / tickets.length * 100).toFixed(2) : 0}%"></span></span>
           </button>`).join("")}
       </section>
-    </div>`;
+      ${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') || hasPermission(identity, 'SETTINGS_MANAGE') ? `<section class="panel"><div class="row-meta"><div><h2>مدیریت سامانه</h2><p>امکانات مدیریت بر اساس مجوزهای حساب فعلی نمایش داده می‌شوند.</p></div><div class="actions">${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') ? `<button type="button" class="secondary" data-nav="users">مدیریت دسترسی ${icon("arrow")}</button>` : ""}${hasPermission(identity, 'SETTINGS_MANAGE') ? `<button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button>` : ""}<button type="button" class="secondary" data-nav="system">وضعیت سیستم ${icon("arrow")}</button></div></div></section>` : ""}`;
 }
 
 // Home hero: one sentence on what is waiting, a quiet search and four shortcuts.

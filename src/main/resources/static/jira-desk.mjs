@@ -1,5 +1,4 @@
 import {filterTickets, filters, searchText} from "./desk.mjs";
-import {ticketIcon} from "./ticket-icons.mjs";
 
 const jiraFields = ["ticket", "product", "priority", "type", "project", "customers", "status", "labels"];
 const filterLabels = {ticket: "ticketQuery", type: "typeFilter"};
@@ -54,27 +53,33 @@ export async function jiraDeskPage(source, desk, local, read) {
     return {rows: rows.slice(start, start + 10), next: rows.length > start + 10 || !source.finished};
 }
 
-export function renderJiraRows(result, page, pending, error, {esc, fa, jiraMessage}) {
+export function renderJiraRows(result, page, pending, error, {esc, fa, jiraMessage}, selectedKey) {
     const label = key => esc(jiraMessage(key));
     if (pending) return `<p class="notice" role="status">${label("listLoading")}</p>`;
     if (error) return `<button type="button" class="secondary" data-jira-list-retry>${label("retry")}</button>`;
     if (!result.rows.length && page === 0) return `<p class="empty">${label("noMatches")}</p>`;
     const fields = ["product", "priority", "type", "project", "customers"];
     return `
-      <div class="jira-table-wrap"><table class="jira-table">
-        <thead><tr>${["ticket", "status", "radpaStatus", ...fields, "labels", "details"]
-            .map(key => `<th scope="col">${label(key)}</th>`).join("")}</tr></thead>
-        <tbody>${result.rows.map(row => `<tr>
-          <th scope="row"><bdi class="ticket-key">${esc(row.key)}</bdi><span>${esc(row.title)}</span></th>
-          <td>${esc(row.status || "—")}</td><td>${esc(result.label(row))}</td>
-          ${fields.map(field => `<td>${esc(row[field] || "—")}</td>`).join("")}
-          <td class="jira-labels">${row.labels?.length
-              ? row.labels.map(value => `<bdi class="jira-label">${esc(value)}</bdi>`).join(" ")
-              : "—"}</td>
-          <td><button class="secondary ticket-icon" type="button" data-jira-open="${esc(row.key)}"
-            aria-label="${label("viewDetails")} ${esc(row.key)}" title="${label("viewDetails")}">${ticketIcon("details")}</button></td>
-        </tr>`).join("")}</tbody>
-      </table></div>
+      <ul class="jira-case-list">
+        ${result.rows.map(row => `<li class="jira-case-row">
+          <button type="button" class="ticket-row${row.key === selectedKey ? " selected" : ""}"
+            data-jira-open="${esc(row.key)}" aria-pressed="${row.key === selectedKey}">
+            <span class="row-title">${esc(row.title)}</span>
+            <span class="row-meta"><bdi class="ticket-key">${esc(row.key)}</bdi>
+              <span>${esc(row.status || "—")}</span></span>
+          </button>
+          <details class="jira-row-details">
+            <summary>${label("details")}</summary>
+            <dl>
+              <dt>${label("radpaStatus")}</dt><dd>${esc(result.label(row))}</dd>
+              ${fields.map(field => `<dt>${label(field)}</dt><dd>${esc(row[field] || "—")}</dd>`).join("")}
+              <dt>${label("labels")}</dt><dd>${row.labels?.length
+                  ? row.labels.map(value => `<bdi class="jira-label">${esc(value)}</bdi>`).join(" ")
+                  : "—"}</dd>
+            </dl>
+          </details>
+        </li>`).join("")}
+      </ul>
       ${!result.rows.length ? `<p class="empty">${label("emptyPage")}</p>` : ""}
       <nav class="jira-pagination" aria-label="${label("pagination")}">
         <button class="secondary" type="button" data-jira-page="-1" ${page === 0 ? "disabled" : ""}>${label("previous")}</button>
@@ -86,9 +91,9 @@ export function renderJiraRows(result, page, pending, error, {esc, fa, jiraMessa
 export function renderJiraDesk(desk, body, {esc, jiraMessage}) {
     const label = key => esc(jiraMessage(key));
     return `
-      <section class="ticket-list jira-desk" aria-labelledby="queue-title">
+      <section class="ticket-list desk-queue jira-desk" aria-labelledby="queue-title">
         <div class="list-head">
-          <div class="queue-heading"><h2 id="queue-title">${label("listTitle")}</h2>
+          <div class="queue-heading"><h2 id="queue-title" tabindex="-1">${label("listTitle")}</h2>
             <div class="actions">
               ${desk.assistanceEnabled ? `<button type="button" class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button><button type="button" class="secondary" data-action="jira-closures">نتیجهٔ تیکت‌های بسته‌شده</button>` : ""}
               ${desk.emailSettingsLabel ? `<button type="button" class="secondary" data-action="jira-email-settings">${esc(desk.emailSettingsLabel)}</button>` : ""}

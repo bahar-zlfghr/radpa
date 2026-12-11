@@ -8,9 +8,12 @@
     <span class="intro-word">ردپا</span>
 </div>
 <main class="login-shell">
+    <div class="lock-clock" aria-hidden="true">
+        <p id="login-clock"></p>
+        <p id="login-date"></p>
+    </div>
     <section class="login-card" aria-labelledby="login-title">
-        <img class="login-logo" th:src="@{/assets/radpa-app-icon.svg}" alt="">
-        <p class="login-clock" id="login-clock" aria-hidden="true"></p>
+        <div class="login-avatar"><img class="login-logo" th:src="@{/assets/radpa-app-icon.svg}" alt=""></div>
         <h1 id="login-title">ورود به ردپا</h1>
         <p>با حساب سازمانی یا حساب نمایشی وارد میز کار پشتیبانی شوید.</p>
         <p id="login-status" role="status">در حال بررسی وضعیت ورود…</p>
@@ -35,12 +38,12 @@
             <p class="form-error" id="login-error" role="alert" hidden></p>
             <button type="submit" class="primary sign-in">ورود به میز کار</button>
         </form>
+        <div id="build-info" class="build-info login-build-info" aria-label="نسخهٔ برنامه"></div>
     </section>
     <aside class="login-aside" aria-label="ردپا">
         <div class="login-product">
             <strong>ردپا</strong>
             <p>میز کار پشتیبانی ریتون</p>
-            <div id="build-info" class="build-info login-build-info" aria-label="نسخهٔ برنامه"></div>
         </div>
         <div class="login-illustration" aria-hidden="true">
             <div class="login-orbit"></div>

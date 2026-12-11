@@ -101,6 +101,20 @@ async function refresh() {
 let selected, view = "dashboard", filter = "all", query = "";
 let detailTab = "overview", mobileDetail = false;
 let menuOpen = false;
+let sidebarCollapsed = false;
+const compactSidebar = matchMedia("(max-width: 820px)");
+
+function syncSidebar() {
+    const toggle = $("#menu-toggle");
+    const expanded = compactSidebar.matches ? menuOpen : !sidebarCollapsed;
+    toggle.setAttribute("aria-expanded", expanded);
+    toggle.setAttribute("aria-label", expanded ? "بستن نوار کناری" : "باز کردن نوار کناری");
+    $("#app-nav").dataset.open = menuOpen;
+    $(".shell").classList.toggle("sidebar-collapsed", sidebarCollapsed);
+    $("#workspace-sidebar").inert = !compactSidebar.matches && sidebarCollapsed;
+}
+
+compactSidebar.addEventListener("change", syncSidebar);
 const now = () => Date.now() + serverSkew + state.offset;
 function toast(text, tone = "info") {
     const region = $(tone === "info" ? "#notifications-status" : "#notifications-alert");
@@ -195,7 +209,7 @@ const pages = {
 };
 
 const content = {
-    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon: navIcon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge, reminders: reminderSummary(personal, now()), greeting: greeting()})
+    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon: navIcon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge, reminders: reminderSummary(personal, now()), reminderItems: visibleViews().includes("reminders") ? personal.reminders : null, greeting: greeting()})
         + (hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE") ? '<section class="panel"><button class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button><button class="secondary" data-action="jira-closures">نتیجهٔ تیکت‌های بسته‌شده</button></section>' : ""),
     inbox: () => state.jiraDesk ? renderJiraInbox() : renderDesk(deskTickets(), deskState(), deskHelpers),
     knowledge: knowledgeView,
@@ -431,15 +445,21 @@ function newJiraListSource() {
 }
 
 function jiraRows() {
-    return renderJiraRows(jiraListResult, jiraPage, jiraListPending, jiraListError, deskHelpers);
+    return renderJiraRows(jiraListResult, jiraPage, jiraListPending, jiraListError, deskHelpers, jiraOpenKey);
 }
 
 function renderJiraInbox() {
-    if (!jiraOpenKey) return renderJiraDesk({...deskState(), draft: jiraDraft,
+    const queue = renderJiraDesk({...deskState(), draft: jiraDraft,
         options: jiraCatalog, optionStatus: jiraOptionStatus,
         assistanceEnabled: hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE"),
         emailSettingsLabel: hasPermission(currentUser, "JIRA_READ") ? emailMessage("title") : ""
     }, jiraRows(), deskHelpers);
+    if (!jiraOpenKey) return `<div class="board desk-board jira-board">
+        ${queue}
+        <section class="detail desk-detail jira-empty-case" aria-label="${esc(jiraMessage("caseLabel"))}">
+            <div class="empty">${icon("inbox")}<p>برای دیدن پرونده، یک تیکت را از فهرست انتخاب کنید.</p></div>
+        </section>
+    </div>`;
     const ticket = deskTickets().find(t => t.key === jiraOpenKey);
     const preview = jiraFeaturePreview?.key === jiraOpenKey ? jiraFeaturePreview.issue : null;
     const issue = jiraListSource.issues.find(row => row.key === jiraOpenKey) ?? preview;
@@ -457,9 +477,13 @@ function renderJiraInbox() {
         ${result ? `<section id="desk-tab-content">${renderJiraReview(result, esc, reviewMessage)}</section>` : ""}
         ${!eligible ? `<p>${esc(jiraMessage("noCase"))}</p>` : ""}
     </div>`;
-    return '<button type="button" class="secondary jira-back" data-back-to-queue>' + esc(jiraMessage("backToList")) + '</button>'
-        + '<section class="detail" id="detail" aria-label="' + esc(jiraMessage("caseLabel")) + '">'
-        + (ticket ? renderTicket(ticket, detailTab, deskHelpers) : fallback) + '</section>';
+    return `<div class="board desk-board jira-board desk-show-detail">
+        ${queue}
+        <section class="detail desk-detail" aria-label="${esc(jiraMessage("caseLabel"))}">
+            <button type="button" class="secondary jira-back" data-back-to-queue>${esc(jiraMessage("backToList"))}</button>
+            <div id="detail">${ticket ? renderTicket(ticket, detailTab, deskHelpers) : fallback}</div>
+        </section>
+    </div>`;
 }
 
 async function loadJiraFeaturePreview(key) {
@@ -620,17 +644,16 @@ function renderOpenTicket() {
 
 function render() {
     const y = window.scrollY;
-    const queue = $("#rows");
+    const queue = state.jiraDesk ? $(".jira-board .desk-queue") : $("#rows");
     if (queue?.clientHeight) queueScroll = queue.scrollTop;
     const focused = document.activeElement;
-    const attribute = ["data-ticket", "data-filter", "data-queue", "data-nav", "data-tab", "data-action"]
+    const attribute = ["data-ticket", "data-jira-open", "data-filter", "data-queue", "data-nav", "data-tab", "data-action"]
         .find(name => focused?.hasAttribute(name));
     if (view === "inbox") {
         if (!state.jiraDesk) ensureSelection();
         else selected = deskTickets().find(ticket => ticket.key === jiraOpenKey)?.id;
     }
-    $("#menu-toggle").setAttribute("aria-expanded", menuOpen);
-    $("#app-nav").dataset.open = menuOpen;
+    syncSidebar();
     const views = visibleViews();
     document.querySelectorAll("#app-nav [data-nav]").forEach(button => {
         button.hidden = !views.includes(button.dataset.nav);
@@ -640,8 +663,10 @@ function render() {
         else button.removeAttribute("aria-current");
     });
     syncNavGroups($("#app-nav"));
+    $("#workspace-main").dataset.view = view;
     $(".workspace-inner").innerHTML = header() + content[view]();
-    if ($("#rows")) $("#rows").scrollTop = queueScroll;
+    const renderedQueue = state.jiraDesk ? $(".jira-board .desk-queue") : $("#rows");
+    if (renderedQueue) renderedQueue.scrollTop = queueScroll;
     if (attribute && !$("#modal").open) {
         $("#app").querySelector("[" + attribute + '="' + CSS.escape(focused.getAttribute(attribute)) + '"]')
             ?.focus({preventScroll: true});
@@ -697,11 +722,10 @@ async function applyRoute() {
         }
     }
     render();
-    if (view === "inbox" && state.jiraDesk && !jiraOpenKey) {
-        void loadJiraList();
+    if (view === "inbox" && state.jiraDesk) {
+        if (!jiraOpenKey || !jiraListRevision) void loadJiraList();
         void loadJiraOptions();
-    } else if (view === "inbox" && state.jiraDesk && !selected && deskHelpers.canReviewJira) {
-        void loadJiraFeaturePreview(jiraOpenKey);
+        if (jiraOpenKey && !selected && deskHelpers.canReviewJira) void loadJiraFeaturePreview(jiraOpenKey);
     }
     if (view === "settings" || view === "inbox" && canPublishJiraLogs(currentUser) && !jiraStatus.data) {
         await updateJiraStatus();
@@ -854,9 +878,9 @@ function resolveModal(t) {
 document.addEventListener('click', async e => {
     try {
         if (e.target.closest("#menu-toggle")) {
-            menuOpen = !menuOpen;
-            $("#menu-toggle").setAttribute("aria-expanded", menuOpen);
-            $("#app-nav").dataset.open = menuOpen;
+            if (compactSidebar.matches) menuOpen = !menuOpen;
+            else sidebarCollapsed = !sidebarCollapsed;
+            syncSidebar();
             return;
         }
         const openKey = e.target.closest("[data-open-key]");
@@ -903,8 +927,10 @@ document.addEventListener('click', async e => {
             return applyFilters();
         }
         if (e.target.closest("[data-back-to-queue]")) {
+            const previousKey = jiraOpenKey;
             await go("inbox");
-            $("#rows .selected")?.focus();
+            const previousRow = previousKey && $('[data-jira-open="' + CSS.escape(previousKey) + '"]');
+            (previousRow || $("#rows .selected") || $("#queue-title"))?.focus();
             return;
         }
         const queue = e.target.closest("[data-queue]");

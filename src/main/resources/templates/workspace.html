@@ -1,17 +1,14 @@
 <!doctype html>
 <html lang="fa" dir="rtl" xmlns:th="http://www.thymeleaf.org">
 <head th:replace="~{fragments :: head('ردپا | میز کار پشتیبانی')}"></head>
-<body>
+<body class="radpa-workspace">
 <div id="app">
     <div class="shell" hidden>
-        <aside class="sidebar">
+        <aside class="sidebar" id="workspace-sidebar">
             <div class="brand">
                 <img class="radpa-brand-logo" th:src="@{/assets/radpa-app-icon.svg}" alt="">
-                <div><div class="brand-name">ردپا</div><div class="brand-sub">دستیار پشتیبانی ریتون</div></div>
+                <span class="brand-name">ردپا</span>
             </div>
-            <button id="menu-toggle" class="secondary menu-toggle" type="button" aria-controls="app-nav" aria-expanded="false">
-                <span data-icon="menu" aria-hidden="true"></span> منو
-            </button>
             <nav class="nav" id="app-nav" aria-label="بخش‌های برنامه" data-open="false">
                 <div class="nav-group" role="group" aria-label="میز کار">
                     <p>میز کار</p>
@@ -35,6 +32,9 @@
                 <img th:replace="~{fragments :: logo('riton')}">
             </div>
         </aside>
+        <button id="menu-toggle" class="secondary menu-toggle" type="button" aria-controls="workspace-sidebar" aria-expanded="false" aria-label="باز کردن نوار کناری">
+            <span data-icon="menu" aria-hidden="true"></span>
+        </button>
         <main class="workspace" id="workspace-main"><div class="workspace-inner"></div></main>
     </div>
 </div>
