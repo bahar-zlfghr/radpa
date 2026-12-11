@@ -27,7 +27,16 @@ class FailureRates(unittest.TestCase):
             rate.scan(args, db)
         creates = [call for call in api.call_args_list if call.args[0].endswith("/issue")]
         self.assertEqual(len(creates), 1)
-        self.assertIn("broken", creates[0].args[1]["fields"]["summary"])
+        fields = creates[0].args[1]["fields"]
+        self.assertIn("broken", fields["summary"])
+        href = fields["description"]["content"][-1]["content"][0]["marks"][0]["attrs"]["href"]
+        from urllib.parse import urlsplit, parse_qs
+        from json import loads
+        state = loads(parse_qs(urlsplit(href).query)["p"][0])
+        self.assertIn('service.name == "broken"', state["query"]["esql"])
+        self.assertIn('transaction.name == "GET"', state["query"]["esql"])
+        self.assertEqual(datetime.fromisoformat(state["timeRange"]["to"]).timestamp() -
+                         datetime.fromisoformat(state["timeRange"]["from"]).timestamp(), 900)
 
     def test_preview_makes_no_jira_call(self):
         db = sqlite3.connect(":memory:")
