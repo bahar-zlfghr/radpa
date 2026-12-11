@@ -881,7 +881,7 @@ dialog[open] { animation: pop-in .26s var(--spring); }
 .access-page .role-card { background: var(--surface); }
 .access-page .role-card-protected { background: var(--surface-2); }
 .access-page .role-card-title code { overflow-wrap: anywhere; }
-.access-page .icon-button { min-width: 36px; width: 36px; min-height: 36px; height: 36px; border-radius: 8px; }
+.access-page .icon-button { display: grid; place-items: center; padding: 0; min-width: 36px; width: 36px; min-height: 36px; height: 36px; border-radius: 8px; }
 .workspace[data-view="knowledge"] .knowledge-grid { grid-template-columns: minmax(0, 1fr); }
 .workspace[data-view="knowledge"] .knowledge-grid > .panel { margin: 0; }
 .workspace[data-view="evaluation"] .stats { gap: 8px; }
