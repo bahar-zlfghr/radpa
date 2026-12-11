@@ -14,3 +14,7 @@
 
 /radpa.sqlite*
 /config/application.properties
+
+# Python bytecode created by the demo workers
+__pycache__/
+*.pyc

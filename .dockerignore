@@ -8,3 +8,6 @@ target
 *.log
 *.sqlite
 *.sqlite-*
+**/__pycache__
+**/*.pyc
+AGENTS.md.local
