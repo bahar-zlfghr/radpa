@@ -14,26 +14,33 @@
                     <button th:replace="~{fragments :: nav('dashboard','home','خانه')}"></button>
                     <button type="button" data-spot-open aria-keyshortcuts="Control+k"><span data-icon="search" aria-hidden="true"></span><span>جست‌وجو</span></button>
                 </div>
-                <div class="nav-group" role="group" aria-label="صندوق کار" data-queue-nav>
-                    <p>صندوق کار</p>
-                    <button type="button" data-nav="inbox" data-nav-filter="attention"><span data-icon="inbox" aria-hidden="true"></span><span>درخواست‌ها</span></button>
-                    <button type="button" data-nav="inbox" data-nav-filter="handling"><span data-icon="activity" aria-hidden="true"></span><span>در حال رسیدگی</span></button>
-                    <button type="button" data-nav="inbox" data-nav-filter="waiting"><span data-icon="clock" aria-hidden="true"></span><span>منتظر پاسخ</span></button>
-                    <button type="button" data-nav="inbox" data-nav-filter="all"><span data-icon="list" aria-hidden="true"></span><span>همهٔ درخواست‌ها</span></button>
-                </div>
-                <div class="nav-group" role="group" aria-label="میز کار من" data-feature-group="personal">
-                    <p>میز کار من</p>
-                </div>
-                <div class="nav-group" role="group" aria-label="سازمان">
-                    <p>سازمان</p>
-                    <button th:replace="~{fragments :: nav('knowledge','book','دانش پشتیبانی')}"></button>
-                    <button th:replace="~{fragments :: nav('evaluation','activity','ارزیابی')}"></button>
-                </div>
-                <div class="nav-group" role="group" aria-label="مدیریت" data-feature-group="admin">
-                    <p>مدیریت</p>
-                    <button th:replace="~{fragments :: nav('settings','settings','تنظیمات')}"></button>
-                    <button th:replace="~{fragments :: nav('users','users','مدیریت کاربران')}"></button>
-                </div>
+                <details class="nav-group" data-nav-section open>
+                    <summary>صندوق کار</summary>
+                    <div class="nav-items">
+                        <button type="button" data-nav="inbox" data-nav-filter="attention"><span data-icon="inbox" aria-hidden="true"></span><span>درخواست‌ها</span></button>
+                        <button type="button" data-nav="inbox" data-nav-filter="handling"><span data-icon="activity" aria-hidden="true"></span><span>در حال رسیدگی</span></button>
+                        <button type="button" data-nav="inbox" data-nav-filter="waiting"><span data-icon="clock" aria-hidden="true"></span><span>منتظر پاسخ</span></button>
+                        <button type="button" data-nav="inbox" data-nav-filter="all"><span data-icon="list" aria-hidden="true"></span><span>همهٔ درخواست‌ها</span></button>
+                    </div>
+                </details>
+                <details class="nav-group" data-nav-section data-feature-group="personal">
+                    <summary>میز کار من</summary>
+                    <div class="nav-items"></div>
+                </details>
+                <details class="nav-group" data-nav-section>
+                    <summary>سازمان</summary>
+                    <div class="nav-items">
+                        <button th:replace="~{fragments :: nav('knowledge','book','دانش پشتیبانی')}"></button>
+                        <button th:replace="~{fragments :: nav('evaluation','activity','ارزیابی')}"></button>
+                    </div>
+                </details>
+                <details class="nav-group" data-nav-section data-feature-group="admin">
+                    <summary>مدیریت</summary>
+                    <div class="nav-items">
+                        <button th:replace="~{fragments :: nav('settings','settings','تنظیمات')}"></button>
+                        <button th:replace="~{fragments :: nav('users','users','مدیریت کاربران')}"></button>
+                    </div>
+                </details>
             </nav>
             <div class="side-bottom">
                 <div id="build-info" class="build-info" aria-label="نسخهٔ برنامه"></div>

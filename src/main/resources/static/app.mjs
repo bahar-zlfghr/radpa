@@ -719,14 +719,24 @@ function render() {
     }
     syncSidebar();
     const views = visibleViews();
-    document.querySelectorAll("#app-nav [data-nav]").forEach(button => {
+    const nav = $("#app-nav");
+    const previousLink = nav.querySelector('[aria-current="page"]');
+    let activeLink;
+    nav.querySelectorAll("[data-nav]").forEach(button => {
         button.hidden = !views.includes(button.dataset.nav);
         const active = button.dataset.nav === view && (!button.dataset.navFilter || button.dataset.navFilter === filter);
         button.classList.toggle("active", active);
-        if (active) button.setAttribute("aria-current", "page");
+        if (active) {
+            button.setAttribute("aria-current", "page");
+            activeLink = button;
+        }
         else button.removeAttribute("aria-current");
     });
-    syncNavGroups($("#app-nav"));
+    syncNavGroups(nav);
+    if (activeLink && activeLink !== previousLink) {
+        const section = activeLink.closest("[data-nav-section]");
+        if (section) section.open = true;
+    }
     $("#workspace-main").dataset.view = view;
     $(".workspace-inner").innerHTML = header() + content[view]();
     const renderedQueue = state.jiraDesk ? $(".jira-board .desk-queue") : $("#rows");
