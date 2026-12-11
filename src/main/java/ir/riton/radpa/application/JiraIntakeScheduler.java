@@ -92,7 +92,7 @@ public class JiraIntakeScheduler {
   }
 
   private void publishLogIfPending(JiraIntakeReader.IntakeIssue issue) {
-    if (!logAutomatic || issue.closed() || !"service_desk".equals(issue.projectType())
+    if (!logAutomatic || issue.closed() || !("service_desk".equals(issue.projectType()) || "software".equals(issue.projectType()) && logComments.softwareIssue(issue.summary().key()))
         || !logComments.configuredFor(readerUrl) || !JiraInternalComment.hasCorrelationId(issue.description())
         || !service.jiraLogPending(issue.id())) return;
     try {

@@ -27,6 +27,8 @@ services:
       RADPA_JIRA_JQL: ${RADPA_JIRA_JQL:?Set a Jira JQL that limits the project and issue scope}
       RADPA_JIRA_USERNAME: ${RADPA_JIRA_USERNAME:-${JIRA_EMAIL:-}}
       JIRA_API_TOKEN: ${JIRA_API_TOKEN:?Set the Jira API token or personal access token}
+      RADPA_SOFTWARE_PROJECT: ${RADPA_SOFTWARE_PROJECT:-}
+      RADPA_SOFTWARE_COMMENT_ROLE: ${RADPA_SOFTWARE_COMMENT_ROLE:-Administrator}
       RADPA_JSM_URL: ${RADPA_JSM_URL:-}
       JIRA_EMAIL: ${JIRA_EMAIL:-}
       RADPA_JIRA_INTAKE_ENABLED: ${RADPA_JIRA_INTAKE_ENABLED:-false}

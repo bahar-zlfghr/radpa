@@ -43,6 +43,15 @@ public final class JiraInternalComment implements JiraGateway {
   private final ErrorLogSearch logs;
   private final String baseUrl;
 
+  @Value("${RADPA_SOFTWARE_PROJECT:}")
+  private String softwareProject;
+  @Value("${RADPA_SOFTWARE_COMMENT_ROLE:Administrator}")
+  private String softwareRole;
+
+  public boolean softwareIssue(String key) {
+    return softwareProject != null && !softwareProject.isBlank() && key.startsWith(softwareProject + "-");
+  }
+
   public JiraInternalComment(@Value("${radpa.jira.servicedesk-url}") String url,
       @Value("${radpa.jira.email}") String username, @Value("${radpa.jira.api-token}") String token,
       ErrorLogSearch logs) {
@@ -80,6 +89,18 @@ public final class JiraInternalComment implements JiraGateway {
   public JiraTicket read(String key, String expectedIssueId) {
     requireConfigured();
     try {
+      if (softwareIssue(key)) {
+        var issue = jira.get().uri("/rest/api/2/issue/{key}?fields=description,status,project", key)
+            .retrieve().body(JsonNode.class);
+        if (issue == null || !key.equals(issue.path("key").asText())
+            || !"software".equals(issue.at("/fields/project/projectTypeKey").asText())
+            || expectedIssueId != null && !expectedIssueId.equals(issue.path("id").asText()))
+          throw upstreamFailure("هویت تیکت نرم‌افزاری تأیید نشد.");
+        String text = issue.at("/fields/description").asText("");
+        return new JiraTicket(key, single(REQUEST_ID, text, "Request ID"), single(TRACE_ID, text, "Trace ID"),
+            single(SERVICE, text, "service"), single(ENVIRONMENT, text, "environment"), timestamp(text),
+            issue.at("/fields/status/name").asText(), null, text);
+      }
       var request = jira.get().uri(REQUEST, key).retrieve().body(JsonNode.class);
       if (request == null || !key.equals(request.path("issueKey").asText())
           || expectedIssueId != null && !expectedIssueId.equals(request.path("issueId").asText())) {
@@ -140,6 +161,19 @@ public final class JiraInternalComment implements JiraGateway {
     int start = 0;
     try {
       for (int page = 0; page < 20; page++) {
+        if (softwareIssue(key)) {
+          var result = jira.get().uri("/rest/api/2/issue/{key}/comment?startAt={start}&maxResults=50", key, start)
+              .retrieve().body(JsonNode.class);
+          if (result == null || !result.path("comments").isArray() || !result.path("total").isInt()) break;
+          for (var c : result.path("comments")) {
+            if (restricted(c) && c.path("body").asText().startsWith(marker + "\n"))
+              return Optional.of(new PublishedComment(c.path("id").asText(), c.path("body").asText(), true));
+          }
+          start += result.path("comments").size();
+          if (start >= result.path("total").asInt()) return Optional.empty();
+          if (result.path("comments").isEmpty()) break;
+          continue;
+        }
         var result = jira.get().uri(REQUEST + "/comment?internal=true&public=false&start={start}&limit=50", key, start)
             .retrieve().body(JsonNode.class);
         if (result == null || !result.path("values").isArray()) break;
@@ -165,6 +199,15 @@ public final class JiraInternalComment implements JiraGateway {
   public PublishedComment addInternalEvidence(String key, String serviceDeskId, String body,
       String filename, byte[] attachment) {
     requireConfigured();
+    if (softwareIssue(key)) {
+      String comment = body.replace("پیش‌تحلیل، تریس‌ها و متریک‌ها در پیوست JSON هستند.", "");
+      var posted = jira.post().uri("/rest/api/2/issue/{key}/comment", key)
+          .body(Map.of("body", comment, "visibility", Map.of("type", "role", "value", softwareRole)))
+          .retrieve().body(JsonNode.class);
+      if (posted == null || !restricted(posted) || !posted.path("id").asText().matches("[0-9]+"))
+        throw upstreamFailure("سطح دسترسی کامنت Jira تأیید نشد.");
+      return new PublishedComment(posted.path("id").asText(), comment, false);
+    }
     if (serviceDeskId == null || !serviceDeskId.matches("[0-9]{1,20}")) {
       throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
           "شناسهٔ پورتال سرویس Jira برای پیوست شواهد برنگشت.");
@@ -307,6 +350,11 @@ public final class JiraInternalComment implements JiraGateway {
 
   private static boolean isInternal(JsonNode comment) {
     return comment.path("public").isBoolean() && !comment.path("public").asBoolean();
+  }
+
+  private boolean restricted(JsonNode comment) {
+    return "role".equals(comment.at("/visibility/type").asText())
+        && softwareRole.equals(comment.at("/visibility/value").asText());
   }
 
   private void requireConfigured() {
