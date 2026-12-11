@@ -60,7 +60,7 @@ comment limit, or attachment limit. The default eligible Jira statuses are
 
 ### Jira Software demo and service failure alerts
 
-Run `python3 scripts/run-jira-evidence-batch.py --issue RADPA-34 --preview` to analyze the issue and save the matched evidence to a private local JSON file. For a JSM request, use `--execute` to publish an internal note and attachment. The Software project does not support JSM internal notes.
+Run `python3 scripts/run-jira-evidence-batch.py --issue RADPA-34 --preview` to analyze the issue and save the matched evidence to a private local JSON file. For a JSM request, use `--execute` to publish an internal note and attachment. For a Software project, configure RADPA_SOFTWARE_PROJECT with its project key and RADPA_SOFTWARE_COMMENT_ROLE with a Jira project role. The same command posts matched logs as a role-restricted comment. Set RADPA_KIBANA_PUBLIC_URL to a browser-accessible Kibana URL for failure-alert links.
 
 Start the optional monitor with `docker compose -f compose.yaml -f compose.rate-monitor.yaml up -d rate-monitor`. Every minute it checks the last 15 minutes of APM transaction outcomes, grouped by service, operation and environment. At least 20 known outcomes and a failure fraction of 10% trigger a development Task in RADPA. Error-only logs cannot supply the denominator. The worker stores creation receipts in the rate-state volume. If a create response was lost, check Jira for the printed label before clearing a pending receipt. Stop with `docker compose -f compose.yaml -f compose.rate-monitor.yaml stop rate-monitor`.
 

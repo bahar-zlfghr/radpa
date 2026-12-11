@@ -20,7 +20,7 @@
 docker compose up --build -d
 ```
 
-این دستور Radpa، Elasticsearch، Kibana، APM Server و GitLab را بالا می‌آورد. هیچ لاگ، تریس، متریک یا خروجی CSV به Elasticsearch وارد نمی‌شود؛ Kibana تا زمانی که یک منبع واقعی داده ارسال کند خالی می‌ماند. Jira و Oracle در این Compose نیستند؛ Radpa برای Jira وب از تنظیمات `.env` استفاده می‌کند. پورت‌ها فقط روی loopback سیستم میزبان منتشر می‌شوند. این رمزها فقط برای اجرای محلی هستند؛ پیش از هر نوع انتشار باید تغییر کنند.
+این دستور Radpa، Elasticsearch، Kibana و APM Server را بالا می‌آورد. هیچ لاگ، تریس، متریک یا خروجی CSV به Elasticsearch وارد نمی‌شود؛ Kibana تا زمانی که یک منبع واقعی داده ارسال کند خالی می‌ماند. Jira و Oracle در این Compose نیستند؛ Radpa برای Jira وب از تنظیمات `.env` استفاده می‌کند. پورت‌ها فقط روی loopback سیستم میزبان منتشر می‌شوند. این رمزها فقط برای اجرای محلی هستند؛ پیش از هر نوع انتشار باید تغییر کنند.
 
 | سرویس | نشانی | ورود دمو |
 |---|---|---|
@@ -28,9 +28,8 @@ docker compose up --build -d
 | Elasticsearch | <http://127.0.0.1:9200> | بدون ورود در محیط محلی |
 | Kibana | <http://127.0.0.1:5601> | بدون ورود در محیط محلی |
 | APM Server intake | <http://127.0.0.1:8200> | ارسال آزمایشی به `/intake/v2/events` |
-| GitLab | <http://127.0.0.1:8929> | رمز اولیه را از volume کانتینر بگیرید |
 
-چهار حساب دمو با چهار نقش اولیه ساخته می‌شود: `sysadmin` / `sysadmin-demo-only` برای مدیر سیستم، `operator` / `operator-demo-only` برای اپراتور، `reviewer` / `reviewer-demo-only` برای بازبین دانش، و `publisher` / `publisher-demo-only` برای ناشر Jira. مدیر می‌تواند نقش‌های بیشتری با ترکیب دلخواه مجوزهای شناخته‌شده بسازد و به هر کاربر چند نقش بدهد. این کاربران نمونه فقط در دیتابیس خالی ساخته می‌شوند؛ تغییر متغیر رمز، رمز حساب موجود را عوض نمی‌کند. در صفحهٔ GitLab، رمز اولیهٔ مدیر را بلافاصله پس از نصب با `docker compose exec gitlab grep 'Password:' /etc/gitlab/initial_root_password` بخوانید؛ GitLab فایل رمز اولیه را پس از نخستین راه‌اندازی مجددی که از ۲۴ ساعت گذشته باشد حذف می‌کند. داده‌ها در volumeهای Docker نگه‌داری می‌شوند. `docker compose down` سرویس‌ها را متوقف می‌کند و داده‌ها را نگه می‌دارد؛ `docker compose down -v` volumeها و داده‌ها را حذف می‌کند.
+چهار حساب دمو با چهار نقش اولیه ساخته می‌شود: `sysadmin` / `sysadmin-demo-only` برای مدیر سیستم، `operator` / `operator-demo-only` برای اپراتور، `reviewer` / `reviewer-demo-only` برای بازبین دانش، و `publisher` / `publisher-demo-only` برای ناشر Jira. مدیر می‌تواند نقش‌های بیشتری با ترکیب دلخواه مجوزهای شناخته‌شده بسازد و به هر کاربر چند نقش بدهد. این کاربران نمونه فقط در دیتابیس خالی ساخته می‌شوند؛ تغییر متغیر رمز، رمز حساب موجود را عوض نمی‌کند. داده‌ها در volumeهای Docker نگه‌داری می‌شوند. `docker compose down` سرویس‌ها را متوقف می‌کند و داده‌ها را نگه می‌دارد؛ `docker compose down -v` volumeها و داده‌ها را حذف می‌کند.
 
 برای اجرای smoke test محلی، پس از بالا آمدن سرویس‌ها `./scripts/smoke-test.sh` را اجرا کنید. چک‌لیست دستی نقش‌ها و جریان Jira/Kibana در [راهنمای تستر](TESTING.md) است.
 
@@ -147,3 +146,5 @@ Open **پیشنهادها و تنظیمات ردپا** from the dashboard or Jir
 Open **نتیجهٔ تیکت‌های بسته‌شده** for owned and unassigned closure checklists. Owned pending forms appear automatically when no other modal is open. Drafts survive closing the form and reloading; submissions save a draft before any remote operation. Unknown causes may remain empty. Final human results become retrievable knowledge pending review, and explicit submission publishes a structured internal comment on the matching closed JSM request. This is the only closed/human-owned write exception; it does not permit automatic comments during human handling. Reviewers can version checklist items; old forms retain their original definitions. Reopening retains earlier answers and a subsequent observed closure gets a new cycle. Initially imported closed history does not generate a backlog of popups.
 
 See [the workflow and acceptance guide](JIRA_WORKFLOWS.md) for the routes, deployment requirements and remaining environment validation. Every new automatic writer is disabled in shipped configuration. Use a separate database per Jira site; no live Jira, SMTP, AI or Elastic endpoint is required to run the automated tests.
+
+بررسی کد مخزن GitLab از روی شواهد تیکت، پیشنهاد توسعهٔ آینده است. [طرح اتصال GitLab](GITLAB_MCP_SETUP.md)
