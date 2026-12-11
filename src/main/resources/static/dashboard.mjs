@@ -51,9 +51,9 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
       ${homeHero(actionable, {esc, fa, icon, reminders, greeting})}
     <div class="dashboard-grid">
       <section class="dash-card" aria-labelledby="attention-title">
-        <header><div><h2 id="attention-title">درخواست‌های نیازمند اقدام</h2><p>درخواست‌های فوری در اولویت‌اند.</p></div>
-          <button type="button" class="dash-text-button" data-queue="attention">دیدن صف ${icon("arrow")}</button></header>
-        ${actionable.length ? `<ul class="dashboard-list">${actionable.slice(0, 5).map(ticket => `
+        <header><h2 id="attention-title">نیازمند توجه</h2>
+          <button type="button" class="dash-text-button" data-queue="attention">${fa(actionable.length)} پرونده ${icon("arrow")}</button></header>
+        ${actionable.length ? `<ul class="dashboard-list">${actionable.slice(0, 3).map(ticket => `
           <li><button type="button" data-ticket="${esc(ticket.id)}">
             <span class="dash-row-icon">${icon(ticket.urgent ? "alert" : "inbox")}</span>
             <span class="dash-row-text"><strong>${esc(ticketTitle(ticket))}</strong>
@@ -70,6 +70,8 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
           : '<p class="empty">یادآور بازی ندارید.</p>'}
       </section>` : ""}
     </div>
+    <details class="home-queue-summary">
+      <summary>وضعیت صف‌ها</summary>
     <section class="dashboard-metrics" aria-label="خلاصهٔ درخواست‌ها">
       ${queues.map(([key, label, symbol, tone]) => `
         <button type="button" class="dashboard-metric" data-queue="${key}">
@@ -87,7 +89,8 @@ export function renderDashboard(tickets, { esc, fa, badge, icon, identity, knowl
             <span class="flow-track"><span class="${tone}" style="width:${tickets.length ? (counts[key] / tickets.length * 100).toFixed(2) : 0}%"></span></span>
           </button>`).join("")}
       </section>
-      ${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') || hasPermission(identity, 'SETTINGS_MANAGE') ? `<section class="panel"><div class="row-meta"><div><h2>مدیریت سامانه</h2><p>امکانات مدیریت بر اساس مجوزهای حساب فعلی نمایش داده می‌شوند.</p></div><div class="actions">${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') ? `<button type="button" class="secondary" data-nav="users">مدیریت دسترسی ${icon("arrow")}</button>` : ""}${hasPermission(identity, 'SETTINGS_MANAGE') ? `<button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button>` : ""}<button type="button" class="secondary" data-nav="system">وضعیت سیستم ${icon("arrow")}</button></div></div></section>` : ""}`;
+      ${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') || hasPermission(identity, 'SETTINGS_MANAGE') ? `<section class="panel"><div class="row-meta"><h2>مدیریت سامانه</h2><div class="actions">${hasPermission(identity, 'USERS_MANAGE') || hasPermission(identity, 'ROLES_MANAGE') ? `<button type="button" class="secondary" data-nav="users">مدیریت دسترسی ${icon("arrow")}</button>` : ""}${hasPermission(identity, 'SETTINGS_MANAGE') ? `<button type="button" class="secondary" data-nav="settings">تنظیمات سامانه ${icon("arrow")}</button>` : ""}<button type="button" class="secondary" data-nav="system">وضعیت سیستم ${icon("arrow")}</button></div></div></section>` : ""}
+    </details>`;
 }
 
 // Home hero: one sentence on what is waiting, a quiet search and four shortcuts.
@@ -104,15 +107,15 @@ function homeHero(actionable, { esc, fa, icon, reminders, greeting }) {
     <section class="home-hero" aria-labelledby="home-title">
       <p class="home-date">${esc(greeting)}</p>
       <h2 id="home-title">${actionable.length ? `${fa(actionable.length)} درخواست در انتظار اقدام شماست` : "درخواستی منتظر اقدام شما نیست"}</h2>
-      <p class="home-sub">${parts.length ? parts.join("، ") : "همه‌چیز مرتب است؛ وضعیت بقیهٔ درخواست‌ها پایین صفحه است."}</p>
+      ${parts.length ? `<p class="home-sub">${parts.join("، ")}</p>` : ""}
       <button class="home-search" type="button" data-spot-open aria-keyshortcuts="Control+k">
         ${icon("search")}<span>جست‌وجو در پرونده‌ها، دانش و یادداشت‌ها…</span><kbd>Ctrl K</kbd>
       </button>
       <nav class="home-shortcuts" aria-label="دسترسی سریع">
-        ${shortcut('data-cop-open', "spark", "دستیار", "Ctrl J")}
-        ${shortcut('data-nav="saved"', "bookmark", "ذخیره‌شده‌ها", "درخواست‌های دم دست")}
-        ${shortcut('data-nav="reminders"', "bell", "یادآورها", reminders.today ? `${fa(reminders.today)} مورد امروز` : "پیگیری‌ها")}
         ${shortcut('data-nav="notes"', "note", "یادداشت‌ها", "نکته‌های شما")}
+        ${shortcut('data-nav="reminders"', "bell", "یادآورها", reminders.today ? `${fa(reminders.today)} مورد امروز` : "پیگیری‌ها")}
+        ${shortcut('data-nav="saved"', "bookmark", "ذخیره‌شده‌ها", "درخواست‌های دم دست")}
+        ${shortcut('data-cop-open', "spark", "دستیار", "Ctrl J")}
       </nav>
     </section>`;
 }

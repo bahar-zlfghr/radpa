@@ -6,20 +6,28 @@
     <div class="shell" hidden>
         <aside class="sidebar" id="workspace-sidebar">
             <div class="brand">
-                <img class="radpa-brand-logo" th:src="@{/assets/radpa-app-icon.svg}" alt="">
+                <img class="radpa-brand-logo" th:src="@{/assets/radpa-bplus-logo.png}" alt="">
                 <span class="brand-name">ردپا</span>
             </div>
             <nav class="nav" id="app-nav" aria-label="بخش‌های برنامه" data-open="false">
                 <div class="nav-group" role="group" aria-label="میز کار">
-                    <p>میز کار</p>
                     <button th:replace="~{fragments :: nav('dashboard','home','خانه')}"></button>
+                    <button type="button" data-spot-open aria-keyshortcuts="Control+k"><span data-icon="search" aria-hidden="true"></span><span>جست‌وجو</span></button>
+                </div>
+                <div class="nav-group" role="group" aria-label="صندوق کار" data-queue-nav>
+                    <p>صندوق کار</p>
                     <button type="button" data-nav="inbox" data-nav-filter="attention"><span data-icon="inbox" aria-hidden="true"></span><span>درخواست‌ها</span></button>
+                    <button type="button" data-nav="inbox" data-nav-filter="handling"><span data-icon="activity" aria-hidden="true"></span><span>در حال رسیدگی</span></button>
+                    <button type="button" data-nav="inbox" data-nav-filter="waiting"><span data-icon="clock" aria-hidden="true"></span><span>منتظر پاسخ</span></button>
                     <button type="button" data-nav="inbox" data-nav-filter="all"><span data-icon="list" aria-hidden="true"></span><span>همهٔ درخواست‌ها</span></button>
-                    <button th:replace="~{fragments :: nav('knowledge','book','دانش پشتیبانی')}"></button>
-                    <button th:replace="~{fragments :: nav('evaluation','activity','ارزیابی')}"></button>
                 </div>
                 <div class="nav-group" role="group" aria-label="میز کار من" data-feature-group="personal">
                     <p>میز کار من</p>
+                </div>
+                <div class="nav-group" role="group" aria-label="سازمان">
+                    <p>سازمان</p>
+                    <button th:replace="~{fragments :: nav('knowledge','book','دانش پشتیبانی')}"></button>
+                    <button th:replace="~{fragments :: nav('evaluation','activity','ارزیابی')}"></button>
                 </div>
                 <div class="nav-group" role="group" aria-label="مدیریت" data-feature-group="admin">
                     <p>مدیریت</p>
@@ -33,15 +41,15 @@
             </div>
         </aside>
         <button id="menu-toggle" class="secondary menu-toggle" type="button" aria-controls="workspace-sidebar" aria-expanded="false" aria-label="باز کردن نوار کناری">
-            <span data-icon="menu" aria-hidden="true"></span>
+            <span data-icon="sidebar" aria-hidden="true"></span>
         </button>
         <main class="workspace" id="workspace-main"><div class="workspace-inner"></div></main>
         <button id="cop-fab" class="cop-fab" type="button" data-cop-open aria-label="دستیار ردپا" aria-keyshortcuts="Control+j" aria-expanded="false" aria-controls="cop" title="دستیار ردپا · Ctrl J">
-            <img th:src="@{/assets/radpa-mark.svg}" alt="">
+            <img th:src="@{/assets/radpa-bplus-logo.png}" alt="">
         </button>
         <section id="cop" class="cop" role="dialog" aria-labelledby="cop-title" hidden>
             <header class="cop-head">
-                <span class="cop-brand" aria-hidden="true"><img th:src="@{/assets/radpa-mark.svg}" alt=""></span>
+                <span class="cop-brand" aria-hidden="true"><img th:src="@{/assets/radpa-bplus-logo.png}" alt=""></span>
                 <div class="cop-heading"><h2 id="cop-title">دستیار ردپا</h2><div class="cop-context"><span>فضای کاری شما</span><button type="button" data-cop-detach aria-label="گفت‌وگو بدون پرونده" hidden>×</button></div></div>
                 <button class="cop-icon" type="button" data-cop-new aria-label="گفت‌وگوی تازه" title="گفت‌وگوی تازه"><span data-icon="compose" aria-hidden="true"></span></button>
                 <button class="cop-icon" type="button" data-cop-close aria-label="بستن دستیار" title="بستن · Esc"><span data-icon="close" aria-hidden="true"></span></button>

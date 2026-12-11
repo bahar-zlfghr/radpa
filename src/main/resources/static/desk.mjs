@@ -9,6 +9,11 @@ export const filters = [
   ["handling", "در حال رسیدگی"],
   ["resolved", "پایان‌یافته"],
 ];
+export function queueTitle(filter) {
+  if (filter === "all") return "همهٔ درخواست‌ها";
+  if (filter === "attention") return "درخواست‌های نیازمند اقدام";
+  return filters.find(([id]) => id === filter)?.[1] ?? "درخواست‌ها";
+}
 const tabs = [
   ["overview", "شرح تیکت"],
   ["comments", "پاسخ‌ها"],
@@ -66,21 +71,22 @@ export function renderDesk(tickets, desk, helpers) {
     <div class="board desk-board${desk.mobileDetail ? " desk-show-detail" : ""}">
       <section class="ticket-list desk-queue" aria-labelledby="queue-title">
         <div class="list-head">
-          <div class="queue-heading"><h2 id="queue-title" tabindex="-1">صف تیکت‌ها</h2><span id="visible-count" aria-live="polite">${fa(visible.length)} تیکت</span></div>
+          <div class="queue-heading"><h2 id="queue-title" tabindex="-1">${queueTitle(desk.filter)}</h2><span id="visible-count" aria-live="polite">${fa(visible.length)} تیکت</span></div>
           <label class="sr-only" for="search">جست‌وجوی عنوان یا کلید تیکت</label>
           <div class="desk-search">
             <input id="search" class="search" type="search" placeholder="جست‌وجوی عنوان یا شمارهٔ تیکت" value="${esc(desk.query)}">
           </div>
-          <div class="queue-filters">
+          <details class="queue-filters queue-options">
+            <summary>فیلتر وضعیت</summary>
             <div class="filters" id="desk-filters" aria-label="فیلتر وضعیت">
               ${renderDeskFilters(tickets, desk.filter, fa)}
             </div>
-          </div>
+          </details>
         </div>
         <div id="rows">${renderRows(visible, desk, helpers)}</div>
       </section>
       <section class="detail desk-detail" id="detail" aria-label="پروندهٔ تیکت">
-        ${renderTicket(ticket, desk.detailTab, {...helpers, outsideFilter: ticket && !visible.includes(ticket)})}
+        ${renderTicket(desk.selected ? ticket : null, desk.detailTab, {...helpers, outsideFilter: ticket && !visible.includes(ticket)})}
       </section>
     </div>`;
 }
@@ -94,11 +100,14 @@ export function renderRows(tickets, desk, { esc, badge, date }) {
   return tickets.map(ticket => {
     const active = desk.selected === ticket.id;
     const origin = ticket.jira ? "Jira" : ticket.module === "نامشخص" ? "محلی" : ticket.module;
+    const phase = ticket.urgent ? "urgent" : dashboardQueue(ticket);
     return `
       <button type="button" class="ticket-row${active ? " selected" : ""}" data-ticket="${esc(ticket.id)}" aria-pressed="${active}">
-        <span class="row-meta"><span class="ticket-key">${esc(ticket.key)}</span><span class="row-source">${esc(origin)}</span></span>
-        <span class="row-title">${esc(ticketTitle(ticket))}</span>
-        <span class="row-meta">${badge(ticket)}${ticket.urgent ? '<span class="urgent">فوری</span>' : `<time>${date(ticket.createdAt)}</time>`}</span>
+        <span class="queue-dot" data-tone="${phase}" aria-hidden="true"></span>
+        <span class="queue-row-body"><span class="row-title">${esc(ticketTitle(ticket))}</span>
+          <span class="row-meta"><bdi class="ticket-key">${esc(ticket.key)}</bdi><span class="row-source">${esc(origin)}</span>${badge(ticket)}</span>
+        </span>
+        <time>${date(ticket.createdAt)}</time>
       </button>`;
   }).join("");
 }
@@ -148,8 +157,12 @@ export function deskWorkflow(ticket) {
     state: position === index ? "current" : position < index ? "passed" : "upcoming"}));
 }
 
+export function emptyCase(icon = () => "") {
+  return '<div class="case-placeholder"><span>' + icon("inbox") + '</span><h2>پرونده‌ای انتخاب نشده</h2><p>یک پرونده را از فهرست انتخاب کنید.</p></div>';
+}
+
 export function renderTicket(ticket, detailTab, helpers) {
-  if (!ticket) return '<div class="empty">برای دیدن جزئیات، یک تیکت از صف انتخاب کنید.</div>';
+  if (!ticket) return emptyCase(helpers.icon);
   const { esc, badge, now, fa, jiraDetail, jiraLogPanel, outsideFilter, busyTicket,
     canWriteTicket = true, canReviewJira = canWriteTicket } = helpers;
   const source = ticket.jira ? jiraDetail?.(ticket.id) : null;
