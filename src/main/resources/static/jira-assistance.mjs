@@ -3,11 +3,11 @@ export async function openJiraAssistance({api,esc,modal,toast,canReviewKnowledge
     const helpers={api,esc,modal,toast,canReviewKnowledge,issueKey};
     const [policy,proposals,training,connection]=await Promise.all([api("GET","/jira-assistance/settings"),api("GET","/jira-assistance/recurring"),api("GET","/jira-assistance/training"),api("GET","/jira-review/session")]);
     const modes=(name,value)=>`<select name="${name}"><option value="MANUAL"${value==="MANUAL"?" selected":""}>با تأیید پشتیبان</option><option value="AUTOMATIC"${value==="AUTOMATIC"?" selected":""}>خودکار</option></select>`;
-    modal("پیشنهادها و تنظیمات ردپا",`
+    modal("پیشنهادها و تنظیمات ردپا",`<div class="jira-editor">
       ${connection.connected?"<p>حساب کارشناس به جیرا متصل است.</p>":!connection.configured?"<p class=\"notice\">اتصال حساب کارشناس روی سرور تنظیم نشده است؛ تنظیمات و پیشنهادهای ذخیره‌شده قابل مشاهده‌اند.</p>":
         `<label class="field">کلید یک تیکت مجاز برای اتصال حساب<input data-connection-key dir="ltr" maxlength="80" value="${esc(issueKey||proposals[0]?.sources[0]?.key||"")}"></label>
         <button type="button" class="secondary" data-assistance-connect>اتصال حساب کارشناس به جیرا</button>`}
-      <fieldset><legend>پیشنهاد بهبود برای گزارش‌های پرتکرار</legend>
+      <details class="jira-editor-group" open><summary>تنظیم پیشنهادهای پرتکرار</summary><div>
         <p>گروه‌بندی، پیشنهاد بررسی است و علت مشترک را اثبات نمی‌کند. مقادیر اولیه قابل تغییرند.</p>
         <label class="field">روش ساخت تسک${modes("improvementMode",policy.improvementMode)}</label>
         <div class="form-grid"><label class="field">کلید پروژهٔ مقصد<input name="improvementProject" dir="ltr" maxlength="63" value="${esc(policy.improvementProject)}"></label>
@@ -15,14 +15,14 @@ export async function openJiraAssistance({api,esc,modal,toast,canReviewKnowledge
         <label class="field">حداقل تکرار<input name="minimumOccurrences" type="number" min="2" max="100" required value="${policy.minimumOccurrences}"></label>
         <label class="field">بازهٔ بررسی به روز<input name="windowDays" type="number" min="1" max="365" required value="${policy.windowDays}"></label>
         <label class="field">حد شباهت از ۰٫۵ تا ۱<input name="similarity" type="number" min="0.5" max="1" step="0.01" required value="${policy.similarity}"></label></div>
-      </fieldset>
-      <fieldset><legend>راهنمای آموزشی و IT Help</legend>
+      </div></details>
+      <details class="jira-editor-group" open><summary>راهنمای آموزشی و IT Help</summary><div>
         <label class="field">روش ارسال پیام${modes("trainingMode",policy.trainingMode)}</label>
         <label class="field">قالب پیام راهنما<textarea name="trainingTemplate" required rows="4" maxlength="3000">${esc(policy.trainingTemplate)}</textarea></label>
         <p>{guidance} با راهنمای مستند جایگزین می‌شود. گزارش تصمیم و شواهد همیشه داخلی است.</p>
         <label class="check"><input type="checkbox" name="trainingPublic"${policy.trainingPublic?" checked":""}>پیام راهنما علاوه بر کامنت داخلی برای مشتری هم ارسال شود</label>
-      </fieldset>
-      <section><h3>پیشنهادهای آموزشی مستند</h3>
+      </div></details>
+      <details class="jira-editor-group"><summary>پیشنهادهای آموزشی مستند</summary><div>
         <p>تشخیص فقط از قواعدی انجام می‌شود که بازبین دانش با شاهد واقعی تأیید کرده است؛ در نبود شاهد یا تعارض، پیام ارسال نمی‌شود.</p>
         <label class="field">کلید تیکت برای بررسی نیاز آموزشی<input name="trainingIssueKey" dir="ltr" value="${esc(issueKey)}" maxlength="80"></label>
         <button type="button" class="secondary" data-training-evaluate>بررسی نیاز آموزشی</button>
@@ -33,15 +33,15 @@ export async function openJiraAssistance({api,esc,modal,toast,canReviewKnowledge
           <button type="button" class="secondary" data-training-id="${esc(t.id)}" data-training-operation="dismiss">رد پیشنهاد</button>`:""}
           ${t.state==="POSTING"?`<label class="field">شناسه کامنت عمومی ثبت‌شده<input data-training-comment="${esc(t.id)}" inputmode="numeric" maxlength="20"></label>
           <button type="button" class="secondary" data-training-id="${esc(t.id)}" data-training-operation="reconcile">تطبیق ارسال نامعلوم بدون ارسال مجدد</button>`:""}</article>`).join("") || "<p>پیشنهاد آموزشی ثبت نشده است.</p>"}
-      </section>
-      <section><h3>پیشنهادهای پرتکرار</h3>
+      </div></details>
+      <details class="jira-editor-group"><summary>صف پیشنهادهای پرتکرار</summary><div>
         <button type="button" class="secondary" data-assistance-scan>جست‌وجوی گزارش‌های پرتکرار</button>
         <p data-assistance-result role="status">در حالت خودکار، جست‌وجو می‌تواند طبق تنظیمات ذخیره‌شده تسک بسازد.</p>
         ${proposals.map(p=>`<article class="comment"><h4>${esc(p.product)}</h4><p>منابع: ${p.sources.map(s=>`<bdi>${esc(s.key)}</bdi>`).join("، ")}</p>
           <p>${esc(jiraStatusLabel(p.state))} ${p.jiraKey?`· <bdi>${esc(p.jiraKey)}</bdi> · ثبت داخلی: ${p.internalRecorded?"انجام شد":"نیازمند پیگیری"} · روابط: ${p.linksRecorded?"انجام شد":"نیازمند پیگیری"}`:""}</p>
           ${p.state!=="DISMISSED"?`<button type="button" class="secondary" data-proposal="${esc(p.id)}" data-operation="approve">${p.jiraKey?"تطبیق و تکمیل ثبت‌ها":"تأیید یا پیگیری ساخت تسک"}</button>`:""}
           ${["NEW","REJECTED"].includes(p.state)?`<button type="button" class="secondary" data-proposal="${esc(p.id)}" data-operation="dismiss">رد پیشنهاد</button>`:""}</article>`).join("") || "<p>پیشنهادی ثبت نشده است.</p>"}
-      </section>`,async form=>{
+      </div></details></div>`,async form=>{
         await api("PUT","/jira-assistance/settings",{
             improvementMode:form.get("improvementMode"),trainingMode:form.get("trainingMode"),
             improvementProject:form.get("improvementProject").trim(),improvementType:form.get("improvementType").trim(),

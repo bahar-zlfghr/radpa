@@ -47,7 +47,30 @@ function tile(label, tone, value, hint) {
         + '<div><h3>' + label + "</h3><strong>" + value + "</strong><p>" + hint + "</p></div></article>";
 }
 
-export function systemView(data, {esc, fa, identity}) {
+function jiraConnection(config, {esc, icon, jiraStatus, intakeEnabled}) {
+    const status = jiraStatus.data ?? config?.value;
+    const error = jiraStatus.error || config?.error;
+    const verified = !error && Boolean(jiraStatus.verifiedAt && status?.reachable);
+    const tone = verified ? "good" : error ? "bad" : "neutral";
+    const message = jiraStatus.pending ? "در حال بررسی" : verified ? "متصل" : error ? "بررسی ناموفق" : status?.configured ? "آمادهٔ بررسی" : "تنظیم نشده";
+    return `<section class="connection-card" aria-labelledby="jira-connection-title">
+        <div class="connection-head"><span class="settings-link-icon">${icon("link")}</span>
+          <div><h2 id="jira-connection-title">اتصال Jira</h2><p>وضعیت اتصال و تنظیم‌های مربوط به دریافت و ثبت شواهد</p></div>
+          <span class="connection-state" data-tone="${tone}" role="status">${message}</span>
+        </div>
+        ${status ? `<dl class="connection-facts">
+          <div><dt>میز Jira</dt><dd>${intakeEnabled ? "فعال" : "غیرفعال"}</dd></div>
+          <div><dt>ثبت شواهد</dt><dd>${status.internalCommentsConfigured ? "پیکربندی شده" : "پیکربندی نشده"}</dd></div>
+          <div><dt>خلاصهٔ لاگ</dt><dd>${status.logAutomatic ? "خودکار" : "دستی"}</dd></div>
+        </dl>` : ""}
+        <div class="connection-footer">
+          ${error ? `<p class="form-error">${esc(error)}</p>` : verified ? '<p>خواندن آزمایشی از Jira موفق بود.</p>' : ''}
+          <button type="button" class="secondary" data-action="jira-status-check" ${jiraStatus.pending ? "disabled" : ""}>${jiraStatus.pending ? "در حال بررسی…" : "بررسی اتصال"}</button>
+        </div>
+    </section>`;
+}
+
+export function systemView(data, {esc, fa, icon, identity, jiraStatus = {}, intakeEnabled = false}) {
     if (!data) return '<section class="sys-loading" role="status"><span class="sys-spinner" aria-hidden="true"></span>در حال بررسی سرویس‌ها…</section>';
     const {health, version, ai, jira, roles, permissions, users, stability} = data;
     const ms = value => value == null ? "—" : fa(Math.round(value)) + " میلی‌ثانیه";
@@ -59,9 +82,6 @@ export function systemView(data, {esc, fa, identity}) {
         tile("پایداری پاسخ", stable ? "good" : stability.ok ? "warn" : "bad",
             fa(stability.ok) + " از " + fa(stability.total) + " درخواست موفق",
             "میانه " + ms(stability.median) + " · کندترین " + ms(stability.worst)),
-        jira ? tile("اتصال Jira", jira.value?.configured ? "good" : "warn",
-            jira.value?.configured ? "تنظیم شده" : jira.error ? "بررسی نشد" : "تنظیم نشده",
-            jira.value ? "ثبت شواهد: " + (jira.value.internalCommentsConfigured ? "آماده" : "ناقص") + " · خلاصهٔ لاگ: " + (jira.value.logAutomatic ? "خودکار" : "دستی") : esc(jira.error)) : "",
         ai ? tile("دستیار هوش مصنوعی", ai.value?.enabled && ai.value?.keyConfigured ? "good" : "warn",
             ai.value?.enabled ? (ai.value.keyConfigured ? "فعال" : "کلید تنظیم نشده") : ai.error ? "بررسی نشد" : "غیرفعال",
             ai.value ? (ai.value.jiraTriageConfigured ? "پیش‌نویس از سوابق Jira" : "فقط آماده‌سازی") : esc(ai.error)) : "",
@@ -91,6 +111,7 @@ export function systemView(data, {esc, fa, identity}) {
     return '<div class="sys-head"><p>آخرین بررسی ' + new Intl.DateTimeFormat("fa-IR", {hour: "2-digit", minute: "2-digit", second: "2-digit"}).format(new Date(data.checkedAt))
         + '</p><button type="button" class="secondary" data-system-refresh>بررسی دوباره</button></div>'
         + '<section class="sys-tiles" aria-label="وضعیت سرویس‌ها">' + tiles + "</section>"
+        + (jira ? jiraConnection(jira, {esc, icon, jiraStatus, intakeEnabled}) : "")
         + '<div class="sys-grid"><section class="panel"><h2>دسترسی‌های سیستم</h2><p>هر نقش به کدام بخش دسترسی دارد.</p>' + matrix + "</section>"
         + '<section class="panel"><div class="row-meta"><div><h2>کاربران</h2><p>' + fa(userList.length) + " حساب</p></div>"
         + (hasPermission(identity, "USERS_MANAGE") ? '<button type="button" class="secondary" data-nav="users">مدیریت کاربران</button>' : "") + "</div>" + people + "</section></div>";

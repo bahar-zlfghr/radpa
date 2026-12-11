@@ -2,18 +2,20 @@ import {jiraStatusLabel} from "./jira-status-labels.mjs";
 import {openJiraClosures,checkClosureNotice} from "./jira-closure.mjs";
 import {openJiraAssistance} from "./jira-assistance.mjs";
 import {fieldLabels, phases} from './labels.mjs';
-import {jiraSettingsView, jiraLogView, loadJiraStatus, publishJiraLog, jiraReviewConnectUrl, takeJiraReviewIntent} from "./jira.mjs";
-import {deskSelection, filterTickets, renderDesk, renderDeskFilters, renderJiraReview, renderRows, renderTicket} from "./desk.mjs";
+import {jiraLogView, loadJiraStatus, publishJiraLog, jiraReviewConnectUrl, takeJiraReviewIntent} from "./jira.mjs";
+import {deskSelection, emptyCase, filters, queueTitle, renderDesk, renderDeskFilters, renderJiraReview, renderRows, renderTicket, saveTicketButton} from "./desk.mjs";
 import {jiraDeskPage, jiraOptionsMarkup, renderJiraDesk, renderJiraRows} from "./jira-desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
 import {jiraOpenLink, ticketIcon} from "./ticket-icons.mjs";
-import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleIdPattern, roleNames} from "./access.mjs";
+import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
+import {accessDirectory} from "./access-admin.mjs";
 import {featureById, featureViews, mountFeatureNav, syncNavGroups} from "./features.mjs";
 import {addNote, addReminder, loadPersonal, notesView, reminderSummary, remindersView, removeItem, savePersonal, savedView, toggleSaved, updateItem} from "./personal.mjs";
 import {loadSystem, systemView} from "./system.mjs";
 import {applyTheme, mountMySettings, startGuide} from "./experience.mjs";
 import {symbol} from "./symbols.mjs";
 import {mountWorkspaceTools} from "./workspace-tools.mjs";
+import {handleCalendarClick, reminderTimestamp} from "./persian-calendar.mjs";
 
 const $ = selector => document.querySelector(selector);
 const messages = new Map(Array.from($("#workspace-messages").content.querySelectorAll("[data-key]"),
@@ -42,6 +44,7 @@ const iconPaths = {
     alert: '<circle cx="12" cy="12" r="8"/><path d="M12 7v6m0 2v2"/>',
     arrow: '<path d="M20 12H5m6-6-6 6 6 6"/>',
     menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+    sidebar: '<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M14 4v16"/>',
     logout: '<path d="M12 4H5v16h7m0-8h8m-4-4 4 4-4 4"/>',
     book: '<path d="M12 5c-3-2-6-2-9-1v15c3-1 6-1 9 1 3-2 6-2 9-1V4c-3-1-6-1-9 1v15"/>',
     settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="white"/><circle cx="15" cy="17" r="3" fill="white"/>',
@@ -106,6 +109,8 @@ let selected, view = "dashboard", filter = "all", query = "";
 let detailTab = "overview", mobileDetail = false;
 let menuOpen = false;
 let focusedCase = false;
+let accessScreen = {tab: "users", selected: null, query: "", creating: false};
+let noteSelection, noteQuery = "", reminderFilter = "all";
 let sidebarCollapsed = false;
 const compactSidebar = matchMedia("(max-width: 820px)");
 
@@ -195,7 +200,7 @@ async function analyzeTicket(ticket, resumeReview = false) {
     }
 }
 
-const ticketDateFormatter = new Intl.DateTimeFormat('fa-IR', {
+const ticketDateFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
@@ -220,17 +225,17 @@ const content = {
     evaluation: evaluationView,
     settings: settingsView,
     users: usersView,
-    notes: () => notesView(personal, {esc, icon}),
-    reminders: () => remindersView(personal, {esc, icon, now: now()}),
+    notes: () => notesView(personal, {esc, icon, selection: noteSelection, query: noteQuery}),
+    reminders: () => remindersView(personal, {esc, icon, fa, now: now(), filter: reminderFilter}),
     saved: () => savedView(personal, deskTickets(), {esc, icon, badge}),
-    system: () => systemView(systemData, {esc, fa, identity: currentUser}),
+    system: () => systemView(systemData, {esc, fa, icon: navIcon, identity: currentUser, jiraStatus, intakeEnabled: state.jiraDesk}),
 };
 for (const id of Object.keys(content)) {
     const feature = featureById(id);
     if (feature) pages[id] = [feature.title, feature.description];
 }
 
-const dayFormatter = new Intl.DateTimeFormat('fa-IR', {weekday: 'long', day: 'numeric', month: 'long'});
+const dayFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {weekday: 'long', day: 'numeric', month: 'long'});
 function greeting() {
     const hour = new Date(now()).getHours();
     const part = hour < 12 ? 'صبح بخیر' : hour < 17 ? 'ظهر بخیر' : 'عصر بخیر';
@@ -243,23 +248,27 @@ function visibleViews() {
 }
 function storePersonal(next) {
     personal = next;
-    if (!savePersonal(currentUser.username, personal)) toast('ذخیره روی این مرورگر ممکن نشد.', 'warning');
+    const stored = savePersonal(currentUser.username, personal);
+    if (!stored) toast('ذخیره روی این مرورگر ممکن نشد.', 'warning');
     render();
+    return stored;
 }
 function openTicketByKey(key) {
     const ticket = deskTickets().find(t => t.key === key);
-    if (!ticket) {
+    const remoteKey = state.jiraDesk && hasPermission(currentUser, "JIRA_READ") && /^[A-Z][A-Z0-9_]*-\d+$/.test(key);
+    if (!ticket && !remoteKey) {
         toast('درخواست ' + key + ' در میز فعلی پیدا نشد.', 'warning');
         return;
     }
     filter = 'all';
     query = '';
-    return go('inbox', ticket.key);
+    return go('inbox', ticket?.key ?? key);
 }
 
 function header() {
-    const [title, description] = pages[view];
-    const create = hasPermission(currentUser, 'TICKETS_READ') && hasPermission(currentUser, 'TICKETS_WRITE') && !state.jiraDesk && ["inbox", "dashboard"].includes(view) ? '<button class="secondary create-ticket" data-action="new">'
+    const [pageTitle, description] = pages[view];
+    const title = view === "inbox" ? queueTitle(filter) : pageTitle;
+    const create = hasPermission(currentUser, 'TICKETS_READ') && hasPermission(currentUser, 'TICKETS_WRITE') && !state.jiraDesk && view === "dashboard" ? '<button class="secondary create-ticket" data-action="new">'
         + icon("plus") + 'ثبت درخواست نمونه</button>' : "";
     return '<header class="topbar"><div><h1 tabindex="-1">' + title + '</h1><p>' + description + '</p><small>'
         + esc((currentUser.roles || [currentUser.role]).map(id => roleCatalog.find(r => r.id === id)?.name || roleNames[id] || id).join('، ')) + ' · ' + esc(currentUser.username || '') + '</small></div>'
@@ -347,48 +356,39 @@ function exportJson(value, name) {
 }
 
 function settingsView() {
-    const jiraTools = hasPermission(currentUser, "JIRA_READ") ? `<section class="panel settings-tools" aria-labelledby="jira-tools-title">
+    const tools = [
+        ...(hasPermission(currentUser, "TICKETS_WRITE") ? [
+            ["jira-assistance", "spark", "پیشنهادها و تنظیمات ردپا", "قواعد بررسی و پیشنهادهای پرتکرار"],
+            ["jira-closures", "check", "نتیجهٔ تیکت‌های بسته‌شده", "مرور و ثبت نتیجهٔ پرونده‌ها"],
+        ] : []),
+        ["jira-email-settings", "bell", emailMessage("title"), "گیرنده، الگو و فیلترهای اعلان"],
+    ];
+    const jiraTools = hasPermission(currentUser, "JIRA_READ") ? `<section class="settings-section" aria-labelledby="jira-tools-title">
         <h2 id="jira-tools-title">ابزارهای Jira و ردپا</h2>
-        ${hasPermission(currentUser, "TICKETS_WRITE") ? '<button type="button" class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button><button type="button" class="secondary" data-action="jira-closures">نتیجهٔ تیکت‌های بسته‌شده</button>' : ""}
-        <button type="button" class="secondary" data-action="jira-email-settings">${esc(emailMessage("title"))}</button>
+        <div class="settings-link-list">${tools.map(([action, symbol, title, description]) => `<button type="button" class="settings-link" data-action="${action}">
+            <span class="settings-link-icon">${navIcon(symbol)}</span><span class="settings-link-text"><strong>${esc(title)}</strong><small>${description}</small></span>${icon("arrow")}
+        </button>`).join("")}</div>
     </section>` : "";
     if (!hasPermission(currentUser, "SETTINGS_MANAGE")) return jiraTools;
-    return jiraTools + jiraSettingsView(jiraStatus, state.jiraDesk, esc)
-        + '<section class="panel"><h2>مهلت تکمیل اطلاعات</h2><p>پس از پایان این مهلت، تیکت ناقصِ در انتظار به صف پشتیبان تحویل می‌شود؛ مگر اینکه کارشناس رسیدگی را شروع کرده باشد.</p><form id="settings-form"><div class="settings-line"><div class="field"><label for="wait-minutes">مدت انتظار به دقیقه</label><input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="' + state.settings.waitMinutes + '"></div><button class="primary" type="submit">ذخیره تنظیمات</button></div></form><p class="small">در این نسخه: زمان تقویمی از اولین درخواست اطلاعات محاسبه می‌شود؛ پاسخ ناقص مهلت را تمدید نمی‌کند. مقدار جدید برای انتظارهای بعدی اعمال می‌شود.</p></section><section class="panel"><h2>زمان محیط نمونه</h2><p>برای مشاهده تحویل پس از پایان مهلت، زمان نمونه را جلو ببرید.</p><button class="secondary" data-action="advance">جلو بردن زمان به اندازه مهلت انتظار</button></section><section class="panel"><h2>داده‌ها و حدود نسخه</h2><p>منطق گردش کار و زمان‌بند با Java 21 و Spring Boot روی سرور محلی اجرا می‌شوند. داده‌های محلی در SQLite نگهداری می‌شوند. تیکت‌های جیرا مستقیماً از Jira نمایش داده می‌شوند.</p><div class="actions"><button class="secondary" data-action="export">دریافت پشتیبان JSON</button><button class="danger" data-action="reset">بازنشانی محیط نمونه</button></div><p class="small">بازنشانی، داده‌های همین برنامه را با نمونه اولیه جایگزین می‌کند؛ فایل اصلی شما تغییر نمی‌کند.</p></section>';
+    return jiraTools + `<section class="settings-section">
+        <h2>گردش کار درخواست‌ها</h2>
+        <form id="settings-form" class="settings-box">
+            <div class="settings-line"><div class="field"><label for="wait-minutes">مهلت تکمیل اطلاعات به دقیقه</label>
+            <input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="${state.settings.waitMinutes}"></div>
+            <button class="primary" type="submit">ذخیره</button></div>
+            <p class="small">پس از پایان مهلت، پروندهٔ ناقص به صف پشتیبان می‌رود. تغییر مهلت برای انتظارهای بعدی اعمال می‌شود.</p>
+        </form></section>
+        <details class="settings-box settings-demo"><summary>محیط نمونه و پشتیبان</summary>
+            <p class="small">بازنشانی، داده‌های همین محیط را با نمونهٔ اولیه جایگزین می‌کند.</p>
+            <div class="actions"><button type="button" class="secondary" data-action="advance">جلو بردن زمان نمونه</button>
+            <button type="button" class="secondary" data-action="export">دریافت پشتیبان JSON</button>
+            <button type="button" class="danger" data-action="reset">بازنشانی محیط نمونه</button></div>
+        </details>`;
 }
 
 function usersView() {
-    const canManageUsers = hasPermission(currentUser, 'USERS_MANAGE');
-    const canManageRoles = hasPermission(currentUser, 'ROLES_MANAGE');
-    const choices = (selected, label = 'انتخاب نقش‌ها') => '<details class="choice-list"><summary>' + label + '<span>' + (selected.length ? fa(selected.length) + ' مورد انتخاب شده' : 'انتخاب کنید') + '</span></summary><div class="choice-options">' + roleCatalog.map(role => '<label class="check"><input type="checkbox" name="roles" value="' + esc(role.id) + '"' + (selected.includes(role.id) ? ' checked' : '') + '>' + esc(role.name) + '</label>').join('') + '</div></details>';
-    const permissionGroups = [
-        ['رسیدگی به تیکت‌ها', ['TICKETS_READ', 'TICKETS_WRITE']],
-        ['دانش و ارزیابی', ['KNOWLEDGE_REVIEW', 'EVALUATIONS_MANAGE']],
-        ['اتصال به Jira', ['JIRA_READ', 'JIRA_PUBLISH']],
-        ['مدیریت سامانه', ['USERS_MANAGE', 'ROLES_MANAGE', 'SETTINGS_MANAGE']]
-    ];
-    const permissionChoices = selected => permissionGroups.map(([title, keys]) => {
-        const group = permissionCatalog.filter(permission => keys.includes(permission.key));
-        if (!group.length) return '';
-        const chosen = group.filter(permission => selected.includes(permission.key)).length;
-        return '<details class="permission-group"><summary>' + title + '<span>' + (chosen ? fa(chosen) + ' انتخاب شده' : 'بدون انتخاب') + '</span></summary><div class="choice-options">' + group.map(permission => '<label class="check"><input type="checkbox" name="permissions" value="' + esc(permission.key) + '"' + (selected.includes(permission.key) ? ' checked' : '') + '>' + esc(permission.label) + '</label>').join('') + '</div></details>';
-    }).join('');
-    const permissionHint = '<p class="small">برای استفاده از ثبت شواهد Jira در میز تیکت، مجوز دیدن تیکت و Jira نیز لازم است. بازبینی دانش هم به مجوز دیدن تیکت نیاز دارد؛ این مجوزها می‌توانند از نقش دیگری برسند.</p>';
-    const createUser = canManageUsers && currentUser.loginMode !== 'oidc'
-        ? '<section class="panel access-create"><div class="access-section-heading"><div><span class="eyebrow">حساب‌های محلی</span><h2>افزودن کاربر</h2><p>حساب بسازید و نقش‌های موردنیاز را به او بدهید.</p></div><span class="step-number">۱</span></div>'
-            + '<form id="user-create-form"><div class="settings-line"><div class="field"><label for="user-username">نام کاربری</label><input id="user-username" name="username" required minlength="3" maxlength="160" pattern="[A-Za-z0-9._@-]+" autocomplete="off"></div>'
-            + '<div class="field"><label for="user-password">رمز عبور اولیه</label><input id="user-password" name="password" type="password" required minlength="12" maxlength="72" autocomplete="new-password"></div></div><div class="field"><span class="field-label">نقش‌های کاربر</span>' + choices([], 'انتخاب نقش برای کاربر') + '</div><button class="primary" type="submit">ساخت کاربر</button><p class="small">رمز اولیه باید دست‌کم ۱۲ نویسه و حداکثر ۷۲ بایت در UTF-8 باشد.</p></form></section>' : '';
-    const refreshIcon = '<svg class="refresh-icon" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.8-4L4 9m0-5v5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    const users = canManageUsers ? '<section class="panel access-users"><div class="access-section-heading"><div><span class="eyebrow">حساب‌ها</span><h2>کاربران</h2><p>برای هر کاربر یک یا چند نقش انتخاب کنید.</p></div><div class="access-heading-actions"><span class="count-pill">' + fa(userAccounts.length) + ' کاربر</span><button class="secondary icon-button" aria-label="تازه‌سازی فهرست کاربران" title="تازه‌سازی" data-users-refresh>' + refreshIcon + '</button></div></div>'
-        + (userAccounts.length ? '<div class="users-list">' + userAccounts.map(user => '<article class="user-row"><div><h3>' + esc(user.username) + (user.username === currentUser.username ? ' <span class="badge">شما</span>' : '') + '</h3><p>ایجاد توسط ' + esc(user.createdBy || 'سامانه') + ' · آخرین تغییر توسط ' + esc(user.updatedBy || 'سامانه') + '</p></div>'
-            + '<form class="user-role-form" data-username="' + esc(user.username) + '"><fieldset' + (user.username === currentUser.username ? ' disabled' : '') + '><legend>دسترسی کاربر</legend>' + choices(user.roles || (user.role ? [user.role] : []), 'انتخاب نقش‌ها') + '</fieldset><button class="secondary" type="submit"' + (user.username === currentUser.username ? ' disabled title="نقش حساب فعال را نمی‌توان از همین حساب تغییر داد."' : '') + '>ذخیره نقش‌ها</button></form></article>').join('') + '</div>' : '<p class="empty">هنوز حسابی ایجاد نشده است.</p>')
-        + '<p class="small">تغییر دسترسی در درخواست بعدی اعمال می‌شود. سامانه باید دست‌کم یک مدیر سیستم داشته باشد.</p></section>' : '';
-    const roles = canManageRoles ? '<section class="panel access-roles"><div class="access-section-heading"><div><span class="eyebrow">کنترل دسترسی</span><h2>نقش‌ها</h2><p>نقش‌ها در پایگاه داده نگهداری می‌شوند؛ مجوز هر نقش را جداگانه تنظیم کنید.</p></div><div class="access-heading-actions"><span class="count-pill">' + fa(roleCatalog.length) + ' نقش</span><button class="secondary icon-button" aria-label="تازه‌سازی فهرست نقش‌ها" title="تازه‌سازی" data-roles-refresh>' + refreshIcon + '</button></div></div>' + permissionHint
-        + '<form id="role-create-form"><h3>تعریف نقش</h3><div class="settings-line"><div class="field"><label for="role-id">شناسهٔ سیستمی</label><input id="role-id" name="id" required minlength="3" maxlength="80" pattern="' + roleIdPattern + '" placeholder="SUPPORT_LEAD"><small>برای شناسه از حروف لاتین و زیرخط استفاده کنید.</small></div><div class="field"><label for="role-name">نام نمایشی نقش</label><input id="role-name" name="name" required maxlength="160" placeholder="سرپرست پشتیبانی"></div></div><div class="field"><span class="field-label">دسترسی‌های این نقش</span><div class="permission-groups">' + permissionChoices([]) + '</div></div><button class="primary" type="submit">افزودن نقش</button></form>'
-        + '<div class="role-cards">' + roleCatalog.map(role => role.id === 'SYSTEM_ADMIN'
-            ? '<article class="role-card role-card-protected"><div class="role-card-title"><div><span class="eyebrow">نقش پایه</span><h3>' + esc(role.name) + '</h3></div><span class="badge">قفل‌شده</span></div><p>این نقش برای حفظ دسترسی مدیریتی سامانه قابل ویرایش نیست.</p></article>'
-            : '<form class="role-edit-form role-card" data-role-id="' + esc(role.id) + '"><div class="role-card-title"><div><span class="eyebrow">نقش</span><code>' + esc(role.id) + '</code></div><button class="secondary" type="submit">ذخیره</button></div><label class="field">نام نمایشی<input name="name" required maxlength="160" value="' + esc(role.name) + '"></label><div class="permission-groups">' + permissionChoices(role.permissions || []) + '</div></form>').join('') + '</div></section>' : '';
-    return createUser + users + roles;
+    return accessDirectory({screen: accessScreen, users: userAccounts, roles: roleCatalog,
+        permissions: permissionCatalog, identity: currentUser, esc, fa, icon: navIcon});
 }
 
 async function loadAccessAdmin() {
@@ -411,7 +411,8 @@ const jiraCustomerMessages = new Map();
 let jiraMessageSettings;
 const customerMessagePath = id => "/tickets/" + encodeURIComponent(id) + "/jira-review/customer-message";
 const pendingTicketCommands = new Set();
-const deskHelpers = {esc, fa, date, badge, now, evidenceCards, jiraMessage,
+const deskHelpers = {esc, fa, date, badge, icon, now, evidenceCards, jiraMessage,
+    isSaved: key => visibleViews().includes("saved") ? personal.saved.includes(key) : undefined,
     jiraDetail: id => activeJiraSource?.id === id ? activeJiraSource : null,
     jiraReview: id => jiraReviewRuns.get(id),
     jiraCustomerMessage: id => jiraCustomerMessages.get(id),
@@ -431,14 +432,16 @@ async function updateJiraStatus(verify = false) {
     if (jiraStatus.pending) return;
     jiraStatus.pending = true;
     jiraStatus.error = null;
+    if (verify) jiraStatus.verifiedAt = null;
     try {
         jiraStatus.data = await loadJiraStatus(api, verify);
+        if (verify && jiraStatus.data.reachable) jiraStatus.verifiedAt = Date.now();
     } catch (error) {
-        jiraStatus.error = true;
-        if (view === "settings" || view === "inbox" && jiraOpenKey) toast(error.message, "error");
+        jiraStatus.error = error.message;
+        if (view === "inbox" && jiraOpenKey) toast(error.message, "error");
     } finally {
         jiraStatus.pending = false;
-        if (view === "settings" || view === "inbox") render();
+        if (view === "system" || view === "inbox") render();
     }
 }
 
@@ -469,7 +472,7 @@ function renderJiraInbox() {
     if (!jiraOpenKey) return `<div class="board desk-board jira-board">
         ${queue}
         <section class="detail desk-detail jira-empty-case" aria-label="${esc(jiraMessage("caseLabel"))}">
-            <div class="empty">${icon("inbox")}<p>برای دیدن پرونده، یک تیکت را از فهرست انتخاب کنید.</p></div>
+            ${emptyCase(icon)}
         </section>
     </div>`;
     const ticket = deskTickets().find(t => t.key === jiraOpenKey);
@@ -480,11 +483,12 @@ function renderJiraInbox() {
     const running = pendingTicketCommands.has(jiraOpenKey);
     const label = esc(reviewMessage("featureReviewAction"));
     const fallback = `<div class="detail-main">
+        <div class="case-toolbar"><bdi class="ticket-key">${esc(jiraOpenKey)}</bdi>${saveTicketButton(jiraOpenKey, deskHelpers)}</div>
         <h2 tabindex="-1" id="active-ticket-title">${esc(issue?.title || jiraOpenKey)}</h2>
         <div class="actions">
             ${issue?.browseUrl ? jiraOpenLink(issue.browseUrl, esc) : ""}
-            ${eligible && deskHelpers.canReviewJira ? `<button class="primary ticket-icon" type="button"
-                data-action="analyze-jira-feature" aria-label="${label}" title="${label}" ${running ? "disabled" : ""}>${ticketIcon("analyze")}</button>` : ""}
+            ${eligible && deskHelpers.canReviewJira ? `<button class="primary case-action-label" type="button"
+                data-action="analyze-jira-feature" ${running ? "disabled" : ""}>${ticketIcon("analyze")}<span>${label}</span></button>` : ""}
         </div>
         ${result ? `<section id="desk-tab-content">${renderJiraReview(result, esc, reviewMessage)}</section>` : ""}
         ${!eligible ? `<p>${esc(jiraMessage("noCase"))}</p>` : ""}
@@ -631,6 +635,7 @@ function openTicketTab(ticket) {
 
 function ensureSelection(preserve = true) {
     const {visible, ticket} = deskSelection(deskTickets(), deskState(), preserve);
+    if (!selected) return visible;
     if (ticket?.id !== selected) {
         selected = ticket?.id;
         detailTab = openTicketTab(ticket);
@@ -643,7 +648,7 @@ function renderOpenTicket() {
     const detail = $("#detail");
     if (!detail) return;
     const {visible, ticket} = deskSelection(deskTickets(), deskState());
-    const open = state.jiraDesk ? deskTickets().find(row => row.key === jiraOpenKey) : ticket;
+    const open = state.jiraDesk ? deskTickets().find(row => row.key === jiraOpenKey) : selected ? ticket : null;
     const focus = document.activeElement;
     const attribute = detail.contains(focus) && ["data-tab", "data-action"].find(name => focus.hasAttribute(name));
     const heading = detail.contains(focus) && focus.id;
@@ -668,7 +673,7 @@ function render() {
     const queue = state.jiraDesk ? $(".jira-board .desk-queue") : $("#rows");
     if (queue?.clientHeight) queueScroll = queue.scrollTop;
     const focused = document.activeElement;
-    const attribute = ["data-ticket", "data-jira-open", "data-filter", "data-queue", "data-nav", "data-tab", "data-action"]
+    const attribute = ["data-save-ticket", "data-ticket", "data-jira-open", "data-filter", "data-queue", "data-nav", "data-tab", "data-action"]
         .find(name => focused?.hasAttribute(name));
     if (view === "inbox") {
         if (!state.jiraDesk) ensureSelection();
@@ -676,14 +681,24 @@ function render() {
     }
     syncSidebar();
     const views = visibleViews();
-    document.querySelectorAll("#app-nav [data-nav]").forEach(button => {
+    const nav = $("#app-nav");
+    const previousLink = nav.querySelector('[aria-current="page"]');
+    let activeLink;
+    nav.querySelectorAll("[data-nav]").forEach(button => {
         button.hidden = !views.includes(button.dataset.nav);
         const active = button.dataset.nav === view && (!button.dataset.navFilter || button.dataset.navFilter === filter);
         button.classList.toggle("active", active);
-        if (active) button.setAttribute("aria-current", "page");
+        if (active) {
+            button.setAttribute("aria-current", "page");
+            activeLink = button;
+        }
         else button.removeAttribute("aria-current");
     });
-    syncNavGroups($("#app-nav"));
+    syncNavGroups(nav);
+    if (activeLink && activeLink !== previousLink) {
+        const section = activeLink.closest("[data-nav-section]");
+        if (section) section.open = true;
+    }
     $("#workspace-main").dataset.view = view;
     $(".workspace-inner").innerHTML = header() + content[view]();
     const renderedQueue = state.jiraDesk ? $(".jira-board .desk-queue") : $("#rows");
@@ -711,46 +726,70 @@ function refreshSearchResults(preserve = false) {
 }
 
 function applyFilters() {
+    history.replaceState(null, "", inboxHash());
     if (state.jiraDesk) {
+        jiraOpenKey = undefined;
         jiraPage = 0;
         render();
         void loadJiraList();
         return;
     }
     mobileDetail = false;
-    if (location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#inbox");
+    selected = undefined;
     ensureSelection(false);
     render();
     if ($("#rows")) $("#rows").scrollTop = 0;
 }
 
+function inboxHash(key = "") {
+    return "#inbox" + (key ? "/" + key : "") + (filter === "all" ? "" : "?queue=" + filter);
+}
+
+function openQueue(queue) {
+    filter = queue;
+    query = "";
+    queueScroll = 0;
+    if (state.jiraDesk) {
+        jiraSearchFields = {};
+        jiraDraft = {filter};
+        jiraPage = 0;
+    }
+    return go("inbox");
+}
+
 async function applyRoute() {
-    let [requested, key] = location.hash.slice(1).split("/");
+    const [path, params] = location.hash.slice(1).split("?", 2);
+    let [requested, key] = path.split("/");
     const views = visibleViews();
     if (requested === "jira") requested = views.includes("settings") ? "settings" : "inbox";
     view = Object.hasOwn(pages, requested) && views.includes(requested) ? requested : "dashboard";
-    if (location.hash !== "#" + view && !location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#" + view);
-    document.title = pages[view][0] + " | ردپا";
+    const previousQueue = filter;
     if (view === "inbox") {
+        const queue = new URLSearchParams(params).get("queue");
+        filter = filters.some(([id]) => id === queue) ? queue : "all";
+        if (previousQueue !== filter) {
+            jiraPage = 0;
+            queueScroll = 0;
+        }
+        jiraDraft.filter = filter;
         if (state.jiraDesk) jiraOpenKey = key;
         const ticket = deskTickets().find(t => t.key === key);
         mobileDetail = Boolean(ticket);
         if (ticket) {
-            if (!state.jiraDesk && !filterTickets(deskTickets(), deskState()).some(t => t.id === ticket.id)) {
-                filter = "all";
-                query = "";
-            }
             if (selected !== ticket.id) detailTab = openTicketTab(ticket);
             selected = ticket.id;
-        }
+        } else if (!state.jiraDesk) selected = undefined;
     }
+    const canonical = view === "inbox" ? inboxHash(key) : "#" + view;
+    if (location.hash !== canonical) history.replaceState(null, "", canonical);
+    document.title = (view === "inbox" ? queueTitle(filter) : pages[view][0]) + " | ردپا";
     render();
     if (view === "inbox" && state.jiraDesk) {
-        if (!jiraOpenKey || !jiraListRevision) void loadJiraList();
+        if (!jiraOpenKey || !jiraListRevision || previousQueue !== filter) void loadJiraList();
         void loadJiraOptions();
         if (jiraOpenKey && !selected && deskHelpers.canReviewJira) void loadJiraFeaturePreview(jiraOpenKey);
     }
-    if (view === "settings" && hasPermission(currentUser, "SETTINGS_MANAGE") || view === "inbox" && canPublishJiraLogs(currentUser) && !jiraStatus.data) {
+    if (view === "inbox" && canPublishJiraLogs(currentUser) && !jiraStatus.data) {
         await updateJiraStatus();
     } else if (view === "evaluation") {
         try {
@@ -777,7 +816,7 @@ async function applyRoute() {
 }
 
 async function go(next, key = "") {
-    const hash = "#" + next + (key ? "/" + key : "");
+    const hash = next === "inbox" ? inboxHash(key) : "#" + next;
     if (location.hash !== hash) history.pushState(null, "", hash);
     await applyRoute();
 }
@@ -785,6 +824,10 @@ function modal(title, content, onSubmit) {
     const d = $('#modal');
     d.innerHTML = '<form id="modal-form"><div class="modal-head"><h2>' + title + '</h2><button class="close" type="button" data-close aria-label="بستن">×</button></div><div class="modal-body">' + content + '<div class="form-error" role="alert"></div><div class="modal-footer"><button type="button" class="secondary" data-close>انصراف</button><button class="primary" type="submit">ثبت</button></div></div></form>';
     d.querySelectorAll('[data-close]').forEach(b => b.onclick = () => d.close());
+    $('#modal-form').addEventListener('invalid', event => {
+        const group = event.target.closest('.jira-editor-group');
+        if (group) group.open = true;
+    }, true);
     let submitting = false;
     $('#modal-form').onsubmit = async e => {
         e.preventDefault();
@@ -814,28 +857,29 @@ async function openJiraEmailSettings() {
     ]);
     const label = key => esc(emailMessage(key));
     const fields = ["priority", "type", "product", "project", "customers"];
-    const data = `
+    const data = `<div class="jira-editor">
       ${configured ? "" : `<p class="notice">${label("unconfigured")}</p>`}
+      <details class="jira-editor-group" open><summary>محتوای اعلان</summary><div>
       <label class="check"><input type="checkbox" name="enabled"${preferences.enabled ? " checked" : ""}>${label("enabled")}</label>
       <label class="field">${label("recipient")}<input type="email" name="email" maxlength="254" dir="ltr" value="${esc(preferences.email)}"></label>
       <label class="field">${label("subject")}<input name="subject" required maxlength="180" value="${esc(preferences.subject)}"></label>
       <label class="field">${label("body")}<textarea name="body" required maxlength="4000" rows="4">${esc(preferences.body)}</textarea></label>
       <p class="small">${label("variables")}</p>
-      <fieldset class="jira-email-filters">
-        <legend>${label("filters")}</legend>
+      </div></details>
+      <details class="jira-editor-group"><summary>${label("filters")}</summary><div class="jira-email-filters">
         <p class="small">${label("filterRule")}</p>
         ${!options?.complete ? `<p class="notice">${label("optionsUnavailable")}</p>` : ""}
         <div class="form-grid">${fields.map(name => `<label class="field">${esc(jiraMessage(name))}
           <select name="${name}">${jiraOptionsMarkup(options?.[name] ?? [], preferences.filters[name], esc, jiraMessage)}</select>
         </label>`).join("")}</div>
-      </fieldset>
-      <details><summary>وضعیت ارسال اعلان‌ها</summary>
+      </div></details>
+      <details class="jira-editor-group"><summary>وضعیت ارسال اعلان‌ها</summary><div>
       ${deliveries.length ? deliveries.map(d=>`<article class="comment"><bdi>${esc(d.issueId)}</bdi>
         <p>${esc(d.subject)} · <bdi>${esc(d.recipient)}</bdi></p><p data-delivery-state>${esc(jiraStatusLabel(d.status))}</p>
         ${["FAILED","SENDING"].includes(d.status) ? `<p>پس از یک دقیقه و بررسی سامانهٔ ایمیل، نتیجه را مشخص کنید؛ ایمیل دوباره ارسال نمی‌شود.</p>
         <button type="button" class="secondary" data-email-reconcile="${esc(d.issueId)}" data-sent="true">ارسال را تأیید می‌کنم</button>
         <button type="button" class="secondary" data-email-reconcile="${esc(d.issueId)}" data-sent="false">پایان پیگیری بدون ارسال مجدد</button>` : ""}</article>`).join("") : "<p>هنوز اعلانی ثبت نشده است.</p>"}
-      </details>`;
+      </div></details></div>`;
     modal(label("title"), data, async form => {
         await api("PUT", "/jira-email/settings", {
             enabled: form.has("enabled"), email: form.get("email"), subject: form.get("subject"), body: form.get("body"),
@@ -900,6 +944,16 @@ function resolveModal(t) {
 
 document.addEventListener('click', async e => {
     try {
+        if (e.target.closest("[data-persian-calendar]")) return handleCalendarClick(e.target);
+        const bookmark = e.target.closest("[data-save-ticket]");
+        if (bookmark && visibleViews().includes("saved")) {
+            const key = bookmark.dataset.saveTicket;
+            const saved = personal.saved.includes(key);
+            if (storePersonal(toggleSaved(personal, key))) {
+                toast(saved ? "تیکت از ذخیره‌شده‌ها برداشته شد." : "تیکت در ذخیره‌شده‌ها قرار گرفت.");
+            }
+            return;
+        }
         if (e.target.closest("[data-case-focus]")) {
             focusedCase = !focusedCase;
             syncCaseFocus();
@@ -915,6 +969,21 @@ document.addEventListener('click', async e => {
         if (openKey) return await openTicketByKey(openKey.dataset.openKey);
         const remove = e.target.closest("[data-personal-remove]");
         if (remove) return storePersonal(removeItem(personal, remove.dataset.personalRemove, remove.dataset.id));
+        const note = e.target.closest("[data-note-open], [data-note-new]");
+        if (note) {
+            noteSelection = note.dataset.noteOpen || "";
+            render();
+            if (noteSelection) $('[data-note-open="' + CSS.escape(noteSelection) + '"]')?.focus();
+            else $("#note-text")?.focus();
+            return;
+        }
+        const reminderGroup = e.target.closest("[data-reminder-filter]");
+        if (reminderGroup) {
+            reminderFilter = reminderGroup.dataset.reminderFilter;
+            render();
+            $('[data-reminder-filter="' + reminderFilter + '"]')?.focus();
+            return;
+        }
         const done = e.target.closest("[data-personal-done]");
         if (done) {
             const item = personal.reminders.find(reminder => reminder.id === done.dataset.personalDone);
@@ -930,21 +999,8 @@ document.addEventListener('click', async e => {
         const nav = e.target.closest("[data-nav]");
         if (nav) {
             menuOpen = false;
-            if (nav.dataset.navFilter) {
-                filter = nav.dataset.navFilter;
-                query = "";
-                if (state.jiraDesk) {
-                    jiraSearchFields = {};
-                    jiraDraft = {filter};
-                    jiraPage = 0;
-                }
-                if (view === "inbox") {
-                    applyFilters();
-                    return;
-                }
-                ensureSelection(false);
-            }
-            await go(nav.dataset.nav);
+            if (nav.dataset.navFilter) await openQueue(nav.dataset.navFilter);
+            else await go(nav.dataset.nav);
             window.scrollTo(0, 0);
             $(".topbar h1")?.focus({preventScroll: true});
             return;
@@ -964,15 +1020,7 @@ document.addEventListener('click', async e => {
         }
         const queue = e.target.closest("[data-queue]");
         if (queue) {
-            filter = queue.dataset.queue;
-            query = "";
-            if (state.jiraDesk) {
-                jiraSearchFields = {};
-                jiraDraft = {filter};
-                jiraPage = 0;
-            }
-            ensureSelection(false);
-            await go("inbox");
+            await openQueue(queue.dataset.queue);
             $("#queue-title")?.focus();
             return;
         }
@@ -1027,6 +1075,22 @@ document.addEventListener('click', async e => {
             }
             return;
         }
+        const accessSwitch = e.target.closest('[data-access-tab]');
+        if (accessSwitch) {
+            const tab = accessSwitch.dataset.accessTab;
+            accessScreen = {tab, selected: null, query: "", creating: false};
+            render();
+            $('[data-access-tab="' + tab + '"]')?.focus({preventScroll: true});
+            return;
+        }
+        const accessItem = e.target.closest('[data-access-select], [data-access-add], [data-access-cancel]');
+        if (accessItem) {
+            accessScreen.selected = accessItem.dataset.accessSelect ?? accessScreen.selected;
+            accessScreen.creating = accessItem.hasAttribute('data-access-add');
+            render();
+            $('#access-editor-title')?.focus({preventScroll: !compactSidebar.matches});
+            return;
+        }
         const row = e.target.closest("[data-ticket]");
         if (row) {
             const ticket = state.tickets.find(t => t.id === row.dataset.ticket);
@@ -1045,9 +1109,11 @@ document.addEventListener('click', async e => {
         }
         const jiraPageButton = e.target.closest("[data-jira-page]");
         if (jiraPageButton) {
-            jiraPage += Number(jiraPageButton.dataset.jiraPage);
+            const direction = jiraPageButton.dataset.jiraPage;
+            jiraPage += Number(direction);
             await loadJiraList();
             $("#queue-title")?.scrollIntoView({block: "nearest"});
+            ($('[data-jira-page="' + direction + '"]:not(:disabled)') || $("[data-jira-page-current]"))?.focus({preventScroll: true});
             return;
         }
         if (e.target.closest("[data-jira-refresh]")) {
@@ -1073,7 +1139,7 @@ document.addEventListener('click', async e => {
         if (tab) {
             detailTab = tab.dataset.tab;
             renderOpenTicket();
-            $('#detail .desk-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
+            $('#detail .case-tabs [aria-pressed="true"]')?.focus({preventScroll: true});
             const ticket = state.tickets.find(row => row.id === selected);
             const projectType = activeJiraSource?.id === ticket?.id && activeJiraSource?.data?.projectType;
             if (detailTab === "analysis" && ticket?.jira && deskHelpers.canReviewJira
@@ -1133,8 +1199,11 @@ document.addEventListener('click', async e => {
             return;
         }
         if (action === 'jira-status-check') {
-            button.disabled = true;
-            await updateJiraStatus(true);
+            if (view === "system" && hasPermission(currentUser, "JIRA_READ")) {
+                const pending = updateJiraStatus(true);
+                render();
+                await pending;
+            }
             return;
         }
         if (action === 'jira-log-publish') {
@@ -1238,9 +1307,22 @@ document.addEventListener('input', e => {
         knowledgePage = 0;
         $('#knowledge-results').innerHTML = knowledgeRows();
     }
+    if (e.target.id === "notes-query") {
+        noteQuery = e.target.value;
+        render();
+        const search = $("#notes-query");
+        search.focus({preventScroll: true});
+        search.setSelectionRange(e.target.selectionStart, e.target.selectionEnd);
+    }
+    if (e.target.id === "access-query") {
+        accessScreen.query = e.target.value;
+        const next = document.createElement("template");
+        next.innerHTML = usersView();
+        $('#access-items').replaceChildren(...next.content.querySelector('#access-items').childNodes);
+    }
     if (e.target.id === 'search') {
         query = e.target.value;
-        if (location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#inbox");
+        if (location.hash.startsWith("#inbox/")) history.replaceState(null, "", inboxHash());
         refreshSearchResults();
     }
 });
@@ -1266,10 +1348,18 @@ document.addEventListener('submit', async e => {
         const form = new FormData(e.target);
         const kind = e.target.dataset.personalForm;
         const key = form.get("ticketKey")?.toString().trim() || "";
-        if (kind === "note") storePersonal(addNote(personal, form.get("text"), key));
+        if (kind === "note") {
+            const next = addNote(personal, form.get("text"), key);
+            noteSelection = next.notes[0]?.id;
+            noteQuery = "";
+            storePersonal(next);
+            if (noteSelection) $('[data-note-open="' + CSS.escape(noteSelection) + '"]')?.focus();
+        }
         if (kind === "reminder") {
-            const due = form.get("due") ? new Date(form.get("due")).getTime() : null;
-            storePersonal(addReminder(personal, form.get("title"), Number.isFinite(due) ? due : null, key));
+            const day = form.get("dueDay");
+            const due = reminderTimestamp(day, form.get("dueTime") || "09:00");
+            if (day && due === null) return toast("تاریخ یا ساعت یادآور معتبر نیست.", "error");
+            storePersonal(addReminder(personal, form.get("title"), due, key));
         }
         if (kind === "saved" && key) storePersonal(toggleSaved(personal, key));
         $("[data-personal-form] textarea, [data-personal-form] input[name=title]")?.focus();
@@ -1308,16 +1398,18 @@ document.addEventListener('submit', async e => {
         }
         return;
     }
-    if (e.target.id === 'role-create-form' || e.target.matches('.role-edit-form')) {
+    const creatingRole = e.target.matches('#role-create-form');
+    if (creatingRole || e.target.matches('.role-edit-form')) {
         e.preventDefault();
         const submit = e.target.querySelector('[type=submit]');
         submit.disabled = true;
         try {
             const form = new FormData(e.target);
             const body = {name: String(form.get('name')).trim(), permissions: form.getAll('permissions')};
-            if (e.target.id === 'role-create-form') {
+            if (creatingRole) {
                 body.id = String(form.get('id')).trim().toUpperCase();
                 await api('POST', '/admin/roles', body);
+                accessScreen = {...accessScreen, selected: body.id, creating: false, query: ""};
             } else {
                 await api('PUT', '/admin/roles/' + encodeURIComponent(e.target.dataset.roleId), body);
             }
@@ -1338,6 +1430,8 @@ document.addEventListener('submit', async e => {
         jiraDraft = {...fields, filter};
         jiraSearchFields = fields;
         jiraPage = 0;
+        history.replaceState(null, "", inboxHash(jiraOpenKey));
+        render();
         try { await api("PUT","/jira-desk/preferences",jiraDraft); }
         catch (error) { toast(error.message,"warning"); }
         await loadJiraList();
@@ -1354,7 +1448,8 @@ document.addEventListener('submit', async e => {
             }
             const roles = form.getAll('roles');
             if (!roles.length) throw Error('دست‌کم یک نقش انتخاب کنید.');
-            await api('POST', '/admin/users', {username: form.get('username'), password: form.get('password'), roles});
+            const created = await api('POST', '/admin/users', {username: form.get('username'), password: form.get('password'), roles});
+            accessScreen = {...accessScreen, selected: created.username, creating: false, query: ""};
             await loadAccessAdmin();
             render();
             toast(message("users.created"));
@@ -1437,7 +1532,7 @@ async function pollState() {
             accept(next);
             if (view === "inbox" && state.jiraDesk && !jiraOpenKey) void loadJiraList(newJiraCase);
             else if (view === "inbox" && !state.jiraDesk && document.activeElement.id === "search") refreshSearchResults(true);
-            else render();
+            else if (view !== "users") render();
         }
     } catch {} finally {
         refreshing = false;
@@ -1511,7 +1606,7 @@ async function initialize() {
         url.searchParams.delete("jira-review");
         history.replaceState(null, "", url);
         const ticket = view === "inbox"
-            ? deskTickets().find(t => t.jira && t.id === selected && url.hash === "#inbox/" + t.key)
+            ? deskTickets().find(t => t.jira && t.id === selected && url.hash.split("?")[0] === "#inbox/" + t.key)
             : null;
         const featureKey = !ticket && view === "inbox" && state.jiraDesk && jiraOpenKey;
         const resume = takeJiraReviewIntent(ticket || (featureKey ? {key: featureKey} : null), currentUser.username);

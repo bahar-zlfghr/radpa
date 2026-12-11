@@ -6,7 +6,7 @@ if (target) {
         .then(info => {
             const revision = info.revision && info.revision !== 'unknown' ? ` · ${info.revision.slice(0, 12)}` : '';
             const builtAt = info.builtAt
-                ? new Intl.DateTimeFormat('fa-IR', {
+                ? new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
                     dateStyle: 'medium', timeStyle: 'medium', timeZone: 'UTC'
                 }).format(new Date(info.builtAt)) + ' UTC'
                 : 'زمان ساخت نامشخص';

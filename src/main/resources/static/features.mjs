@@ -57,27 +57,27 @@ export function mountFeatureNav(nav, icon, esc) {
     for (const [group, label] of Object.entries(featureGroups)) {
         let box = nav.querySelector('[data-feature-group="' + group + '"]');
         if (!box) {
-            box = document.createElement("div");
+            box = document.createElement("details");
             box.className = "nav-group";
             box.dataset.featureGroup = group;
-            box.setAttribute("role", "group");
-            box.setAttribute("aria-label", label);
-            box.innerHTML = "<p>" + esc(label) + "</p>";
+            box.dataset.navSection = "";
+            box.innerHTML = "<summary>" + esc(label) + '</summary><div class="nav-items"></div>';
             nav.append(box);
         }
+        const items = box.querySelector(".nav-items");
         for (const feature of features.filter(item => item.group === group)) {
             if (box.querySelector('[data-nav="' + feature.id + '"]')) continue;
             const button = document.createElement("button");
             button.type = "button";
             button.dataset.nav = feature.id;
             button.innerHTML = '<span aria-hidden="true">' + icon(feature.icon) + "</span><span>" + esc(feature.label) + "</span>";
-            box.append(button);
+            items.append(button);
         }
     }
 }
 
 export function syncNavGroups(nav) {
     nav.querySelectorAll(".nav-group").forEach(group => {
-        group.hidden = !Array.from(group.querySelectorAll("[data-nav]")).some(button => !button.hidden);
+        group.hidden = !group.querySelector("[data-nav]:not([hidden]), [data-spot-open]:not([hidden])");
     });
 }

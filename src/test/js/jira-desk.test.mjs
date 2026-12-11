@@ -104,3 +104,20 @@ test("keeps a Jira list retry action after the popup is gone", () => {
     assert.match(html, /data-jira-list-retry>تلاش دوباره/);
     assert.doesNotMatch(html, /role="alert"/);
 });
+
+test("keeps completed Jira requests in the all queue but out of attention", async () => {
+    const source = {issues: [], cursor: null, finished: false, keys: new Set(), cursors: new Set()};
+    const read = async () => ({issues: [
+        {key: "TEST-1", title: "Open"},
+        {key: "TEST-2", title: "Waiting"},
+        {key: "TEST-3", title: "Closed remotely", closed: true},
+    ]});
+    const local = new Map([
+        ["TEST-2", {id: "waiting", phase: "waiting"}],
+        ["TEST-3", {id: "old", phase: "new"}],
+    ]);
+    const attention = await jiraDeskPage(source, {page: 0, filter: "attention"}, local, read);
+    const all = await jiraDeskPage(source, {page: 0, filter: "all"}, local, read);
+    assert.deepEqual(attention.rows.map(row => row.key), ["TEST-1"]);
+    assert.deepEqual(all.rows.map(row => row.key), ["TEST-1", "TEST-2", "TEST-3"]);
+});

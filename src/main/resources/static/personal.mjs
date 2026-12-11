@@ -1,5 +1,7 @@
 // "میز کار من": notes, reminders and saved requests.
 // Kept in this browser only (per user); nothing is sent to the server or to Jira.
+import {calendarMarkup} from "./persian-calendar.mjs";
+
 const keyFor = username => "radpa:personal:" + (username || "guest");
 const empty = () => ({notes: [], reminders: [], saved: []});
 
@@ -61,7 +63,7 @@ export function removeItem(personal, list, id) {
     return {...personal, [list]: personal[list].filter(item => (item.id ?? item) !== id)};
 }
 
-const timeFormat = new Intl.DateTimeFormat("fa-IR", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+const timeFormat = new Intl.DateTimeFormat("fa-IR-u-ca-persian", {weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
 
 function emptyState(icon, title, hint) {
     return '<div class="me-empty">' + icon + "<h3>" + title + "</h3><p>" + hint + "</p></div>";
@@ -69,26 +71,45 @@ function emptyState(icon, title, hint) {
 
 const deviceNote = '<p class="me-device">روی همین مرورگر ذخیره می‌شود و برای دیگران دیده نمی‌شود.</p>';
 
-export function notesView(personal, {esc, icon}) {
+export function notesView(personal, {esc, icon, selection, query = ""}) {
+    const note = selection === "" ? null : personal.notes.find(item => item.id === selection) ?? personal.notes[0];
+    const visible = personal.notes.filter(item => item.text.toLocaleLowerCase().includes(query.toLocaleLowerCase()));
     const form = '<form class="me-compose" data-personal-form="note"><label class="visually-hidden" for="note-text">یادداشت تازه</label>'
-        + '<textarea id="note-text" name="text" rows="2" maxlength="2000" placeholder="چه چیزی را می‌خواهید یادتان بماند؟" required></textarea>'
+        + '<textarea id="note-text" name="text" rows="7" maxlength="2000" placeholder="یادداشتتان را بنویسید…" required></textarea>'
         + '<div class="me-compose-row"><input name="ticketKey" dir="ltr" maxlength="40" placeholder="کلید درخواست (اختیاری)" aria-label="کلید درخواست">'
         + '<button class="primary" type="submit">افزودن یادداشت</button></div></form>';
-    const list = personal.notes.length ? '<ul class="me-list">' + personal.notes.map(note =>
-        '<li class="me-item"><p>' + esc(note.text) + '</p><div class="me-meta">'
+    const list = visible.map(item => '<li><button type="button" data-note-open="' + esc(item.id) + '" aria-pressed="' + (item.id === note?.id) + '"><strong>'
+        + esc(item.text.split('\n')[0]) + "</strong><time>" + timeFormat.format(new Date(item.at)) + "</time></button></li>").join("");
+    const editor = note ? '<article class="note-document"><div class="me-meta"><time>' + timeFormat.format(new Date(note.at)) + '</time>'
         + (note.ticketKey ? '<button type="button" class="me-chip" data-open-key="' + esc(note.ticketKey) + '"><bdi>' + esc(note.ticketKey) + "</bdi></button>" : "")
-        + "<time>" + timeFormat.format(new Date(note.at)) + '</time><button type="button" class="me-remove" data-personal-remove="notes" data-id="' + esc(note.id) + '" aria-label="حذف یادداشت">حذف</button></div></li>').join("") + "</ul>"
-        : emptyState(icon("note"), "هنوز یادداشتی ندارید", "اولین نکته را بالا بنویسید.");
-    return '<section class="me-page">' + form + list + deviceNote + "</section>";
+        + '<button type="button" class="me-remove" data-personal-remove="notes" data-id="' + esc(note.id) + '">حذف یادداشت</button>'
+        + '</div><p>' + esc(note.text) + '</p></article>' : form;
+    return '<div class="notes-layout"><aside class="notes-list" aria-labelledby="notes-list-title"><header><h2 id="notes-list-title">' + icon("note") + ' یادداشت‌ها</h2>'
+        + '<button class="cop-icon" type="button" data-note-new aria-label="یادداشت تازه" title="یادداشت تازه">' + icon("compose") + '</button></header>'
+        + '<label class="visually-hidden" for="notes-query">جست‌وجو در یادداشت‌ها</label><input id="notes-query" class="search" type="search" placeholder="جست‌وجو" value="' + esc(query) + '">'
+        + (list ? '<ul>' + list + '</ul>' : '<p class="empty">' + (query ? 'یادداشتی پیدا نشد.' : 'هنوز یادداشتی ندارید.') + '</p>')
+        + '</aside><section class="notes-editor" aria-label="یادداشت">' + editor + deviceNote + '</section></div>';
 }
 
-export function remindersView(personal, {esc, icon, now = Date.now()}) {
-    const form = '<form class="me-compose" data-personal-form="reminder"><div class="me-compose-row">'
-        + '<input name="title" maxlength="200" placeholder="چه چیزی را پیگیری کنید؟" aria-label="عنوان یادآور" required>'
-        + '<input name="due" type="datetime-local" aria-label="زمان یادآوری">'
-        + '<input name="ticketKey" dir="ltr" maxlength="40" placeholder="کلید درخواست" aria-label="کلید درخواست">'
+export function remindersView(personal, {esc, icon, fa = String, now = Date.now(), filter = "all"}) {
+    const form = '<form class="me-compose reminder-form" data-personal-form="reminder"><div class="reminder-form-grid">'
+        + '<label class="reminder-title">عنوان یادآور<input name="title" maxlength="200" placeholder="چه چیزی را پیگیری کنید؟" required></label>'
+        + calendarMarkup()
+        + '<label class="reminder-ticket">کلید درخواست<input name="ticketKey" dir="ltr" maxlength="40" placeholder="اختیاری"></label>'
         + '<button class="primary" type="submit">افزودن یادآور</button></div></form>';
-    const rows = personal.reminders.map(item => {
+    const tomorrow = new Date(startOfDay(now));
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const groups = [
+        ["today", "امروز", "clock", item => !item.done && item.due >= now && item.due < tomorrow.getTime()],
+        ["scheduled", "زمان‌بندی‌شده", "bell", item => !item.done && item.due >= now],
+        ["all", "همه", "list", () => true],
+        ["overdue", "عقب‌افتاده", "alert", item => !item.done && item.due && item.due < now],
+    ].map(([key, title, symbol, matches]) => ({key, title, symbol, items: personal.reminders.filter(matches)}));
+    const group = groups.find(item => item.key === filter) ?? groups[2];
+    const tiles = '<div class="reminder-tiles" role="group" aria-label="فهرست‌های یادآور">' + groups.map(item =>
+        '<button type="button" data-reminder-filter="' + item.key + '" aria-pressed="' + (item === group) + '">' + icon(item.symbol) + '<strong>'
+        + fa(item.items.length) + '</strong><span>' + item.title + '</span></button>').join('') + '</div>';
+    const rows = group.items.map(item => {
         const late = !item.done && item.due && item.due < now;
         return '<li class="me-item me-reminder' + (item.done ? " done" : "") + (late ? " late" : "") + '">'
             + '<button type="button" class="me-check" data-personal-done="' + esc(item.id) + '" aria-pressed="' + item.done + '" aria-label="انجام شد">' + icon("check") + "</button>"
@@ -97,8 +118,8 @@ export function remindersView(personal, {esc, icon, now = Date.now()}) {
             + (item.ticketKey ? '<button type="button" class="me-chip" data-open-key="' + esc(item.ticketKey) + '"><bdi>' + esc(item.ticketKey) + "</bdi></button>" : "")
             + '<button type="button" class="me-remove" data-personal-remove="reminders" data-id="' + esc(item.id) + '" aria-label="حذف یادآور">حذف</button></div></div></li>';
     }).join("");
-    return '<section class="me-page">' + form + (rows ? '<ul class="me-list">' + rows + "</ul>"
-        : emptyState(icon("bell"), "یادآوری تنظیم نشده", "برای پیگیری‌های امروز یک یادآور بسازید.")) + deviceNote + "</section>";
+    return '<section class="me-page reminders-page">' + tiles + '<h2>' + group.title + '</h2>' + (rows ? '<ul class="me-list">' + rows + "</ul>"
+        : '<p class="empty">یادآوری در این فهرست نیست.</p>') + form + deviceNote + "</section>";
 }
 
 export function savedView(personal, tickets, {esc, icon, badge}) {
@@ -114,5 +135,5 @@ export function savedView(personal, tickets, {esc, icon, badge}) {
             + esc(ticket?.title || key) + "</strong><span><bdi>" + esc(key) + "</bdi></span></button>"
             + (ticket ? badge(ticket) : "") + '<button type="button" class="me-remove" data-personal-remove="saved" data-id="' + esc(key) + '" aria-label="برداشتن از ذخیره‌شده‌ها">برداشتن</button></li>';
     }).join("") + "</ul>" : emptyState(icon("bookmark"), "چیزی ذخیره نشده", "درخواستی را که مدام سراغش می‌روید اینجا نگه دارید.");
-    return '<section class="me-page">' + form + list + deviceNote + "</section>";
+    return '<section class="me-page saved-page">' + list + (form ? '<details class="saved-add"><summary>افزودن به ذخیره‌شده‌ها</summary>' + form + '</details>' : '') + deviceNote + "</section>";
 }

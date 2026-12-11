@@ -58,6 +58,7 @@ test("shows the delegated Jira review in the analysis tab", () => {
                 reason: "Same failure", resolution: "Recorded fix"}], published: false})});
     assert.match(view, /Reviewed Jira case/);
     assert.match(view, /https:\/\/jira\.example\.test\/browse\/OTHER-22/);
+    assert.match(view, /aria-label="مشاهدهٔ OTHER-22 در Jira"/);
     assert.match(view, /Recorded fix/);
 });
 
@@ -85,12 +86,15 @@ test("keeps the Radpa review available in every ticket phase", () => {
     }
 });
 
-test("places the Radpa review icon next to the analyst's result action", () => {
+test("labels Radpa analysis separately from starting analyst work", () => {
     const active = {...ticket, phase: "handling", humanStarted: true};
     const view = renderTicket(active, "overview", helpers);
     const actions = view.match(/<div class="desk-next-actions">([\s\S]*?)<\/div>/)?.[1];
     assert.match(actions ?? "", /data-action="resolve"[\s\S]*data-action="analyze"/);
-    assert.match(actions, /aria-label="بررسی با ردپا".*title="بررسی با ردپا"/);
+    assert.match(actions, /<span>تحلیل با ردپا<\/span>/);
+    const newCase = renderTicket({...ticket, phase: "new", humanStarted: false, urgent: false}, "overview", helpers);
+    assert.match(newCase, /data-action="start"[^>]+title="ثبت شروع رسیدگی توسط شما"/);
+    assert.match(newCase, /<span>شروع رسیدگی کارشناس<\/span>/);
 });
 
 test("ticket read access never renders write actions", () => {
