@@ -5,7 +5,7 @@ const outlines = {
 };
 
 export function ticketIcon(name) {
-    if (name === "analyze") return '<img class="ticket-action-logo" src="./assets/radpa-puzzle-lock-icon.png" alt="">';
+    if (name === "analyze") return '<img class="ticket-action-logo" src="./assets/radpa-app-icon.svg" alt="">';
     return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"
         stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${outlines[name]}</svg>`;
 }

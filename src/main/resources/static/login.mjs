@@ -1,3 +1,20 @@
+// Brand intro plays once per browser tab; it never blocks typing.
+const intro = document.querySelector("#login-intro");
+try {
+    if (sessionStorage.getItem("radpa:intro-seen")) {
+        intro?.remove();
+        document.body.classList.add("intro-seen");
+    } else {
+        sessionStorage.setItem("radpa:intro-seen", "1");
+        const skip = () => { intro?.remove(); document.body.classList.add("intro-seen"); };
+        setTimeout(skip, 2900);
+        intro?.addEventListener("click", skip);
+        addEventListener("keydown", skip, {once: true});
+    }
+} catch {
+    intro?.remove();
+}
+
 const form = document.querySelector("#login-form");
 const password = document.querySelector("#password");
 const toggle = document.querySelector("#password-toggle");
@@ -66,3 +83,9 @@ form.addEventListener("submit", async event => {
 
 retry.addEventListener("click", checkSession);
 void checkSession();
+
+// Lock-screen clock, as in the B+ design.
+const clock = document.querySelector("#login-clock");
+const tick = () => { if (clock) clock.textContent = new Intl.DateTimeFormat("fa-IR", {hour: "2-digit", minute: "2-digit"}).format(new Date()); };
+tick();
+setInterval(tick, 15_000);

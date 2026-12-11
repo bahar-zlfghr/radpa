@@ -5,10 +5,12 @@
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="theme-color" content="#00687F">
     <title th:text="${pageTitle}">ردپا</title>
-    <link rel="icon" type="image/png" th:href="@{/assets/radpa-puzzle-lock-icon.png}">
+    <link rel="icon" type="image/svg+xml" th:href="@{/assets/radpa-app-icon.svg}">
     <link rel="stylesheet" th:href="@{/styles.css}">
     <link rel="stylesheet" th:href="@{/desk.css}">
     <link rel="stylesheet" th:href="@{/workspace.css}">
+    <link rel="stylesheet" th:href="@{/bplus.css}">
+    <script th:src="@{/theme-boot.js}"></script>
 </head>
 <body>
 <img th:fragment="logo(cssClass)" th:class="${cssClass}" th:src="@{/assets/riton.svg}" alt="ریتون">

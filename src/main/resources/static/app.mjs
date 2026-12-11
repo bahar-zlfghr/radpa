@@ -8,6 +8,11 @@ import {jiraDeskPage, jiraOptionsMarkup, renderJiraDesk, renderJiraRows} from ".
 import {renderDashboard} from "./dashboard.mjs";
 import {jiraOpenLink, ticketIcon} from "./ticket-icons.mjs";
 import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleIdPattern, roleNames} from "./access.mjs";
+import {featureById, featureViews, mountFeatureNav, syncNavGroups} from "./features.mjs";
+import {addNote, addReminder, loadPersonal, notesView, reminderSummary, remindersView, removeItem, savePersonal, savedView, toggleSaved, updateItem} from "./personal.mjs";
+import {loadSystem, systemView} from "./system.mjs";
+import {applyTheme, mountMySettings, startGuide} from "./experience.mjs";
+import {symbol} from "./symbols.mjs";
 
 const $ = selector => document.querySelector(selector);
 const messages = new Map(Array.from($("#workspace-messages").content.querySelectorAll("[data-key]"),
@@ -42,10 +47,20 @@ const iconPaths = {
     plus: '<path d="M12 5v14M5 12h14"/>',
     upload: '<path d="M12 16V4m-4 4 4-4 4 4M4 16v4h16v-4"/>',
     check: '<path d="m5 12 4 4L19 6"/>',
-    users: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m8-10a4 4 0 100-8 4 4 0 000 8zm10 10v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/>'
+    users: '<path d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2m8-10a4 4 0 100-8 4 4 0 000 8zm10 10v-2a4 4 0 00-3-3.87M16 3.13a4 4 0 010 7.75"/>',
+    home: '<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>',
+    list: '<path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/>',
+    note: '<path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7M9 7h4"/>',
+    bell: '<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 20a2 2 0 004 0"/>',
+    bookmark: '<path d="M7 3h10v18l-5-4-5 4z"/>',
+    pulse: '<path d="M3 12h4l2-5 4 10 2-5h6"/>',
+    spark: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.7 1.8 1.8.7-1.8.7L19 21l-.7-1.8-1.8-.7 1.8-.7z"/>',
+    search: '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>'
 };
+const navIcon = name => symbol(name) || icon(name);
 const icon = name => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'
     + (iconPaths[name] || '') + '</svg>';
+let personal = {notes: [], reminders: [], saved: []}, systemData;
 let state, currentUser, serverSkew = 0, knowledgeQuery = '', knowledgeFilter = 'all', knowledgePage = 0, evaluationRuns = [], userAccounts = [], roleCatalog = [], permissionCatalog = [];
 
 async function api(method, path, body) {
@@ -171,8 +186,8 @@ const date = timestamp => ticketDateFormatter.format(new Date(timestamp));
 const badge = t => '<span class="badge ' + t.phase + '">' + phases[t.phase] + '</span>';
 
 const pages = {
-    dashboard: ["داشبورد پشتیبانی", "وضعیت صف‌ها و کارهایی که به اقدام شما نیاز دارند."],
-    inbox: ["میز تیکت‌ها", "تیکت را از صف انتخاب کنید و مرحلهٔ فعلی و اقدام بعدی را در پرونده ببینید."],
+    dashboard: ["خانه", "آنچه امروز منتظر شماست."],
+    inbox: ["درخواست‌ها", "درخواست را از صف انتخاب کنید تا مرحلهٔ فعلی و اقدام بعدی را ببینید."],
     knowledge: ["دانش پشتیبانی", "سوابق و شرایط کاربردشان را پیدا و بازبینی کنید."],
     evaluation: ["ارزیابی ردپا", "پیشنهاد ردپا را با پاسخ مرجع تحلیلگر مقایسه کنید."],
     settings: ["تنظیمات ردپا", "تنظیمات محیط نمونه و مهلت پاسخ را مدیریت کنید."],
@@ -180,19 +195,50 @@ const pages = {
 };
 
 const content = {
-    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge})
+    dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon: navIcon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge, reminders: reminderSummary(personal, now()), greeting: greeting()})
         + (hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE") ? '<section class="panel"><button class="secondary" data-action="jira-assistance">پیشنهادها و تنظیمات ردپا</button><button class="secondary" data-action="jira-closures">نتیجهٔ تیکت‌های بسته‌شده</button></section>' : ""),
     inbox: () => state.jiraDesk ? renderJiraInbox() : renderDesk(deskTickets(), deskState(), deskHelpers),
     knowledge: knowledgeView,
     evaluation: evaluationView,
     settings: settingsView,
     users: usersView,
+    notes: () => notesView(personal, {esc, icon}),
+    reminders: () => remindersView(personal, {esc, icon, now: now()}),
+    saved: () => savedView(personal, deskTickets(), {esc, icon, badge}),
+    system: () => systemView(systemData, {esc, fa, identity: currentUser}),
 };
+for (const id of Object.keys(content)) {
+    const feature = featureById(id);
+    if (feature) pages[id] = [feature.title, feature.description];
+}
+
+const dayFormatter = new Intl.DateTimeFormat('fa-IR', {weekday: 'long', day: 'numeric', month: 'long'});
+function greeting() {
+    const hour = new Date(now()).getHours();
+    const part = hour < 12 ? 'صبح بخیر' : hour < 17 ? 'ظهر بخیر' : 'عصر بخیر';
+    return dayFormatter.format(new Date(now())) + ' | ' + part + (currentUser?.username ? ' ' + currentUser.username : '');
+}
+const visibleViews = () => [...allowedViews(currentUser, currentUser.loginMode), ...featureViews(currentUser, state?.features)];
+function storePersonal(next) {
+    personal = next;
+    if (!savePersonal(currentUser.username, personal)) toast('ذخیره روی این مرورگر ممکن نشد.', 'warning');
+    render();
+}
+function openTicketByKey(key) {
+    const ticket = deskTickets().find(t => t.key === key);
+    if (!ticket) {
+        toast('درخواست ' + key + ' در میز فعلی پیدا نشد.', 'warning');
+        return;
+    }
+    filter = 'all';
+    query = '';
+    return go('inbox', ticket.key);
+}
 
 function header() {
     const [title, description] = pages[view];
     const create = hasPermission(currentUser, 'TICKETS_READ') && hasPermission(currentUser, 'TICKETS_WRITE') && !state.jiraDesk && ["inbox", "dashboard"].includes(view) ? '<button class="secondary create-ticket" data-action="new">'
-        + icon("plus") + 'ثبت تیکت نمونه</button>' : "";
+        + icon("plus") + 'ثبت درخواست نمونه</button>' : "";
     return '<header class="topbar"><div><h1 tabindex="-1">' + title + '</h1><p>' + description + '</p><small>'
         + esc((currentUser.roles || [currentUser.role]).map(id => roleCatalog.find(r => r.id === id)?.name || roleNames[id] || id).join('، ')) + ' · ' + esc(currentUser.username || '') + '</small></div>'
         + '<div class="actions">' + create + '<button type="button" class="secondary logout-button" data-action="logout" aria-label="خروج از ردپا">'
@@ -585,14 +631,15 @@ function render() {
     }
     $("#menu-toggle").setAttribute("aria-expanded", menuOpen);
     $("#app-nav").dataset.open = menuOpen;
-    const views = allowedViews(currentUser, currentUser.loginMode);
+    const views = visibleViews();
     document.querySelectorAll("#app-nav [data-nav]").forEach(button => {
         button.hidden = !views.includes(button.dataset.nav);
-        const active = button.dataset.nav === view;
+        const active = button.dataset.nav === view && (!button.dataset.navFilter || button.dataset.navFilter === filter);
         button.classList.toggle("active", active);
         if (active) button.setAttribute("aria-current", "page");
         else button.removeAttribute("aria-current");
     });
+    syncNavGroups($("#app-nav"));
     $(".workspace-inner").innerHTML = header() + content[view]();
     if ($("#rows")) $("#rows").scrollTop = queueScroll;
     if (attribute && !$("#modal").open) {
@@ -631,7 +678,7 @@ function applyFilters() {
 
 async function applyRoute() {
     let [requested, key] = location.hash.slice(1).split("/");
-    const views = allowedViews(currentUser, currentUser.loginMode);
+    const views = visibleViews();
     if (requested === "jira") requested = views.includes("settings") ? "settings" : "inbox";
     view = Object.hasOwn(pages, requested) && views.includes(requested) ? requested : "dashboard";
     if (location.hash !== "#" + view && !location.hash.startsWith("#inbox/")) history.replaceState(null, "", "#" + view);
@@ -662,6 +709,13 @@ async function applyRoute() {
         try {
             evaluationRuns = await api("GET", "/evaluations");
             if (view === "evaluation") render();
+        } catch (error) {
+            toast(error.message, "error");
+        }
+    } else if (view === "system") {
+        try {
+            systemData = await loadSystem(api, currentUser);
+            if (view === "system") render();
         } catch (error) {
             toast(error.message, "error");
         }
@@ -805,9 +859,39 @@ document.addEventListener('click', async e => {
             $("#app-nav").dataset.open = menuOpen;
             return;
         }
+        const openKey = e.target.closest("[data-open-key]");
+        if (openKey) return await openTicketByKey(openKey.dataset.openKey);
+        const remove = e.target.closest("[data-personal-remove]");
+        if (remove) return storePersonal(removeItem(personal, remove.dataset.personalRemove, remove.dataset.id));
+        const done = e.target.closest("[data-personal-done]");
+        if (done) {
+            const item = personal.reminders.find(reminder => reminder.id === done.dataset.personalDone);
+            return storePersonal(updateItem(personal, "reminders", item.id, {done: !item.done}));
+        }
+        if (e.target.closest("[data-system-refresh]")) {
+            systemData = undefined;
+            render();
+            systemData = await loadSystem(api, currentUser);
+            if (view === "system") render();
+            return;
+        }
         const nav = e.target.closest("[data-nav]");
         if (nav) {
             menuOpen = false;
+            if (nav.dataset.navFilter) {
+                filter = nav.dataset.navFilter;
+                query = "";
+                if (state.jiraDesk) {
+                    jiraSearchFields = {};
+                    jiraDraft = {filter};
+                    jiraPage = 0;
+                }
+                if (view === "inbox") {
+                    applyFilters();
+                    return;
+                }
+                ensureSelection(false);
+            }
             await go(nav.dataset.nav);
             window.scrollTo(0, 0);
             $(".topbar h1")?.focus({preventScroll: true});
@@ -1106,6 +1190,36 @@ document.addEventListener('input', e => {
     }
 });
 document.addEventListener('submit', async e => {
+    if (e.target.matches("[data-home-search]")) {
+        e.preventDefault();
+        const text = new FormData(e.target).get("q")?.toString().trim() || "";
+        const note = text && personal.notes.find(item => item.text.includes(text));
+        if (note && !deskTickets().some(ticket => (ticket.key + " " + (ticket.title || "")).includes(text))) return go("notes");
+        filter = "all";
+        query = text;
+        if (state.jiraDesk) {
+            jiraSearchFields = text ? {ticket: text} : {};
+            jiraDraft = {...jiraSearchFields, filter};
+            jiraPage = 0;
+        }
+        ensureSelection(false);
+        await go("inbox");
+        return;
+    }
+    if (e.target.matches("[data-personal-form]")) {
+        e.preventDefault();
+        const form = new FormData(e.target);
+        const kind = e.target.dataset.personalForm;
+        const key = form.get("ticketKey")?.toString().trim() || "";
+        if (kind === "note") storePersonal(addNote(personal, form.get("text"), key));
+        if (kind === "reminder") {
+            const due = form.get("due") ? new Date(form.get("due")).getTime() : null;
+            storePersonal(addReminder(personal, form.get("title"), Number.isFinite(due) ? due : null, key));
+        }
+        if (kind === "saved" && key) storePersonal(toggleSaved(personal, key));
+        $("[data-personal-form] textarea, [data-personal-form] input[name=title]")?.focus();
+        return;
+    }
     if (e.target.matches(".jira-customer-message-form, #jira-message-settings-form")) {
         e.preventDefault();
         const element = e.target;
@@ -1300,8 +1414,11 @@ async function initialize() {
     selected = first?.id;
     detailTab = openTicketTab(first);
     document.querySelectorAll("[data-icon]").forEach(node => {
-        node.innerHTML = icon(node.dataset.icon);
+        node.innerHTML = navIcon(node.dataset.icon);
     });
+    personal = loadPersonal(currentUser.username);
+    mountFeatureNav($("#app-nav"), navIcon, esc);
+    mountMySettings($(".side-bottom"), currentUser, {esc, roleLabel: (currentUser.roles || [currentUser.role]).map(id => roleNames[id] || id).join('، ')});
     $(".shell").hidden = false;
     window.addEventListener("hashchange", () => { void applyRoute(); });
     if (!location.hash) history.replaceState(null, "", "#dashboard");
@@ -1329,6 +1446,8 @@ async function initialize() {
         }
     }
     setInterval(pollState, 5000);
+    setTimeout(() => startGuide(currentUser.username), 450);
 }
 
+applyTheme();
 await initialize();
