@@ -10,15 +10,26 @@ public final class PermissionCatalog {
 
   public static final Map<String, String> LABELS =
       Map.of(
-          "USERS_MANAGE", "مدیریت کاربران",
-          "ROLES_MANAGE", "مدیریت نقش‌ها",
-          "TICKETS_READ", "مشاهدهٔ تیکت‌ها",
-          "TICKETS_WRITE", "رسیدگی به تیکت‌ها",
-          "KNOWLEDGE_REVIEW", "بازبینی دانش",
-          "EVALUATIONS_MANAGE", "ارزیابی‌ها",
-          "JIRA_READ", "مشاهدهٔ Jira",
-          "JIRA_PUBLISH", "ثبت شواهد در Jira",
-          "SETTINGS_MANAGE", "تنظیمات سامانه");
+          "USERS_MANAGE",
+          "مدیریت کاربران",
+          "ROLES_MANAGE",
+          "مدیریت نقش‌ها",
+          "TICKETS_READ",
+          "مشاهدهٔ تیکت‌ها",
+          "TICKETS_WRITE",
+          "رسیدگی به تیکت‌ها",
+          "KNOWLEDGE_REVIEW",
+          "بازبینی دانش",
+          "EVALUATIONS_MANAGE",
+          "ارزیابی‌ها",
+          "JIRA_READ",
+          "مشاهدهٔ Jira",
+          "JIRA_PUBLISH",
+          "ثبت شواهد در Jira",
+          "SETTINGS_MANAGE",
+          "تنظیمات سامانه",
+          "PROCESSING_READ",
+          "مشاهدهٔ سلامت پردازش");
 
   public static List<PermissionView> list() {
     return LABELS.entrySet().stream()
@@ -47,6 +58,7 @@ public final class PermissionCatalog {
   }
 
   public static String required(String path, String method) {
+    if (path.equals("/api/processing/health") && method.equals("GET")) return "PROCESSING_READ";
     if (path.equals("/api/admin/permissions") && method.equals("GET")) return "ROLES_MANAGE";
     if (path.equals("/api/admin/roles") && Set.of("GET", "POST").contains(method))
       return "ROLES_MANAGE";

@@ -28,6 +28,7 @@ public class JiraIntakeScheduler {
   private final JiraEmailNotifications email;
   private final boolean logAutomatic;
   private final String readerUrl;
+  private final ProcessingCheckpoints checkpoints;
   private volatile boolean ready;
   @org.springframework.beans.factory.annotation.Autowired private JiraAutomation automation;
 
@@ -37,7 +38,9 @@ public class JiraIntakeScheduler {
       JiraInternalComment logComments,
       CaptureJiraEvidence capture,
       JiraEmailNotifications email,
-      JiraProcessingProperties settings) {
+      JiraProcessingProperties settings,
+      ProcessingCheckpoints checkpoints) {
+    this.checkpoints = checkpoints;
     String provider = settings.provider();
     this.reader =
         readers.stream()
@@ -69,6 +72,7 @@ public class JiraIntakeScheduler {
     var visitedCursors = new HashSet<String>();
     var seenKeys = new HashSet<String>();
     var subscriptions = email.subscriptions();
+    boolean failed = false;
     try {
       do {
         var page = reader.list(cursor);
@@ -83,22 +87,29 @@ public class JiraIntakeScheduler {
                 && reader instanceof ir.riton.radpa.integration.jira.AtlassianJiraReader jira)
               automation.onIntake(jira, issue);
           } catch (ResponseStatusException e) {
+            failed = true;
             if (e.getStatusCode().equals(HttpStatus.SERVICE_UNAVAILABLE)) throw e;
             LOG.warn(
                 "Jira intake could not read {} ({}); it will retry on a subsequent poll.",
                 summary.key(),
                 e.getStatusCode().value());
           } catch (org.springframework.web.client.RestClientException failure) {
+            failed = true;
             LOG.warn("Jira intake operation did not complete; it will be retried on a later poll.");
           }
         }
         cursor = page.nextCursor();
       } while (cursor != null && visitedCursors.add(cursor));
+      checkpoints.completed(ProcessingCheckpoints.Processor.JIRA_INTAKE, !failed);
       LOG.debug("Jira intake poll completed ({} issues seen).", seenKeys.size());
     } catch (ResponseStatusException e) {
+      checkpoints.completed(ProcessingCheckpoints.Processor.JIRA_INTAKE, false);
       LOG.warn(
           "Jira intake polling paused ({}); it will retry on a subsequent poll.",
           e.getStatusCode().value());
+    } catch (RuntimeException failure) {
+      checkpoints.completed(ProcessingCheckpoints.Processor.JIRA_INTAKE, false);
+      throw failure;
     }
   }
 

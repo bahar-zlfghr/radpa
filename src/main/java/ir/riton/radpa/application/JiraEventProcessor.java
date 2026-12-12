@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 
 @Component
 public final class JiraEventProcessor {
+  private final ProcessingCheckpoints checkpoints;
   private final JiraEventInbox inbox;
   private final AtlassianJiraReader jira;
   private final RadpaService service;
@@ -24,7 +25,9 @@ public final class JiraEventProcessor {
       RadpaService service,
       JiraAutomation automation,
       JiraEmailNotifications email,
-      JiraProcessingProperties settings) {
+      JiraProcessingProperties settings,
+      ProcessingCheckpoints checkpoints) {
+    this.checkpoints = checkpoints;
     this.inbox = inbox;
     this.jira = jira;
     this.service = service;
@@ -56,8 +59,10 @@ public final class JiraEventProcessor {
           }
         }
         inbox.finish(event, token, true);
+        checkpoints.completed(ProcessingCheckpoints.Processor.JIRA_WEBHOOK, true);
       } catch (RuntimeException failure) {
         inbox.finish(event, token, false);
+        checkpoints.completed(ProcessingCheckpoints.Processor.JIRA_WEBHOOK, false);
       }
     }
   }

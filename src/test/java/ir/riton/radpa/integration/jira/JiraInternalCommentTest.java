@@ -110,13 +110,13 @@ class JiraInternalCommentTest {
     when(service.jiraLogPending(issue.id())).thenReturn(true, false);
 
     var manual = new JiraIntakeScheduler(List.of(reader),service,comments,capture,email,
-        ir.riton.radpa.JiraSettingsFixtures.bind(java.util.Map.of("base-url",base,"auth-mode","basic","username","fixture","token","synthetic","jql","project = TEST","intake-enabled",true)));
+        ir.riton.radpa.JiraSettingsFixtures.bind(java.util.Map.of("base-url",base,"auth-mode","basic","username","fixture","token","synthetic","jql","project = TEST","intake-enabled",true)),mock(ir.riton.radpa.application.ProcessingCheckpoints.class));
     manual.ready();
     manual.poll();
     verify(capture, never()).capture(summary.key(), issue.id());
 
     var automatic = new JiraIntakeScheduler(List.of(reader),service,comments,capture,email,
-        ir.riton.radpa.JiraSettingsFixtures.bind(java.util.Map.of("base-url",base,"auth-mode","basic","username","fixture","token","synthetic","jql","project = TEST","intake-enabled",true,"log-automatic",true)));
+        ir.riton.radpa.JiraSettingsFixtures.bind(java.util.Map.of("base-url",base,"auth-mode","basic","username","fixture","token","synthetic","jql","project = TEST","intake-enabled",true,"log-automatic",true)),mock(ir.riton.radpa.application.ProcessingCheckpoints.class));
     automatic.ready();
     automatic.poll();
     automatic.poll();

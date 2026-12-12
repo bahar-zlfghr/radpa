@@ -1,3 +1,4 @@
+import {createProcessingHealth} from "./processing-health.mjs";
 import {jiraStatusLabel} from "./jira-status-labels.mjs";
 import {openJiraClosures,checkClosureNotice} from "./jira-closure.mjs";
 import {openJiraAssistance} from "./jira-assistance.mjs";
@@ -104,6 +105,11 @@ async function refresh() {
         accept({serverTime: Date.now(), offset: 0, tickets: [], knowledge: [], settings: {waitMinutes: 0}, jiraDesk: false});
     }
 }
+
+const processingHealth=createProcessingHealth({api,identity:()=>currentUser,onChange:()=>{
+    const card=document.querySelector("[data-processing-health]");
+    if(view==="dashboard"&&card)card.outerHTML=processingHealth.markup({esc,fa});
+}});
 
 let selected, view = "dashboard", filter = "all", query = "";
 let detailTab = "overview", mobileDetail = false;
@@ -700,11 +706,12 @@ function render() {
         if (section) section.open = true;
     }
     $("#workspace-main").dataset.view = view;
-    $(".workspace-inner").innerHTML = header() + content[view]();
+    $(".workspace-inner").innerHTML = header() + content[view]() + (view==="dashboard"?processingHealth.markup({esc,fa}):"");
     const renderedQueue = state.jiraDesk ? $(".jira-board .desk-queue") : $("#rows");
     if (renderedQueue) renderedQueue.scrollTop = queueScroll;
     syncCaseFocus();
     syncWorkspaceTools();
+    if(view==="dashboard")void processingHealth.refresh();
     if (attribute && !$("#modal").open) {
         $("#app").querySelector("[" + attribute + '="' + CSS.escape(focused.getAttribute(attribute)) + '"]')
             ?.focus({preventScroll: true});
@@ -1519,6 +1526,7 @@ async function pollState() {
             currentUser = session;
             await applyRoute();
         }
+        if(view==="dashboard")void processingHealth.refresh();
         if (!hasPermission(currentUser, 'TICKETS_READ')) return;
         const before = state;
         if (hasPermission(currentUser,"JIRA_READ") && hasPermission(currentUser,"TICKETS_WRITE"))
