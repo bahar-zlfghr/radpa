@@ -2,9 +2,11 @@ package ir.riton.radpa.application;
 
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.Operation.*;
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.report;
+import static ir.riton.radpa.domain.ClosureReviewState.*;
 
 import ir.riton.radpa.application.port.DeliveryExecutor;
 import ir.riton.radpa.application.port.JiraClosureGateway;
+import ir.riton.radpa.domain.ClosureReviewState;
 import ir.riton.radpa.domain.DeliveryResult.*;
 import ir.riton.radpa.domain.JiraClosureReview.*;
 import ir.riton.radpa.domain.Knowledge;
@@ -133,6 +135,7 @@ public class JiraClosureReviews {
   public Review draft(String username, String id, long version, Answers answers) {
     var review = get(username, id);
     requireOwner(username, review);
+    requireTransition(review, DRAFT);
     validate(review, answers, false);
     if (!reviews.saveDraft(username, id, version, answers, System.currentTimeMillis()))
       throw conflict("چک‌لیست تغییر کرده یا تیکت بازگشایی شده است.");
@@ -144,6 +147,7 @@ public class JiraClosureReviews {
       String username, String id, long version, Answers answers, IntakeIssue live) {
     var review = get(username, id);
     requireOwner(username, review);
+    requireTransition(review, SUBMITTED);
     validate(review, answers, true);
     if (!live.closed() || !review.issueId().equals(live.id()) || !currentCycle(review))
       throw conflict("تیکت باز است یا دورهٔ بسته‌شدن تغییر کرده است.");
@@ -179,15 +183,16 @@ public class JiraClosureReviews {
   public Review publish(JiraClosureGateway jira, String username, String id) {
     var r = get(username, id);
     requireOwner(username, r);
-    if ("PUBLISHED".equals(r.state())) return r;
-    if (!Set.of("SUBMITTED", "PUBLISHING").contains(r.state()) || !currentCycle(r))
+    if (r.state() == PUBLISHED) return r;
+    if ((r.state() != SUBMITTED && r.state() != PUBLISHING) || !currentCycle(r))
       throw conflict("نتیجهٔ ثبت‌شدهٔ همین دوره لازم است.");
     String marker = "[RADPA-CLOSURE:v1:" + id + "]";
     jira.requireClosedForReview(r.issueKey(), r.issueId());
-    if ("PUBLISHING".equals(r.state())) {
+    if (r.state() == PUBLISHING) {
       if (!jira.hasInternalNote(r.issueKey(), marker))
         throw conflict("نتیجهٔ انتشار هنوز مشخص نیست؛ بدون ارسال دوباره، بعداً تطبیق دهید.");
     } else {
+      requireTransition(r, PUBLISHING);
       if (!reviews.claimPublication(id)) throw conflict("انتشار در حال انجام است.");
       var result =
           deliveries.execute(
@@ -207,6 +212,11 @@ public class JiraClosureReviews {
     }
     reviews.completePublication(id);
     return get(username, id);
+  }
+
+  private void requireTransition(Review review, ClosureReviewState target) {
+    if (!review.state().canTransitionTo(target))
+      throw conflict("این تغییر وضعیت برای چک‌لیست مجاز نیست.");
   }
 
   private boolean currentCycle(Review r) {

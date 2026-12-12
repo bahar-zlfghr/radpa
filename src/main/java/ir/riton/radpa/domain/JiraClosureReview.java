@@ -24,5 +24,5 @@ public final class JiraClosureReview {
       long templateVersion,
       List<Item> items,
       Answers answers,
-      String state) {}
+      ClosureReviewState state) {}
 }

@@ -2,6 +2,7 @@ package ir.riton.radpa.persistence;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import ir.riton.radpa.domain.ClosureReviewState;
 import ir.riton.radpa.domain.JiraClosureReview.*;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -198,7 +199,7 @@ VALUES (?,?,?,?,?,?,?,?,'PENDING',?)
         row.getLong("template_version"),
         items(row.getString("items")),
         answers(row.getString("answers")),
-        row.getString("state"));
+        ClosureReviewState.valueOf(row.getString("state")));
   }
 
   private String write(Object value) {

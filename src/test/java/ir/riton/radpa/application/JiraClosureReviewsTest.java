@@ -1,5 +1,6 @@
 package ir.riton.radpa.application;
 
+import static ir.riton.radpa.domain.ClosureReviewState.*;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
@@ -32,7 +33,8 @@ class JiraClosureReviewsTest {
         new JiraClosureReviews(
             new ir.riton.radpa.persistence.JiraClosureReviewRepository(
                 new JdbcTemplate(source), new ObjectMapper()),
-            knowledge, new ir.riton.radpa.integration.delivery.HttpDeliveryExecutor());
+            knowledge,
+            new ir.riton.radpa.integration.delivery.HttpDeliveryExecutor());
     local = Ticket.create("SUP-1", "", "A", false, 0);
     local.jiraIssueId = "100";
     local.handledBy = "analyst";
@@ -52,7 +54,7 @@ class JiraClosureReviewsTest {
         .isNotNull();
     reviews.observe(issue(false), local);
     assertThat(reviews.pending("analyst")).isEmpty();
-    assertThat(reviews.get("analyst", first.id()).state()).isEqualTo("REOPENED");
+    assertThat(reviews.get("analyst", first.id()).state()).isEqualTo(REOPENED);
     assertThat(reviews.get("analyst", first.id()).answers()).isEqualTo(draft);
     reviews.observe(issue(true), local);
     assertThat(reviews.list("analyst")).hasSize(2);
@@ -79,14 +81,14 @@ class JiraClosureReviewsTest {
     var answer =
         new Answers(checks, "مسئله ثبت اطلاعات پرونده", "", "آموزش استفاده از فرم ارائه شد.");
     var submitted = reviews.submit("analyst", r.id(), r.version(), answer, issue(true));
-    assertThat(submitted.state()).isEqualTo("SUBMITTED");
+    assertThat(submitted.state()).isEqualTo(SUBMITTED);
     var captured = ArgumentCaptor.forClass(Knowledge.class);
     verify(knowledge).save(captured.capture());
     assertThat(captured.getValue().cause).isEmpty();
     assertThat(captured.getValue().verified).isFalse();
     assertThat(captured.getValue().solution).isEqualTo(answer.solution());
     var jira = mock(AtlassianJiraReader.class);
-    assertThat(reviews.publish(jira, "analyst", r.id()).state()).isEqualTo("PUBLISHED");
+    assertThat(reviews.publish(jira, "analyst", r.id()).state()).isEqualTo(PUBLISHED);
     reviews.publish(jira, "analyst", r.id());
     verify(jira, times(1))
         .publishClosureNote(eq("SUP-1"), eq("100"), anyString(), contains("ثبت نشده"));
@@ -110,10 +112,10 @@ class JiraClosureReviewsTest {
         .when(jira)
         .publishClosureNote(anyString(), anyString(), anyString(), anyString());
     assertThatThrownBy(() -> reviews.publish(jira, "analyst", r.id())).isNotNull();
-    assertThat(reviews.get("analyst", r.id()).state()).isEqualTo("PUBLISHING");
+    assertThat(reviews.get("analyst", r.id()).state()).isEqualTo(PUBLISHING);
     assertThatThrownBy(() -> reviews.publish(jira, "analyst", r.id())).isNotNull();
     when(jira.hasInternalNote(anyString(), anyString())).thenReturn(true);
-    assertThat(reviews.publish(jira, "analyst", r.id()).state()).isEqualTo("PUBLISHED");
+    assertThat(reviews.publish(jira, "analyst", r.id()).state()).isEqualTo(PUBLISHED);
     verify(jira, times(1)).publishClosureNote(anyString(), anyString(), anyString(), anyString());
   }
 
@@ -165,9 +167,9 @@ class JiraClosureReviewsTest {
     assertThatThrownBy(() -> reviews.list("analyst", -1))
         .isInstanceOf(IllegalArgumentException.class);
     var resumed = reviews.get("analyst", old.id());
-    assertThat(resumed.state()).isEqualTo("DRAFT");
+    assertThat(resumed.state()).isEqualTo(DRAFT);
     assertThat(reviews.draft("analyst", old.id(), resumed.version(), answer).state())
-        .isEqualTo("DRAFT");
+        .isEqualTo(DRAFT);
     assertThat(reviews.pending("analyst", 100)).extracting(Review::id).contains(old.id());
     assertThat(reviews.pending("other")).isEmpty();
   }
