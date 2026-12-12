@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.domain.Ticket;
+import ir.riton.radpa.domain.TrainingSuggestionState;
 import ir.riton.radpa.integration.jira.*;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import ir.riton.radpa.integration.jira.JiraReader.Summary;
@@ -83,10 +84,10 @@ class JiraTrainingTest {
                 QUOTE,
                 "روش ثبت پرونده را مطابق راهنما مرور کنید."));
     var suggestion = training.evaluate(jira, "analyst", "SUP-1").getFirst();
-    assertThat(suggestion.state()).isEqualTo("NEW");
+    assertThat(suggestion.state()).isEqualTo(TrainingSuggestionState.NEW);
     verify(jira, never()).publishReviewNote(anyString(), anyString(), anyString());
     assertThat(training.approve(jira, "analyst", suggestion.id(), suggestion.bodyHash()).state())
-        .isEqualTo("RECORDED");
+        .isEqualTo(TrainingSuggestionState.RECORDED);
     verify(jira).publishReviewNote(eq("SUP-1"), contains("RADPA-TRAINING"), contains(QUOTE));
     verify(jira, never()).publishCustomerMessage(anyString(), anyString());
     rules.revoke(rule.id());
@@ -118,7 +119,8 @@ class JiraTrainingTest {
             true));
     // false means the remote outcome was not confirmed, not a permission to resend.
     when(jira.publishCustomerMessage(anyString(), anyString())).thenReturn(false);
-    assertThat(training.evaluate(jira, "analyst", "SUP-1").getFirst().state()).isEqualTo("POSTING");
+    assertThat(training.evaluate(jira, "analyst", "SUP-1").getFirst().state())
+        .isEqualTo(TrainingSuggestionState.POSTING);
     training.evaluate(jira, "analyst", "SUP-1");
     verify(jira, times(1)).publishCustomerMessage(anyString(), anyString());
   }
@@ -169,16 +171,16 @@ class JiraTrainingTest {
         .isNotNull();
     when(jira.publishCustomerMessage(anyString(), anyString())).thenReturn(false);
     assertThat(training.approve(jira, "first", first.id(), first.bodyHash()).state())
-        .isEqualTo("POSTING");
+        .isEqualTo(TrainingSuggestionState.POSTING);
     assertThat(training.approve(jira, "second", second.id(), second.bodyHash()).state())
-        .isEqualTo("POSTING");
+        .isEqualTo(TrainingSuggestionState.POSTING);
     verify(jira, times(1)).publishCustomerMessage(anyString(), anyString());
     db.update("UPDATE jira_training_delivery SET updated_at=0");
     when(jira.publicCommentBody("SUP-1", "comment-1")).thenReturn(first.body());
     assertThat(training.reconcile(jira, "second", second.id(), "comment-1").state())
-        .isEqualTo("SENT");
+        .isEqualTo(TrainingSuggestionState.SENT);
     assertThat(training.reconcile(jira, "first", first.id(), "comment-1").state())
-        .isEqualTo("SENT");
+        .isEqualTo(TrainingSuggestionState.SENT);
     verify(jira, times(1)).publishCustomerMessage(anyString(), anyString());
   }
 

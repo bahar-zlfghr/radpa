@@ -6,7 +6,7 @@ public record RecurringProposal(
     String id,
     String product,
     List<Source> sources,
-    String state,
+    RecurringProposalState state,
     String jiraKey,
     boolean internalRecorded,
     boolean linksRecorded) {

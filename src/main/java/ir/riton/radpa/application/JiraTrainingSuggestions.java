@@ -6,8 +6,10 @@ import static ir.riton.radpa.application.JiraDeliveryDiagnostics.report;
 import ir.riton.radpa.application.port.DeliveryExecutor;
 import ir.riton.radpa.application.port.JiraTrainingGateway;
 import ir.riton.radpa.domain.DeliveryResult.*;
+import ir.riton.radpa.domain.TrainingDeliveryState;
 import ir.riton.radpa.domain.TrainingRule;
 import ir.riton.radpa.domain.TrainingSuggestion;
+import ir.riton.radpa.domain.TrainingSuggestionState;
 import ir.riton.radpa.integration.jira.*;
 import ir.riton.radpa.persistence.TicketRepository;
 import ir.riton.radpa.persistence.TrainingSuggestionRepository;
@@ -83,8 +85,8 @@ public final class JiraTrainingSuggestions {
     var suggestion = owned(username, id);
     if (!suggestion.bodyHash().equals(expectedBodyHash))
       throw new IllegalArgumentException("پیش‌نویس تغییر کرده است؛ دوباره آن را بخوانید.");
-    if (!"NEW".equals(suggestion.state()) && !"REJECTED".equals(suggestion.state()))
-      return suggestion;
+    if (suggestion.state() != TrainingSuggestionState.NEW
+        && suggestion.state() != TrainingSuggestionState.REJECTED) return suggestion;
     var issue = jira.readForIntake(suggestion.issueKey(), true);
     String saved = repository.contentHash(id);
     if (!JiraContent.fingerprint(issue).equals(saved))
@@ -105,7 +107,7 @@ public final class JiraTrainingSuggestions {
             + suggestion.body());
     repository.markInternal(id);
     if (!policies.get(username).trainingPublic()) {
-      repository.recordInternal(id);
+      repository.recordInternal(username, id);
       return owned(username, id);
     }
     int claimed = repository.claimDelivery(issue.id(), suggestion.ruleId(), suggestion.bodyHash());
@@ -118,11 +120,11 @@ public final class JiraTrainingSuggestions {
                       ? Boolean.TRUE
                       : null);
       if (result instanceof Confirmed<?>)
-        repository.deliveryState(issue.id(), suggestion.ruleId(), "SENT");
+        repository.deliveryState(issue.id(), suggestion.ruleId(), TrainingDeliveryState.SENT);
       else {
         report(TRAINING_PUBLIC_MESSAGE, result);
         if (result instanceof Rejected<?>)
-          repository.deliveryState(issue.id(), suggestion.ruleId(), "REJECTED");
+          repository.deliveryState(issue.id(), suggestion.ruleId(), TrainingDeliveryState.REJECTED);
       }
     }
     return syncDelivery(username, id, issue.id(), suggestion);
@@ -135,7 +137,7 @@ public final class JiraTrainingSuggestions {
       throw new IllegalArgumentException(
           "پیام دیگری برای این راهنما ارسال شده یا در انتظار تعیین نتیجه است؛ ارسال دوباره مجاز"
               + " نیست.");
-    repository.setState(receipt.state(), id, username);
+    repository.setState(TrainingSuggestionState.valueOf(receipt.state().name()), id, username);
     return owned(username, id);
   }
 
@@ -147,8 +149,9 @@ public final class JiraTrainingSuggestions {
         repository
             .delivery(issueId, suggestion.ruleId())
             .orElseThrow(() -> new IllegalArgumentException("رسید ارسال پیدا نشد."));
-    if ("SENT".equals(receipt.state())) return syncDelivery(username, id, issueId, suggestion);
-    if (!"POSTING".equals(receipt.state())
+    if (receipt.state() == TrainingDeliveryState.SENT)
+      return syncDelivery(username, id, issueId, suggestion);
+    if (receipt.state() != TrainingDeliveryState.POSTING
         || receipt.updatedAt() > System.currentTimeMillis() - 60_000
         || !suggestion.bodyHash().equals(receipt.bodyHash())
         || !suggestion

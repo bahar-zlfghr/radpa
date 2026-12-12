@@ -6,7 +6,7 @@ public record TrainingSuggestion(
     String ruleId,
     String body,
     String bodyHash,
-    String state,
+    TrainingSuggestionState state,
     boolean internalRecorded,
     String sourceKey,
     String sourceQuote) {}

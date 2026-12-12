@@ -9,6 +9,7 @@ import ir.riton.radpa.application.port.JiraImprovementGateway.RecurringSource;
 import ir.riton.radpa.domain.DeliveryResult.*;
 import ir.riton.radpa.domain.RecurringProposal;
 import ir.riton.radpa.domain.RecurringProposal.Source;
+import ir.riton.radpa.domain.RecurringProposalState;
 import ir.riton.radpa.domain.Workflow;
 import ir.riton.radpa.integration.jira.JiraContent;
 import ir.riton.radpa.persistence.RecurringProposalRepository;
@@ -65,13 +66,15 @@ public final class JiraRecurringProposals {
     }
     if (policy.improvementMode() == JiraAssistancePolicies.Mode.AUTOMATIC)
       for (var proposal : list(username))
-        if (!"DISMISSED".equals(proposal.state())) approve(jira, username, proposal.id());
+        if (proposal.state() != RecurringProposalState.DISMISSED)
+          approve(jira, username, proposal.id());
     return list(username);
   }
 
   public RecurringProposal approve(JiraImprovementGateway jira, String username, String id) {
     var p = list(username).stream().filter(row -> row.id().equals(id)).findFirst().orElseThrow();
-    if ("DISMISSED".equals(p.state())) throw new IllegalArgumentException("پیشنهاد رد شده است.");
+    if (p.state() == RecurringProposalState.DISMISSED)
+      throw new IllegalArgumentException("پیشنهاد رد شده است.");
     var policy = policies.get(username);
     if (policy.improvementProject().isBlank())
       throw new IllegalArgumentException("پروژه مقصد تسک بهبود را در تنظیمات وارد کنید.");

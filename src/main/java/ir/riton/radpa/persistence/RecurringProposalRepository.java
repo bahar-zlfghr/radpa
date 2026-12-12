@@ -1,9 +1,13 @@
 package ir.riton.radpa.persistence;
 
+import static ir.riton.radpa.persistence.LifecycleSql.sources;
+
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import ir.riton.radpa.domain.ImprovementDeliveryState;
 import ir.riton.radpa.domain.RecurringProposal;
 import ir.riton.radpa.domain.RecurringProposal.Source;
+import ir.riton.radpa.domain.RecurringProposalState;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -16,7 +20,7 @@ public class RecurringProposalRepository {
         row.getString(1),
         row.getString(2),
         parse(row.getString(3)),
-        row.getString(4),
+        RecurringProposalState.valueOf(row.getString(4)),
         row.getString(5),
         row.getBoolean(6),
         row.getBoolean(7));
@@ -67,39 +71,61 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
     return db.update(
         "INSERT INTO jira_improvement_delivery(id,state,project_key,created_by) VALUES"
             + " (?,'CREATING',?,?) ON CONFLICT(id) DO UPDATE SET state='CREATING' WHERE"
-            + " jira_improvement_delivery.state='REJECTED'",
+            + " jira_improvement_delivery.state IN ("
+            + sources(ImprovementDeliveryState.CREATING, false)
+            + ")",
         id,
         project,
         username);
   }
 
   public void markCreating(String username, String id) {
-    db.update(
-        "UPDATE jira_recurring_proposals SET state='CREATING',updated_at=? WHERE username=? AND"
-            + " id=?",
-        System.currentTimeMillis(),
-        username,
-        id);
+    setState(username, id, RecurringProposalState.CREATING);
+  }
+
+  private void setState(String username, String id, RecurringProposalState target) {
+    if (db.update(
+            "UPDATE jira_recurring_proposals SET state=?,updated_at=? WHERE username=? AND id=? AND"
+                + " state IN ("
+                + sources(target)
+                + ")",
+            target.name(),
+            System.currentTimeMillis(),
+            username,
+            id)
+        != 1)
+      throw new IllegalArgumentException("وضعیت پیشنهاد تغییر کرده یا این انتقال مجاز نیست.");
   }
 
   @Transactional
   public void rejectCreation(String username, String id) {
-    db.update(
-        "UPDATE jira_recurring_proposals SET state='REJECTED' WHERE username=? AND id=?",
-        username,
-        id);
-    db.update("UPDATE jira_improvement_delivery SET state='REJECTED' WHERE id=?", id);
+    if (db.update(
+            "UPDATE jira_improvement_delivery SET state='REJECTED' WHERE id=? AND state IN ("
+                + sources(ImprovementDeliveryState.REJECTED)
+                + ")",
+            id)
+        != 1)
+      throw new IllegalStateException("Improvement delivery transition is no longer permitted");
+    setState(username, id, RecurringProposalState.REJECTED);
   }
 
   @Transactional
   public void completeCreation(String key, String username, String id) {
     db.update(
-        "UPDATE jira_improvement_delivery SET state='CREATED',jira_key=? WHERE id=?", key, id);
-    db.update(
-        "UPDATE jira_recurring_proposals SET jira_key=?,state='CREATED' WHERE username=? AND id=?",
+        "UPDATE jira_improvement_delivery SET state='CREATED',jira_key=? WHERE id=? AND state IN ("
+            + sources(ImprovementDeliveryState.CREATED)
+            + ")",
         key,
-        username,
         id);
+    if (db.update(
+            "UPDATE jira_recurring_proposals SET jira_key=?,state='CREATED' WHERE username=? AND"
+                + " id=? AND state IN ("
+                + sources(RecurringProposalState.CREATED)
+                + ")",
+            key,
+            username,
+            id)
+        != 1) throw new IllegalArgumentException("پیشنهاد دیگر قابل تأیید نیست.");
   }
 
   public void recordResults(boolean internal, boolean linked, String username, String id) {
@@ -113,12 +139,7 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
   }
 
   public void dismiss(String username, String id) {
-    if (db.update(
-            "UPDATE jira_recurring_proposals SET state='DISMISSED' WHERE username=? AND id=? AND"
-                + " state IN ('NEW','REJECTED')",
-            username,
-            id)
-        != 1) throw new IllegalArgumentException("این پیشنهاد قابل رد کردن نیست.");
+    setState(username, id, RecurringProposalState.DISMISSED);
   }
 
   private String serialize(List<Source> refs) {
@@ -137,13 +158,17 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
     }
   }
 
-  public record Receipt(String projectKey, String jiraKey) {}
+  public record Receipt(String projectKey, String jiraKey, ImprovementDeliveryState state) {}
 
   public Optional<Receipt> receipt(String id) {
     return db
         .query(
-            "SELECT project_key,jira_key FROM jira_improvement_delivery WHERE id=?",
-            (r, i) -> new Receipt(r.getString(1), r.getString(2)),
+            "SELECT project_key,jira_key,state FROM jira_improvement_delivery WHERE id=?",
+            (r, i) ->
+                new Receipt(
+                    r.getString(1),
+                    r.getString(2),
+                    ImprovementDeliveryState.valueOf(r.getString(3))),
             id)
         .stream()
         .findFirst();

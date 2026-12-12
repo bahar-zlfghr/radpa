@@ -5,6 +5,7 @@ import static org.mockito.Mockito.*;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.application.port.JiraImprovementGateway.RecurringSource;
+import ir.riton.radpa.domain.RecurringProposalState;
 import ir.riton.radpa.integration.jira.*;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import ir.riton.radpa.integration.jira.JiraReader.Summary;
@@ -130,6 +131,6 @@ class JiraRecurringProposalsTest {
     service.scan(jira, "a");
     verify(jira, times(1))
         .createImprovement(anyString(), anyString(), anyString(), anyList(), anyString());
-    assertThat(service.list("a").getFirst().state()).isEqualTo("CREATING");
+    assertThat(service.list("a").getFirst().state()).isEqualTo(RecurringProposalState.CREATING);
   }
 }

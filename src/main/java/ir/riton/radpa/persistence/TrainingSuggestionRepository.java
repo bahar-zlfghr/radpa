@@ -1,6 +1,10 @@
 package ir.riton.radpa.persistence;
 
+import static ir.riton.radpa.persistence.LifecycleSql.sources;
+
+import ir.riton.radpa.domain.TrainingDeliveryState;
 import ir.riton.radpa.domain.TrainingSuggestion;
+import ir.riton.radpa.domain.TrainingSuggestionState;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
@@ -16,7 +20,7 @@ public class TrainingSuggestionRepository {
               row.getString("rule_id"),
               row.getString("body"),
               row.getString("body_hash"),
-              row.getString("state"),
+              TrainingSuggestionState.valueOf(row.getString("state")),
               row.getBoolean("internal_recorded"),
               row.getString("source_key"),
               row.getString("source_quote"));
@@ -85,11 +89,8 @@ WHERE jira_training_suggestions.state='NEW' AND jira_training_suggestions.userna
     db.update("UPDATE jira_training_suggestions SET internal_recorded=TRUE WHERE id=?", id);
   }
 
-  public void recordInternal(String id) {
-    db.update(
-        "UPDATE jira_training_suggestions SET state='RECORDED' WHERE id=? AND state IN"
-            + " ('NEW','REJECTED')",
-        id);
+  public void recordInternal(String username, String id) {
+    setState(TrainingSuggestionState.RECORDED, id, username);
   }
 
   public int claimDelivery(String issueId, String ruleId, String bodyHash) {
@@ -98,28 +99,38 @@ WHERE jira_training_suggestions.state='NEW' AND jira_training_suggestions.userna
         INSERT INTO jira_training_delivery(issue_id,rule_id,state,body_hash,updated_at)
         VALUES (?,?,'POSTING',?,?) ON CONFLICT(issue_id,rule_id) DO UPDATE
         SET state='POSTING',body_hash=excluded.body_hash,updated_at=excluded.updated_at
-        WHERE jira_training_delivery.state='REJECTED'
-        """,
+        WHERE jira_training_delivery.state IN (%s)
+        """
+            .formatted(sources(TrainingDeliveryState.POSTING, false)),
         issueId,
         ruleId,
         bodyHash,
         System.currentTimeMillis());
   }
 
-  public void deliveryState(String issueId, String ruleId, String state) {
-    db.update(
-        "UPDATE jira_training_delivery SET state=? WHERE issue_id=? AND rule_id=?",
-        state,
-        issueId,
-        ruleId);
+  public void deliveryState(String issueId, String ruleId, TrainingDeliveryState state) {
+    if (db.update(
+            "UPDATE jira_training_delivery SET state=? WHERE issue_id=? AND rule_id=? AND state IN"
+                + " ("
+                + sources(state)
+                + ")",
+            state.name(),
+            issueId,
+            ruleId)
+        != 1)
+      throw new IllegalStateException("Training delivery transition is no longer permitted");
   }
 
-  public void setState(String state, String id, String username) {
-    db.update(
-        "UPDATE jira_training_suggestions SET state=? WHERE id=? AND username=?",
-        state,
-        id,
-        username);
+  public void setState(TrainingSuggestionState state, String id, String username) {
+    if (db.update(
+            "UPDATE jira_training_suggestions SET state=? WHERE id=? AND username=? AND state IN ("
+                + sources(state)
+                + ")",
+            state.name(),
+            id,
+            username)
+        != 1)
+      throw new IllegalArgumentException("وضعیت پیشنهاد تغییر کرده یا این انتقال مجاز نیست.");
   }
 
   public String issueId(String id) {
@@ -137,12 +148,7 @@ WHERE jira_training_suggestions.state='NEW' AND jira_training_suggestions.userna
   }
 
   public void dismiss(String username, String id) {
-    if (db.update(
-            "UPDATE jira_training_suggestions SET state='DISMISSED' WHERE username=? AND id=? AND"
-                + " state IN ('NEW','REJECTED')",
-            username,
-            id)
-        != 1) throw new IllegalArgumentException("پیشنهاد قابل رد کردن نیست.");
+    setState(TrainingSuggestionState.DISMISSED, id, username);
   }
 
   public TrainingSuggestion owned(String username, String id) {
@@ -159,14 +165,16 @@ WHERE jira_training_suggestions.state='NEW' AND jira_training_suggestions.userna
             () -> new IllegalArgumentException("پیشنهاد پیدا نشد یا متعلق به کارشناس دیگری است."));
   }
 
-  public record Delivery(String state, String bodyHash, long updatedAt) {}
+  public record Delivery(TrainingDeliveryState state, String bodyHash, long updatedAt) {}
 
   public Optional<Delivery> delivery(String issueId, String ruleId) {
     return db
         .query(
             "SELECT state,body_hash,updated_at FROM jira_training_delivery WHERE issue_id=? AND"
                 + " rule_id=?",
-            (r, i) -> new Delivery(r.getString(1), r.getString(2), r.getLong(3)),
+            (r, i) ->
+                new Delivery(
+                    TrainingDeliveryState.valueOf(r.getString(1)), r.getString(2), r.getLong(3)),
             issueId,
             ruleId)
         .stream()
