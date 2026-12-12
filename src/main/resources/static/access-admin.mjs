@@ -5,7 +5,7 @@ const permissionGroups = [
     ["رسیدگی به تیکت‌ها", ["TICKETS_READ", "TICKETS_WRITE"]],
     ["دانش و ارزیابی", ["KNOWLEDGE_REVIEW", "EVALUATIONS_MANAGE"]],
     ["اتصال به Jira", ["JIRA_READ", "JIRA_PUBLISH"]],
-    ["مدیریت سامانه", ["USERS_MANAGE", "ROLES_MANAGE", "SETTINGS_MANAGE"]],
+    ["مدیریت سامانه", ["USERS_MANAGE", "ROLES_MANAGE", "SETTINGS_MANAGE", "PROCESSING_READ"]],
 ];
 const refreshIcon = '<svg class="refresh-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v4h-4M4 17v-4h4"/><path d="M19.9 11a8 8 0 0 0-14.5-3.6M4.1 13a8 8 0 0 0 14.5 3.6"/></svg>';
 
@@ -29,7 +29,10 @@ function membership(roles, selected, esc) {
 }
 
 function permissionsGrid(permissions, selected, esc) {
-    return `<div class="access-permission-grid">${permissionGroups.map(([title, ids]) => {
+    const grouped = new Set(permissionGroups.flatMap(([, ids]) => ids));
+    const additional = permissions.filter(permission => !grouped.has(permission.key)).map(permission => permission.key);
+    const groups = additional.length ? [...permissionGroups, ["سایر مجوزها", additional]] : permissionGroups;
+    return `<div class="access-permission-grid">${groups.map(([title, ids]) => {
         const group = permissions.filter(permission => ids.includes(permission.key));
         if (!group.length) return "";
         return `<fieldset class="access-fields"><legend>${title}</legend><div class="access-options">${group.map(permission =>

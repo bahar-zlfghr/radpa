@@ -1,15 +1,17 @@
+import {createJiraListWorkspace} from "./jira-list-workspace.mjs";
+import {createKnowledgeWorkspace} from "./knowledge-workspace.mjs";
+import {createAccessWorkspace} from "./access-workspace.mjs";
+import {createSettingsWorkspace} from "./settings-workspace.mjs";
 import {createProcessingHealth} from "./processing-health.mjs";
-import {jiraStatusLabel} from "./jira-status-labels.mjs";
 import {openJiraClosures,checkClosureNotice} from "./jira-closure.mjs";
 import {openJiraAssistance} from "./jira-assistance.mjs";
 import {fieldLabels, phases} from './labels.mjs';
 import {jiraLogView, loadJiraStatus, publishJiraLog, jiraReviewConnectUrl, takeJiraReviewIntent} from "./jira.mjs";
 import {deskSelection, emptyCase, filters, queueTitle, renderDesk, renderDeskFilters, renderJiraReview, renderRows, renderTicket, saveTicketButton} from "./desk.mjs";
-import {jiraDeskPage, jiraOptionsMarkup, renderJiraDesk, renderJiraRows} from "./jira-desk.mjs";
+import {renderJiraDesk} from "./jira-desk.mjs";
 import {renderDashboard} from "./dashboard.mjs";
 import {jiraOpenLink, ticketIcon} from "./ticket-icons.mjs";
-import {allowedViews, canPublishJiraLogs, hasPermission, passwordWithinBcryptLimit, roleNames} from "./access.mjs";
-import {accessDirectory} from "./access-admin.mjs";
+import {allowedViews, canPublishJiraLogs, hasPermission, roleNames} from "./access.mjs";
 import {featureById, featureViews, mountFeatureNav, syncNavGroups} from "./features.mjs";
 import {addNote, addReminder, loadPersonal, notesView, reminderSummary, remindersView, removeItem, savePersonal, savedView, toggleSaved, updateItem} from "./personal.mjs";
 import {loadSystem, systemView} from "./system.mjs";
@@ -68,7 +70,7 @@ const navIcon = name => symbol(name) || icon(name);
 const icon = name => '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">'
     + (iconPaths[name] || '') + '</svg>';
 let personal = {notes: [], reminders: [], saved: []}, systemData;
-let state, currentUser, serverSkew = 0, knowledgeQuery = '', knowledgeFilter = 'all', knowledgePage = 0, evaluationRuns = [], userAccounts = [], roleCatalog = [], permissionCatalog = [];
+let state, currentUser, serverSkew = 0;
 let syncWorkspaceTools = () => {};
 
 async function api(method, path, body) {
@@ -115,7 +117,6 @@ let selected, view = "dashboard", filter = "all", query = "";
 let detailTab = "overview", mobileDetail = false;
 let menuOpen = false;
 let focusedCase = false;
-let accessScreen = {tab: "users", selected: null, query: "", creating: false};
 let noteSelection, noteQuery = "", reminderFilter = "all";
 let sidebarCollapsed = false;
 const compactSidebar = matchMedia("(max-width: 820px)");
@@ -227,10 +228,10 @@ const pages = {
 const content = {
     dashboard: () => renderDashboard(deskTickets(), {...deskHelpers, icon: navIcon, identity: currentUser, localMode: currentUser.loginMode !== 'oidc', knowledge: state.knowledge, reminders: reminderSummary(personal, now()), reminderItems: visibleViews().includes("reminders") ? personal.reminders : null, greeting: greeting()}),
     inbox: () => state.jiraDesk ? renderJiraInbox() : renderDesk(deskTickets(), deskState(), deskHelpers),
-    knowledge: knowledgeView,
-    evaluation: evaluationView,
-    settings: settingsView,
-    users: usersView,
+    knowledge: () => knowledgeView(),
+    evaluation: () => evaluationView(),
+    settings: () => settingsView(),
+    users: () => usersView(),
     notes: () => notesView(personal, {esc, icon, selection: noteSelection, query: noteQuery}),
     reminders: () => remindersView(personal, {esc, icon, fa, now: now(), filter: reminderFilter}),
     saved: () => savedView(personal, deskTickets(), {esc, icon, badge}),
@@ -277,81 +278,10 @@ function header() {
     const create = hasPermission(currentUser, 'TICKETS_READ') && hasPermission(currentUser, 'TICKETS_WRITE') && !state.jiraDesk && view === "dashboard" ? '<button class="secondary create-ticket" data-action="new">'
         + icon("plus") + 'ثبت درخواست نمونه</button>' : "";
     return '<header class="topbar"><div><h1 tabindex="-1">' + title + '</h1><p>' + description + '</p><small>'
-        + esc((currentUser.roles || [currentUser.role]).map(id => roleCatalog.find(r => r.id === id)?.name || roleNames[id] || id).join('، ')) + ' · ' + esc(currentUser.username || '') + '</small></div>'
+        + esc((currentUser.roles || [currentUser.role]).map(id => access.roles.find(r => r.id === id)?.name || roleNames[id] || id).join('، ')) + ' · ' + esc(currentUser.username || '') + '</small></div>'
         + '<div class="actions">' + create + '<button type="button" class="secondary logout-button" data-action="logout" aria-label="خروج از ردپا">'
         + icon("logout") + '<span>خروج</span></button></div></header>';
 }
-function evidenceCards(list) {
-    return list.map(e => {
-        const k = state.knowledge.find(k => k.id === e.id);
-        return '<article class="evidence-box"><div class="row-meta"><span class="badge">' + (e.verified ? 'سابقه دارای نتیجه ثبت‌شده' : 'نیازمند بررسی کارشناس') + '</span></div><h4>' + esc(e.title) + '</h4><small>' + esc(e.source) + '</small>' + (k?.applicability ? '<p><strong>شرایط کاربرد:</strong> ' + esc(k.applicability) + '</p>' : '') + '<blockquote>' + esc(e.quote) + '</blockquote>' + Object.entries(k?.fieldEvidence || {}).map(([field, quote]) => '<p><strong>شاهد ' + esc(fieldLabels[field]) + ':</strong> ' + esc(quote) + '</p>').join('') + (e.solution ? '<p class="description" style="margin-bottom:0">' + esc(e.solution) + '</p>' : '') + '</article>';
-    }).join('');
-}
-
-function knowledgeView() {
-    return '<section class="panel"><div class="row-meta"><div><h2>دانش و شواهد رسیدگی</h2><p>سوابق و شاهدهای ثبت‌شده برای الگوهای پشتیبانی.</p></div>'
-        + '</div><label for="knowledge-search">جست‌وجو در همه سوابق</label><input id="knowledge-search" class="search" value="' + esc(knowledgeQuery) + '" placeholder="عنوان، شرح یا منبع…"><div class="filters">' + [['all', 'همه'], ['raw', 'سوابق نیازمند بازبینی'], ['verified', 'دانش تأییدشده']].map(([v, l]) => '<button data-knowledge-filter="' + v + '" class="' + (knowledgeFilter === v ? 'active' : '') + '">' + l + '</button>').join('') + '</div></section><div id="knowledge-results">' + knowledgeRows() + '</div>';
-}
-
-function knowledgeRows() {
-    const list = state.knowledge.filter(k => (knowledgeFilter === 'all' || (knowledgeFilter === 'verified' ? k.verified : !k.verified)) && [k.title, k.problem, k.source].join(' ').includes(knowledgeQuery));
-    const start = knowledgePage * 24;
-    const canReview = hasPermission(currentUser, 'KNOWLEDGE_REVIEW');
-    return '<p>' + fa(list.length) + ' نتیجه · صفحه ' + fa(knowledgePage + 1) + '</p><div class="knowledge-grid">' + list.slice(start, start + 24).map(k => '<article class="panel"><span class="badge">' + (k.verified ? 'دانش تأییدشده' : 'سابقه خام یا خارج از تأیید') + '</span><h3>' + esc(k.title) + '</h3><p>' + esc((k.problem || '').slice(0, 200)) + '</p>' + (k.applicability ? '<p><strong>شرایط کاربرد:</strong> ' + esc(k.applicability) + '</p>' : '') + (k.reviewer ? '<small>بازبین: ' + esc(k.reviewer) + '</small>' : '') + '<details><summary>مشاهده منبع و شواهد</summary><p class="description">' + esc(k.sourceQuote || k.problem) + '</p>' + Object.entries(k.fieldEvidence || {}).map(([field, quote]) => '<p><strong>' + esc(fieldLabels[field]) + ':</strong> ' + esc(quote) + '</p>').join('') + '<small>' + esc(k.source) + '</small></details><div class="actions">' + (canReview && !k.originId ? '<button class="secondary" data-review="' + esc(k.id) + '">بازبینی و تأیید</button><button class="soft" data-evaluate-source="' + esc(k.id) + '">ساخت آزمون از شرح اولیه</button>' : '') + (canReview && k.verified ? '<button class="danger" data-revoke="' + esc(k.id) + '">خارج کردن از تأیید</button>' : '') + '</div></article>').join('') + '</div><div class="actions"><button class="secondary" data-knowledge-page="-1" ' + (knowledgePage === 0 ? 'disabled' : '') + '>قبلی</button><button class="secondary" data-knowledge-page="1" ' + (start + 24 >= list.length ? 'disabled' : '') + '>بعدی</button></div>';
-}
-
-function reviewModal(k) {
-    const source = [k.problem, k.sourceQuote].filter(Boolean).join('\n\n');
-    modal('بازبینی دانش', '<p class="notice">تأیید شما اجازه استفاده از این دانش برای درخواست خودکار اطلاعات است. برای هر مورد شاهد مستقیم ثبت کنید.</p><details open><summary>متن سابقه برای استناد</summary><p class="description source-preview">' + esc(source) + '</p></details>' + field('reviewer', 'نام بازبین') + field('title', 'عنوان الگوی منتخب', 'text', k.title) + '<div class="field"><label for="review-problem">شرح کوتاه الگو</label><textarea id="review-problem" name="problem" required maxlength="4000"></textarea></div>' + field('module', 'حوزه درخواست', 'text', k.module || 'نامشخص') + '<div class="field"><label for="review-applicability">شرایط کاربرد و محدودیت تجربه</label><textarea id="review-applicability" name="applicability" required maxlength="2000"></textarea></div>' + field('matchTerms', 'عبارت‌های لازم در تیکت جدید؛ با ویرگول جدا کنید') + '<p class="small">همه عبارت‌ها باید در متن تیکت جدید باشند؛ این شرط جای بررسی کیفیت سابقه را نمی‌گیرد.</p>' + Object.entries(fieldLabels).map(([key, label]) => '<label class="check"><input type="checkbox" name="requirements" value="' + key + '">' + label + '</label><div class="field" data-evidence-field="' + key + '" hidden><label for="evidence-' + key + '">شاهد مستقیم برای ' + label + '</label><textarea id="evidence-' + key + '" name="evidence-' + key + '" maxlength="2000"></textarea></div>').join('') + '<div class="field"><label for="review-quote">شاهد اصلی؛ عین متن سابقه</label><textarea id="review-quote" name="sourceQuote" required maxlength="6000"></textarea></div><div class="field"><label for="review-solution">راهکار ثبت‌شده؛ نقل مستقیم، در نبود آن خالی</label><textarea id="review-solution" name="solution" maxlength="6000"></textarea></div><label class="check"><input name="technical" type="checkbox">پیشنهاد بررسی فنی در این الگو</label>', async fd => {
-        const requirements = fd.getAll('requirements');
-        await api('POST', '/knowledge/' + k.id + '/review', {
-            version: k.version,
-            title: fd.get('title'),
-            problem: fd.get('problem'),
-            module: fd.get('module'),
-            reviewer: fd.get('reviewer'),
-            applicability: fd.get('applicability'),
-            matchTerms: String(fd.get('matchTerms')).split(/[,،\n]/).map(s => s.trim()).filter(Boolean),
-            requirements,
-            fieldEvidence: Object.fromEntries(requirements.map(key => [key, fd.get('evidence-' + key)])),
-            sourceQuote: fd.get('sourceQuote'),
-            solution: fd.get('solution'),
-            route: fd.has('technical') ? 'technical' : 'support'
-        });
-        await refresh();
-        toast(message("knowledge.approved"));
-    });
-}
-
-function evaluationView() {
-    return '<section class="panel"><h2>ارزیابی روی موارد مستقل</h2><p>دامنه منتخب: گزارش خطا بدون نمونه رخداد و مشخصات کاربر درگیر. پاسخ مرجع را تو تعیین می‌کنی؛ موتور آن را هنگام تصمیم‌گیری نمی‌بیند. برای استفاده از یک سابقه واقعی، در دانش پشتیبانی «ساخت آزمون از شرح اولیه» را انتخاب کن.</p><div class="actions"><button class="primary" data-evaluate-new>ثبت مورد ارزیابی</button><button class="secondary" data-evaluation-refresh>خواندن گزارش‌ها</button></div><p class="small">آزمون فنی، کیفیت تصمیم در داده واقعی و کاهش زمان سه سنجش جدا هستند. هیچ نتیجه از پیش تأییدشده‌ای وجود ندارد.</p></section>' + evaluationRuns.map(r => {
-        const m = r.report.metrics;
-        return '<section class="panel"><h2>' + esc(r.label) + '</h2><p>' + date(r.createdAt) + ' · ' + fa(m.cases) + ' مورد</p><div class="stats">' + [['سؤال درست', m.correctQuestions], ['سؤال اضافی', m.unnecessaryQuestions], ['سؤال جاافتاده', m.missedQuestions], ['وضعیت درست', m.correctPhases]].map(([l, n]) => '<div class="stat"><span>' + l + '</span><strong>' + fa(n) + '</strong></div>').join('') + '</div><p>دقت پرسش‌ها: ' + (m.precision == null ? 'قابل محاسبه نیست' : fa(Math.round(m.precision * 100)) + '٪') + ' · پوشش پرسش‌های لازم: ' + (m.recall == null ? 'قابل محاسبه نیست' : fa(Math.round(m.recall * 100)) + '٪') + '</p>' + r.report.results.map(v => '<details><summary>' + esc(v.input.title) + '</summary><p>سؤال پیش‌بینی‌شده: ' + esc(v.predictedQuestions.map(k => fieldLabels[k]).join('، ') || 'بدون سؤال') + '</p><p>اضافی: ' + esc(v.extra.map(k => fieldLabels[k]).join('، ') || 'ندارد') + ' · جاافتاده: ' + esc(v.missed.map(k => fieldLabels[k]).join('، ') || 'ندارد') + '</p><p>وضعیت: ' + esc(phases[v.phase]) + ' · مرجع: ' + esc(phases[v.input.expectedPhase]) + '</p></details>').join('') + '<p class="small">' + esc(r.report.limitation) + '</p><button class="secondary" data-evaluation-export="' + r.id + '">دریافت گزارش JSON</button></section>';
-    }).join('');
-}
-
-function evaluationModal(k) {
-    modal('ثبت آزمون مستقل', field('label', 'عنوان ارزیابی', 'text', 'گزارش خطا · ارزیابی اولیه') + field('title', 'عنوان درخواست', 'text', k?.title || '') + '<div class="field"><label for="eval-description">شرح اولیه قابل مشاهده برای ردپا</label><textarea id="eval-description" name="description" required maxlength="6000">' + esc(k?.problem || '') + '</textarea></div>' + field('module', 'حوزه درخواست', 'text', k?.module || 'نامشخص') + '<label class="check"><input type="checkbox" name="urgent">تیکت فوری است</label><label class="check"><input type="checkbox" name="allowSynthetic">استفاده از دانش ساختگی؛ فقط برای آزمون نمایشی</label><details><summary>اطلاعاتی که از ابتدا در تیکت موجودند</summary>' + Object.entries(fieldLabels).map(([key, label]) => field(key, label)).join('') + '</details><h3>پاسخ مرجع پشتیبان</h3><p class="small">فقط اطلاعاتی را انتخاب کنید که ردپا باید درباره آن‌ها سؤال کند. برای تیکت فوری، سؤال نباید مانع رسیدگی شود.</p>' + Object.entries(fieldLabels).map(([key, label]) => '<label class="check"><input type="checkbox" name="expectedQuestions" value="' + key + '">' + label + '</label>').join('') + '<div class="field"><label for="eval-phase">وضعیت مورد انتظار</label><select id="eval-phase" name="expectedPhase"><option value="support">صف پشتیبان</option><option value="waiting">منتظر اطلاعات</option><option value="ready">پرونده آماده</option></select></div>' + (k ? '<p class="notice">این سابقه و دانش مشتق از آن از مجموعه بازیابی این آزمون حذف می‌شوند. شرح اولیه را بررسی و اطلاعات حاصل از رسیدگی را از ورودی حذف کنید.</p>' : '<p class="notice">این مورد باید مستقل از نمونه‌های آماده‌سازی دانش باشد؛ استقلال آن را شما بررسی می‌کنید.</p>'), async fd => {
-        await api('POST', '/evaluations', {
-            label: fd.get('label'),
-            cases: [{
-                title: fd.get('title'),
-                description: fd.get('description'),
-                module: fd.get('module'),
-                urgent: fd.has('urgent'),
-                allowSynthetic: fd.has('allowSynthetic'),
-                fields: Object.fromEntries(Object.keys(fieldLabels).map(key => [key, String(fd.get(key) || '')]).filter(([, v]) => v.trim())),
-                heldOutSourceId: k?.id || null,
-                expectedQuestions: fd.getAll('expectedQuestions'),
-                expectedPhase: fd.get('expectedPhase')
-            }]
-        });
-        evaluationRuns = await api('GET', '/evaluations');
-        view = 'evaluation';
-        toast(message("evaluation.saved"));
-    });
-}
-
 function exportJson(value, name) {
     const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], {type: 'application/json'}));
     const a = document.createElement('a');
@@ -359,53 +289,6 @@ function exportJson(value, name) {
     a.download = name;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
-}
-
-function settingsView() {
-    const tools = [
-        ...(hasPermission(currentUser, "TICKETS_WRITE") ? [
-            ["jira-assistance", "spark", "پیشنهادها و تنظیمات ردپا", "قواعد بررسی و پیشنهادهای پرتکرار"],
-            ["jira-closures", "check", "نتیجهٔ تیکت‌های بسته‌شده", "مرور و ثبت نتیجهٔ پرونده‌ها"],
-        ] : []),
-        ["jira-email-settings", "bell", emailMessage("title"), "گیرنده، الگو و فیلترهای اعلان"],
-    ];
-    const jiraTools = hasPermission(currentUser, "JIRA_READ") ? `<section class="settings-section" aria-labelledby="jira-tools-title">
-        <h2 id="jira-tools-title">ابزارهای Jira و ردپا</h2>
-        <div class="settings-link-list">${tools.map(([action, symbol, title, description]) => `<button type="button" class="settings-link" data-action="${action}">
-            <span class="settings-link-icon">${navIcon(symbol)}</span><span class="settings-link-text"><strong>${esc(title)}</strong><small>${description}</small></span>${icon("arrow")}
-        </button>`).join("")}</div>
-    </section>` : "";
-    if (!hasPermission(currentUser, "SETTINGS_MANAGE")) return jiraTools;
-    return jiraTools + `<section class="settings-section">
-        <h2>گردش کار درخواست‌ها</h2>
-        <form id="settings-form" class="settings-box">
-            <div class="settings-line"><div class="field"><label for="wait-minutes">مهلت تکمیل اطلاعات به دقیقه</label>
-            <input id="wait-minutes" name="waitMinutes" type="number" min="1" max="10080" required value="${state.settings.waitMinutes}"></div>
-            <button class="primary" type="submit">ذخیره</button></div>
-            <p class="small">پس از پایان مهلت، پروندهٔ ناقص به صف پشتیبان می‌رود. تغییر مهلت برای انتظارهای بعدی اعمال می‌شود.</p>
-        </form></section>
-        <details class="settings-box settings-demo"><summary>محیط نمونه و پشتیبان</summary>
-            <p class="small">بازنشانی، داده‌های همین محیط را با نمونهٔ اولیه جایگزین می‌کند.</p>
-            <div class="actions"><button type="button" class="secondary" data-action="advance">جلو بردن زمان نمونه</button>
-            <button type="button" class="secondary" data-action="export">دریافت پشتیبان JSON</button>
-            <button type="button" class="danger" data-action="reset">بازنشانی محیط نمونه</button></div>
-        </details>`;
-}
-
-function usersView() {
-    return accessDirectory({screen: accessScreen, users: userAccounts, roles: roleCatalog,
-        permissions: permissionCatalog, identity: currentUser, esc, fa, icon: navIcon});
-}
-
-async function loadAccessAdmin() {
-    const [roles, permissions, users] = await Promise.all([
-        api('GET', '/admin/roles'),
-        hasPermission(currentUser, 'ROLES_MANAGE') ? api('GET', '/admin/permissions') : Promise.resolve([]),
-        hasPermission(currentUser, 'USERS_MANAGE') ? api('GET', '/admin/users') : Promise.resolve([])
-    ]);
-    roleCatalog = roles;
-    permissionCatalog = permissions;
-    userAccounts = users;
 }
 
 let activeJiraSource;
@@ -417,7 +300,7 @@ const jiraCustomerMessages = new Map();
 let jiraMessageSettings;
 const customerMessagePath = id => "/tickets/" + encodeURIComponent(id) + "/jira-review/customer-message";
 const pendingTicketCommands = new Set();
-const deskHelpers = {esc, fa, date, badge, icon, now, evidenceCards, jiraMessage,
+const deskHelpers = {esc, fa, date, badge, icon, now, evidenceCards: list=>evidenceCards(list), jiraMessage,
     isSaved: key => visibleViews().includes("saved") ? personal.saved.includes(key) : undefined,
     jiraDetail: id => activeJiraSource?.id === id ? activeJiraSource : null,
     jiraReview: id => jiraReviewRuns.get(id),
@@ -455,25 +338,15 @@ function deskTickets() {
     return state.jiraDesk ? state.tickets.filter(ticket => ticket.jira) : state.tickets;
 }
 
-let jiraPage = 0, jiraOpenKey, jiraListRevision = 0;
+let jiraPage = 0, jiraOpenKey;
 let jiraDraft = {}, jiraSearchFields = {};
-let jiraListSource = newJiraListSource();
-let jiraListResult, jiraListError, jiraListPending = true;
-let jiraListWork = Promise.resolve();
-let jiraCatalog, jiraOptionsPending, jiraOptionStatus = "";
 let jiraFeaturePreview;
 
-function newJiraListSource() {
-    return {cursor: null, finished: false, issues: [], keys: new Set(), cursors: new Set()};
-}
-
-function jiraRows() {
-    return renderJiraRows(jiraListResult, jiraPage, jiraListPending, jiraListError, deskHelpers, jiraOpenKey);
-}
+function jiraRows(){return jiraList.rows();}
 
 function renderJiraInbox() {
     const queue = renderJiraDesk({...deskState(), draft: jiraDraft,
-        options: jiraCatalog, optionStatus: jiraOptionStatus
+        options: jiraList.catalog, optionStatus: jiraList.optionStatus
     }, jiraRows(), deskHelpers);
     if (!jiraOpenKey) return `<div class="board desk-board jira-board">
         ${queue}
@@ -483,7 +356,7 @@ function renderJiraInbox() {
     </div>`;
     const ticket = deskTickets().find(t => t.key === jiraOpenKey);
     const preview = jiraFeaturePreview?.key === jiraOpenKey ? jiraFeaturePreview.issue : null;
-    const issue = jiraListSource.issues.find(row => row.key === jiraOpenKey) ?? preview;
+    const issue = jiraList.source.issues.find(row => row.key === jiraOpenKey) ?? preview;
     const result = jiraFeatureRuns.get(jiraOpenKey);
     const eligible = result || issue?.closed && issue.type?.toLowerCase() === "feature";
     const running = pendingTicketCommands.has(jiraOpenKey);
@@ -509,7 +382,7 @@ function renderJiraInbox() {
 }
 
 async function loadJiraFeaturePreview(key) {
-    if (jiraFeaturePreview?.key === key || jiraListSource.issues.some(row => row.key === key)) return;
+    if (jiraFeaturePreview?.key === key || jiraList.source.issues.some(row => row.key === key)) return;
     const source = {key};
     jiraFeaturePreview = source;
     try {
@@ -545,70 +418,6 @@ async function analyzeJiraFeature(key, resume = false) {
         pendingTicketCommands.delete(key);
         if (view === "inbox" && jiraOpenKey === key) render();
     }
-}
-
-function readJiraPage(cursor) {
-    return api("GET", "/integrations/jira/desk" + (cursor ? "?cursor=" + encodeURIComponent(cursor) : ""));
-}
-
-function refreshJiraOptions() {
-    const form = $("#jira-search-form");
-    if (!form) return;
-    for (const select of form.querySelectorAll("[data-jira-options]")) {
-        const selected = jiraDraft[select.name] ?? "";
-        select.innerHTML = jiraOptionsMarkup(jiraCatalog?.[select.name] ?? [], selected, esc, jiraMessage);
-        select.value = selected;
-    }
-    $("#jira-option-status").textContent = jiraOptionStatus;
-}
-
-async function loadJiraOptions(force = false) {
-    if (jiraOptionsPending || !force && jiraCatalog?.complete) return;
-    jiraOptionsPending = true;
-    jiraOptionStatus = jiraMessage("optionsLoading");
-    const status = $("#jira-option-status");
-    if (status) status.textContent = jiraOptionStatus;
-    try {
-        jiraCatalog = await api("GET", "/integrations/jira/desk/options");
-        if (!jiraCatalog.complete && $("#jira-search-form")) toast(jiraMessage("optionsFailed"), "warning");
-    } catch (error) {
-        if ($("#jira-search-form")) toast(error.message, "error");
-    } finally {
-        jiraOptionsPending = false;
-        jiraOptionStatus = "";
-        refreshJiraOptions();
-    }
-}
-
-function loadJiraList(reset = false) {
-    if (reset) {
-        jiraListSource = newJiraListSource();
-    }
-    const source = jiraListSource;
-    const revision = ++jiraListRevision;
-    const desk = {filter, fields: jiraSearchFields, page: jiraPage};
-    jiraListPending = true;
-    jiraListError = null;
-    if ($("#jira-desk-rows")) $("#jira-desk-rows").innerHTML = jiraRows();
-    jiraListWork = jiraListWork.then(async () => {
-        if (revision !== jiraListRevision) return;
-        try {
-            const local = new Map(deskTickets().map(ticket => [ticket.key, ticket]));
-            const result = await jiraDeskPage(source, desk, local, readJiraPage);
-            if (revision === jiraListRevision) jiraListResult = {...result, label: row => row.id ? phases[row.phase] ?? "—" : "—"};
-        } catch (error) {
-            if (revision === jiraListRevision) {
-                jiraListError = true;
-                if ($("#jira-desk-rows")) toast(error.message, "error");
-            }
-        } finally {
-            if (revision === jiraListRevision) {
-                jiraListPending = false;
-                if ($("#jira-desk-rows")) $("#jira-desk-rows").innerHTML = jiraRows();
-            }
-        }
-    });
-    return jiraListWork;
 }
 
 async function loadDeskJira(force = false) {
@@ -792,7 +601,7 @@ async function applyRoute() {
     document.title = (view === "inbox" ? queueTitle(filter) : pages[view][0]) + " | ردپا";
     render();
     if (view === "inbox" && state.jiraDesk) {
-        if (!jiraOpenKey || !jiraListRevision || previousQueue !== filter) void loadJiraList();
+        if (!jiraOpenKey || !jiraList.revision || previousQueue !== filter) void loadJiraList();
         void loadJiraOptions();
         if (jiraOpenKey && !selected && deskHelpers.canReviewJira) void loadJiraFeaturePreview(jiraOpenKey);
     }
@@ -800,7 +609,7 @@ async function applyRoute() {
         await updateJiraStatus();
     } else if (view === "evaluation") {
         try {
-            evaluationRuns = await api("GET", "/evaluations");
+            await knowledge.loadEvaluations();
             if (view === "evaluation") render();
         } catch (error) {
             toast(error.message, "error");
@@ -856,56 +665,15 @@ function modal(title, content, onSubmit) {
     d.showModal();
 }
 
-async function openJiraEmailSettings() {
-    const [{configured, preferences}, options, deliveries] = await Promise.all([
-        api("GET", "/jira-email/settings"),
-        api("GET", "/integrations/jira/desk/options").catch(() => null),
-        api("GET", "/jira-email/deliveries")
-    ]);
-    const label = key => esc(emailMessage(key));
-    const fields = ["priority", "type", "product", "project", "customers"];
-    const data = `<div class="jira-editor">
-      ${configured ? "" : `<p class="notice">${label("unconfigured")}</p>`}
-      <details class="jira-editor-group" open><summary>محتوای اعلان</summary><div>
-      <label class="check"><input type="checkbox" name="enabled"${preferences.enabled ? " checked" : ""}>${label("enabled")}</label>
-      <label class="field">${label("recipient")}<input type="email" name="email" maxlength="254" dir="ltr" value="${esc(preferences.email)}"></label>
-      <label class="field">${label("subject")}<input name="subject" required maxlength="180" value="${esc(preferences.subject)}"></label>
-      <label class="field">${label("body")}<textarea name="body" required maxlength="4000" rows="4">${esc(preferences.body)}</textarea></label>
-      <p class="small">${label("variables")}</p>
-      </div></details>
-      <details class="jira-editor-group"><summary>${label("filters")}</summary><div class="jira-email-filters">
-        <p class="small">${label("filterRule")}</p>
-        ${!options?.complete ? `<p class="notice">${label("optionsUnavailable")}</p>` : ""}
-        <div class="form-grid">${fields.map(name => `<label class="field">${esc(jiraMessage(name))}
-          <select name="${name}">${jiraOptionsMarkup(options?.[name] ?? [], preferences.filters[name], esc, jiraMessage)}</select>
-        </label>`).join("")}</div>
-      </div></details>
-      <details class="jira-editor-group"><summary>وضعیت ارسال اعلان‌ها</summary><div>
-      ${deliveries.length ? deliveries.map(d=>`<article class="comment"><bdi>${esc(d.issueId)}</bdi>
-        <p>${esc(d.subject)} · <bdi>${esc(d.recipient)}</bdi></p><p data-delivery-state>${esc(jiraStatusLabel(d.status))}</p>
-        ${["FAILED","SENDING"].includes(d.status) ? `<p>پس از یک دقیقه و بررسی سامانهٔ ایمیل، نتیجه را مشخص کنید؛ ایمیل دوباره ارسال نمی‌شود.</p>
-        <button type="button" class="secondary" data-email-reconcile="${esc(d.issueId)}" data-sent="true">ارسال را تأیید می‌کنم</button>
-        <button type="button" class="secondary" data-email-reconcile="${esc(d.issueId)}" data-sent="false">پایان پیگیری بدون ارسال مجدد</button>` : ""}</article>`).join("") : "<p>هنوز اعلانی ثبت نشده است.</p>"}
-      </div></details></div>`;
-    modal(label("title"), data, async form => {
-        await api("PUT", "/jira-email/settings", {
-            enabled: form.has("enabled"), email: form.get("email"), subject: form.get("subject"), body: form.get("body"),
-            filters: Object.fromEntries(fields.map(name => [name, form.get(name)]))
-        });
-        toast(emailMessage("saved"));
-    });
-    document.querySelectorAll("[data-email-reconcile]").forEach(button=>button.onclick=async()=>{
-        button.disabled=true;
-        try {
-            const rows=await api("POST","/jira-email/deliveries/"+encodeURIComponent(button.dataset.emailReconcile)+"/reconcile",{sent:button.dataset.sent==="true"});
-            const row=rows.find(r=>r.issueId===button.dataset.emailReconcile);
-            button.closest("article").querySelector("[data-delivery-state]").textContent=jiraStatusLabel(row?.status);
-            button.closest("article").querySelectorAll("button").forEach(b=>b.disabled=true);
-        } catch(error) { toast(error.message,"error");button.disabled=false; }
-    });
-}
-
 const field = (name, label, type = 'text', value = '') => '<div class="field"><label for="f-' + name + '">' + label + '</label><input id="f-' + name + '" name="' + name + '" type="' + type + '" value="' + esc(value) + '"' + (['title'].includes(name) ? ' required maxlength="180"' : '') + '></div>';
+
+const jiraList=createJiraListWorkspace({api,read:()=>({page:jiraPage,openKey:jiraOpenKey,draft:jiraDraft,filter,fields:jiraSearchFields}),deskTickets,helpers:deskHelpers,esc,jiraMessage,toast,$});
+const {load:loadJiraList,loadOptions:loadJiraOptions}=jiraList;
+const knowledge=createKnowledgeWorkspace({getState:()=>state,identity:()=>currentUser,api,refresh,modal,field,toast,message,esc,fa,date,setView:next=>{view=next;},render,exportJson,$});
+const {evidenceCards,knowledgeView,evaluationView}=knowledge;
+const access=createAccessWorkspace({identity:()=>currentUser,api,esc,fa,navIcon,render,toast,message,$,document,isCompact:()=>compactSidebar.matches});
+const {usersView,loadAccessAdmin}=access;
+const {settingsView,openJiraEmailSettings}=createSettingsWorkspace({getState:()=>state,identity:()=>currentUser,api,modal,toast,esc,navIcon,icon,emailMessage,jiraMessage,document});
 
 function newModal() {
     modal('ثبت تیکت نمونه', field('title', 'عنوان درخواست') + '<div class="field"><label for="f-description">شرح مسئله</label><textarea id="f-description" name="description" required maxlength="6000"></textarea></div><div class="field"><label for="f-module">حوزه درخواست</label><select id="f-module" name="module"><option>نامشخص</option><option>صدور</option><option>مالی</option></select></div><label class="check"><input type="checkbox" name="urgent">رسیدگی فوری است</label>', async fd => {
@@ -1031,73 +799,8 @@ document.addEventListener('click', async e => {
             $("#queue-title")?.focus();
             return;
         }
-        const review = e.target.closest('[data-review]');
-        if (review) return reviewModal(state.knowledge.find(k => k.id === review.dataset.review));
-        const revoke = e.target.closest('[data-revoke]');
-        if (revoke) {
-            const k = state.knowledge.find(k => k.id === revoke.dataset.revoke);
-            return modal('خارج کردن دانش از تأیید', '<p>این دانش در بررسی‌های بعدی مبنای سؤال خودکار نخواهد بود. سوابق قبلی حفظ می‌شوند.</p>', async () => {
-                await api('POST', '/knowledge/' + k.id + '/revoke', {version: k.version});
-                await refresh();
-            });
-        }
-        const evalSource = e.target.closest('[data-evaluate-source]');
-        if (evalSource) return evaluationModal(state.knowledge.find(k => k.id === evalSource.dataset.evaluateSource));
-        if (e.target.closest('[data-evaluate-new]')) return evaluationModal();
-        if (e.target.closest('[data-evaluation-refresh]')) {
-            evaluationRuns = await api('GET', '/evaluations');
-            render();
-            return;
-        }
-        const reportExport = e.target.closest('[data-evaluation-export]');
-        if (reportExport) {
-            exportJson(evaluationRuns.find(r => r.id === reportExport.dataset.evaluationExport), 'radpa-evaluation.json');
-            return;
-        }
-        const kfilter = e.target.closest('[data-knowledge-filter]');
-        if (kfilter) {
-            knowledgeFilter = kfilter.dataset.knowledgeFilter;
-            knowledgePage = 0;
-            render();
-            return;
-        }
-        const kpage = e.target.closest('[data-knowledge-page]');
-        if (kpage) {
-            knowledgePage += Number(kpage.dataset.knowledgePage);
-            $('#knowledge-results').innerHTML = knowledgeRows();
-            return;
-        }
-        const accessRefresh = e.target.closest('[data-users-refresh], [data-roles-refresh]');
-        if (accessRefresh) {
-            if (accessRefresh.disabled) return;
-            accessRefresh.disabled = true;
-            accessRefresh.classList.add('is-loading');
-            try {
-                await loadAccessAdmin();
-                render();
-                toast(accessRefresh.matches('[data-users-refresh]') ? message("users.refreshed") : 'فهرست نقش‌ها به‌روز شد.');
-            } finally {
-                accessRefresh.classList.remove('is-loading');
-                accessRefresh.disabled = false;
-            }
-            return;
-        }
-        const accessSwitch = e.target.closest('[data-access-tab]');
-        if (accessSwitch) {
-            const tab = accessSwitch.dataset.accessTab;
-            accessScreen = {tab, selected: null, query: "", creating: false};
-            render();
-            $('[data-access-tab="' + tab + '"]')?.focus({preventScroll: true});
-            return;
-        }
-        const accessItem = e.target.closest('[data-access-select], [data-access-add], [data-access-cancel]');
-        if (accessItem) {
-            accessScreen.selected = accessItem.dataset.accessSelect ?? accessScreen.selected;
-            accessScreen.creating = accessItem.hasAttribute('data-access-add');
-            render();
-            $('#access-editor-title')?.focus({preventScroll: !compactSidebar.matches});
-            return;
-        }
+        if (await knowledge.handleClick(e)) return;
+        if (await access.handleClick(e)) return;
         const row = e.target.closest("[data-ticket]");
         if (row) {
             const ticket = state.tickets.find(t => t.id === row.dataset.ticket);
@@ -1309,11 +1012,7 @@ document.addEventListener('input', e => {
         jiraDraft[e.target.name] = e.target.value;
         return;
     }
-    if (e.target.id === 'knowledge-search') {
-        knowledgeQuery = e.target.value;
-        knowledgePage = 0;
-        $('#knowledge-results').innerHTML = knowledgeRows();
-    }
+    knowledge.handleInput(e);
     if (e.target.id === "notes-query") {
         noteQuery = e.target.value;
         render();
@@ -1321,12 +1020,7 @@ document.addEventListener('input', e => {
         search.focus({preventScroll: true});
         search.setSelectionRange(e.target.selectionStart, e.target.selectionEnd);
     }
-    if (e.target.id === "access-query") {
-        accessScreen.query = e.target.value;
-        const next = document.createElement("template");
-        next.innerHTML = usersView();
-        $('#access-items').replaceChildren(...next.content.querySelector('#access-items').childNodes);
-    }
+    access.handleInput(e);
     if (e.target.id === 'search') {
         query = e.target.value;
         if (location.hash.startsWith("#inbox/")) history.replaceState(null, "", inboxHash());
@@ -1405,31 +1099,7 @@ document.addEventListener('submit', async e => {
         }
         return;
     }
-    const creatingRole = e.target.matches('#role-create-form');
-    if (creatingRole || e.target.matches('.role-edit-form')) {
-        e.preventDefault();
-        const submit = e.target.querySelector('[type=submit]');
-        submit.disabled = true;
-        try {
-            const form = new FormData(e.target);
-            const body = {name: String(form.get('name')).trim(), permissions: form.getAll('permissions')};
-            if (creatingRole) {
-                body.id = String(form.get('id')).trim().toUpperCase();
-                await api('POST', '/admin/roles', body);
-                accessScreen = {...accessScreen, selected: body.id, creating: false, query: ""};
-            } else {
-                await api('PUT', '/admin/roles/' + encodeURIComponent(e.target.dataset.roleId), body);
-            }
-            await loadAccessAdmin();
-            render();
-            toast('نقش و مجوزهای آن ذخیره شد.');
-        } catch (err) {
-            toast(err.message, "error");
-        } finally {
-            submit.disabled = false;
-        }
-        return;
-    }
+    if (await access.handleSubmit(e)) return;
     if (e.target.id === 'jira-search-form') {
         e.preventDefault();
         const {filter: queue, ...fields} = Object.fromEntries(new FormData(e.target));
@@ -1442,47 +1112,6 @@ document.addEventListener('submit', async e => {
         try { await api("PUT","/jira-desk/preferences",jiraDraft); }
         catch (error) { toast(error.message,"warning"); }
         await loadJiraList();
-        return;
-    }
-    if (e.target.id === 'user-create-form') {
-        e.preventDefault();
-        const submit = e.target.querySelector('[type=submit]');
-        submit.disabled = true;
-        try {
-            const form = new FormData(e.target);
-            if (!passwordWithinBcryptLimit(form.get('password'))) {
-                throw Error(message("users.passwordTooLong"));
-            }
-            const roles = form.getAll('roles');
-            if (!roles.length) throw Error('دست‌کم یک نقش انتخاب کنید.');
-            const created = await api('POST', '/admin/users', {username: form.get('username'), password: form.get('password'), roles});
-            accessScreen = {...accessScreen, selected: created.username, creating: false, query: ""};
-            await loadAccessAdmin();
-            render();
-            toast(message("users.created"));
-        } catch (err) {
-            toast(err.message, "error");
-        } finally {
-            submit.disabled = false;
-        }
-        return;
-    }
-    if (e.target.matches('.user-role-form')) {
-        e.preventDefault();
-        const submit = e.target.querySelector('[type=submit]');
-        submit.disabled = true;
-        try {
-            const roles = new FormData(e.target).getAll('roles');
-            if (!roles.length) throw Error('دست‌کم یک نقش انتخاب کنید.');
-            await api('PUT', '/admin/users/' + encodeURIComponent(e.target.dataset.username) + '/roles', {roles});
-            await loadAccessAdmin();
-            render();
-            toast(message("users.roleSaved"));
-        } catch (err) {
-            toast(err.message, "error");
-        } finally {
-            submit.disabled = false;
-        }
         return;
     }
     if (e.target.id !== 'settings-form') return;
@@ -1591,9 +1220,9 @@ async function initialize() {
         openTicket: key => go('inbox', key),
         openView: go,
         openKnowledge: (title, verified = true) => {
-            knowledgeFilter = verified ? 'verified' : 'all';
-            knowledgeQuery = title;
-            knowledgePage = 0;
+            knowledge.filter = verified ? 'verified' : 'all';
+            knowledge.query = title;
+            knowledge.page = 0;
             return go('knowledge');
         },
         async openCase(key, tab) {
