@@ -25,6 +25,8 @@ class ProcessingHealthTest {
   @Test
   void durableCheckpointsAndBacklogsContainOnlyOperationalMetadata() throws Exception {
     repository.completed("JIRA_INTAKE", true, 1000);
+    assertThat(repository.checkpoints())
+        .contains(new ProcessingHealthRepository.Checkpoint("JIRA_INTAKE", 1000L, null));
     repository.completed("JIRA_INTAKE", false, 2000);
     db.update(
         "INSERT INTO jira_event_inbox(event_hash,issue_key,state,available_at,received_at) VALUES"

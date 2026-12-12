@@ -1,5 +1,7 @@
 package ir.riton.radpa.persistence;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -37,12 +39,17 @@ ON CONFLICT(processor) DO UPDATE SET
 
   public List<Checkpoint> checkpoints() {
     return db.query(
-        "SELECT * FROM processing_checkpoints ORDER BY processor",
+        "SELECT processor, last_success_at, last_failure_at FROM processing_checkpoints ORDER BY processor",
         (row, index) ->
             new Checkpoint(
                 row.getString("processor"),
-                (Long) row.getObject("last_success_at", Long.class),
-                (Long) row.getObject("last_failure_at", Long.class)));
+                nullableLong(row, "last_success_at"),
+                nullableLong(row, "last_failure_at")));
+  }
+
+  private static Long nullableLong(ResultSet row, String column) throws SQLException {
+    long value = row.getLong(column);
+    return row.wasNull() ? null : value;
   }
 
   public Backlog backlog() {
