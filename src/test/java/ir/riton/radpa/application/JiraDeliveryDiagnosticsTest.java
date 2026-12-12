@@ -19,21 +19,37 @@ class JiraDeliveryDiagnosticsTest {
     var capture = new ListAppender<ILoggingEvent>();
     capture.start();
     logger.addAppender(capture);
+    var executor = new ir.riton.radpa.integration.delivery.HttpDeliveryExecutor();
     try {
       JiraDeliveryDiagnostics.report(
           IMPROVEMENT_CREATE,
-          new ResponseStatusException(HttpStatus.FORBIDDEN, "secret-token customer-data"));
+          executor.execute(
+              "receipt",
+              () -> {
+                throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN, "secret-token customer-data");
+              }));
       JiraDeliveryDiagnostics.report(
-          LINK_CREATE, new RestClientException("password=synthetic customer-data"));
+          LINK_CREATE,
+          executor.execute(
+              "receipt",
+              () -> {
+                throw new RestClientException("password=synthetic customer-data");
+              }));
       JiraDeliveryDiagnostics.report(
           TRAINING_PUBLIC_MESSAGE,
-          new ResponseStatusException(HttpStatus.REQUEST_TIMEOUT, "uncertain-secret"));
+          executor.execute(
+              "receipt",
+              () -> {
+                throw new ResponseStatusException(HttpStatus.REQUEST_TIMEOUT, "uncertain-secret");
+              }));
       assertThat(capture.list).hasSize(3);
       assertThat(capture.list.get(0).getFormattedMessage())
-          .contains("REJECTED", "http_status=403", "ResponseStatusException");
+          .contains("REJECTED", "error_code=ACCESS_DENIED");
       assertThat(capture.list.get(1).getFormattedMessage())
-          .contains("UNKNOWN", "RestClientException");
-      assertThat(capture.list.get(2).getFormattedMessage()).contains("UNKNOWN", "http_status=408");
+          .contains("UNKNOWN", "error_code=UNCONFIRMED");
+      assertThat(capture.list.get(2).getFormattedMessage())
+          .contains("UNKNOWN", "error_code=UNCONFIRMED");
       for (var entry : capture.list) {
         assertThat(entry.getFormattedMessage())
             .doesNotContain("secret", "password", "customer-data");

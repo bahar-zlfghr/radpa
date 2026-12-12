@@ -44,7 +44,7 @@ class JiraIssueLinksTest {
     try {
       var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("links.sqlite"));
       Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
-      var delivery=new JiraIssueLinks(new JdbcTemplate(source));
+      var delivery=new JiraIssueLinks(new JdbcTemplate(source), new ir.riton.radpa.integration.delivery.HttpDeliveryExecutor());
       var jira=new AtlassianJiraReader(new JiraProperties("atlassian","http://127.0.0.1:"+server.getAddress().getPort(),
           "",3,"project = SUP","none","",""));
       assertThat(delivery.ensure(jira,"SUP-1","100","DEV-2","analyst")).isTrue();
@@ -56,7 +56,7 @@ class JiraIssueLinksTest {
   @Test void unknownPostIsNeverRepeatedAndCanBeReconciledByTheActualLink(@TempDir Path temp) {
     var source=new DriverManagerDataSource("jdbc:sqlite:"+temp.resolve("unknown.sqlite"));
     Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
-    var delivery=new JiraIssueLinks(new JdbcTemplate(source));
+    var delivery=new JiraIssueLinks(new JdbcTemplate(source), new ir.riton.radpa.integration.delivery.HttpDeliveryExecutor());
     var jira=mock(AtlassianJiraReader.class);
     doThrow(new RestClientException("unknown")).when(jira).createRelatesTo("SUP-1","100","DEV-2");
     assertThat(delivery.ensure(jira,"SUP-1","100","DEV-2","analyst")).isFalse();

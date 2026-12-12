@@ -5,14 +5,15 @@ import static ir.riton.radpa.application.JiraDeliveryDiagnostics.report;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import ir.riton.radpa.application.port.DeliveryExecutor;
 import ir.riton.radpa.application.port.JiraImprovementGateway;
 import ir.riton.radpa.application.port.JiraImprovementGateway.RecurringSource;
+import ir.riton.radpa.domain.DeliveryResult.*;
 import ir.riton.radpa.domain.Workflow;
 import ir.riton.radpa.integration.jira.JiraContent;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClientResponseException;
 
 @Service
 public final class JiraRecurringProposals {
@@ -27,13 +28,19 @@ public final class JiraRecurringProposals {
       boolean internalRecorded,
       boolean linksRecorded) {}
 
+  private final DeliveryExecutor deliveries;
   private final JdbcTemplate db;
   private final ObjectMapper json;
   private final JiraAssistancePolicies policies;
   private final JiraIssueLinks links;
 
   public JiraRecurringProposals(
-      JdbcTemplate db, ObjectMapper json, JiraAssistancePolicies policies, JiraIssueLinks links) {
+      JdbcTemplate db,
+      ObjectMapper json,
+      JiraAssistancePolicies policies,
+      JiraIssueLinks links,
+      DeliveryExecutor deliveries) {
+    this.deliveries = deliveries;
     this.db = db;
     this.json = json;
     this.policies = policies;
@@ -163,26 +170,27 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
             .filter(row -> row.id().equals(id))
             .findFirst()
             .orElseThrow(); // A CREATING outcome is reconciled, never blindly retried.
-      try {
-        key =
-            jira.createImprovement(
-                policy.improvementProject(),
-                policy.improvementType(),
-                p.product(),
-                p.sources().stream().map(Source::key).toList(),
-                label);
-      } catch (RestClientResponseException failure) {
-        report(IMPROVEMENT_CREATE, failure);
-        if (failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value() != 408) {
+      var result =
+          deliveries.execute(
+              id,
+              () ->
+                  jira.createImprovement(
+                      policy.improvementProject(),
+                      policy.improvementType(),
+                      p.product(),
+                      p.sources().stream().map(Source::key).toList(),
+                      label));
+      if (result instanceof Confirmed<String> confirmed) {
+        key = confirmed.value();
+      } else {
+        report(IMPROVEMENT_CREATE, result);
+        if (result instanceof Rejected<?>) {
           db.update(
               "UPDATE jira_recurring_proposals SET state='REJECTED' WHERE username=? AND id=?",
               username,
               id);
           db.update("UPDATE jira_improvement_delivery SET state='REJECTED' WHERE id=?", id);
         }
-        return list(username).stream().filter(row -> row.id().equals(id)).findFirst().orElseThrow();
-      } catch (RuntimeException failure) {
-        report(IMPROVEMENT_CREATE, failure);
         return list(username).stream().filter(row -> row.id().equals(id)).findFirst().orElseThrow();
       }
     }
@@ -197,16 +205,22 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
     var target = jira.readForIntake(key);
     for (var source : p.sources()) {
       linked &= links.ensure(jira, key, target.id(), source.key(), username);
-      try {
-        jira.publishReviewNote(
-            source.key(),
-            "[RADPA-IMPROVEMENT:" + id + "]",
-            "بررسی شباهت گزارش‌ها در محصول "
-                + p.product()
-                + "؛ علت مشترک اثبات نشده است. تسک پیشنهادی: "
-                + key);
-      } catch (RuntimeException blocked) {
-        report(IMPROVEMENT_INTERNAL_NOTE, blocked);
+      String improvementKey = key;
+      var note =
+          deliveries.execute(
+              id + ":" + source.id(),
+              () -> {
+                jira.publishReviewNote(
+                    source.key(),
+                    "[RADPA-IMPROVEMENT:" + id + "]",
+                    "بررسی شباهت گزارش‌ها در محصول "
+                        + p.product()
+                        + "؛ علت مشترک اثبات نشده است. تسک پیشنهادی: "
+                        + improvementKey);
+                return Boolean.TRUE;
+              });
+      if (!(note instanceof Confirmed<?>)) {
+        report(IMPROVEMENT_INTERNAL_NOTE, note);
         internal = false;
       }
     }

@@ -30,7 +30,7 @@ class JiraTrainingTest {
     when(tickets.findByKey("SUP-1")).thenReturn(Optional.of(local));
     when(jira.readForIntake("SUP-1",true)).thenReturn(issue("SUP-1","100","روش ثبت اطلاعات پرونده"));
     when(jira.reviewIssue("OLD-1")).thenReturn(new AtlassianJiraReader.ReviewIssue(issue("OLD-1","99",QUOTE),List.of(QUOTE)));
-    training=new JiraTrainingSuggestions(db,rules,policies,tickets,mock(RadpaService.class));
+    training=new JiraTrainingSuggestions(db,rules,policies,tickets,mock(RadpaService.class),new ir.riton.radpa.integration.delivery.HttpDeliveryExecutor());
   }
   @Test void noRuleDoesNotGuessAndManualApprovalRecordsOnlyInternalByDefault(){
     assertThat(training.evaluate(jira,"analyst","SUP-1")).isEmpty();

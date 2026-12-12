@@ -33,7 +33,7 @@ class JiraRecurringProposalsTest {
     var policy=new JiraAssistancePolicies.Policy(old.improvementMode(),old.trainingMode(),"DEV","Improvement",3,90,.65,old.trainingTemplate(),false);
     policies.save("a",policy);policies.save("b",policy);
     var links=mock(JiraIssueLinks.class);when(links.ensure(any(),anyString(),anyString(),anyString(),anyString())).thenReturn(true);
-    var service=new JiraRecurringProposals(db,new ObjectMapper(),policies,links);
+    var service=new JiraRecurringProposals(db,new ObjectMapper(),policies,links,new ir.riton.radpa.integration.delivery.HttpDeliveryExecutor());
     var jira=mock(AtlassianJiraReader.class);when(jira.recurringSources(90)).thenReturn(sources());
     var a=service.scan(jira,"a");assertThat(a).hasSize(1);assertThat(a.getFirst().sources()).hasSize(3);
     verify(jira,never()).createImprovement(anyString(),anyString(),anyString(),anyList(),anyString());
@@ -61,7 +61,7 @@ class JiraRecurringProposalsTest {
     policies.save("a",new JiraAssistancePolicies.Policy(JiraAssistancePolicies.Mode.AUTOMATIC,p.trainingMode(),"DEV","Improvement",3,90,.65,p.trainingTemplate(),false));
     var jira=mock(AtlassianJiraReader.class);when(jira.recurringSources(90)).thenReturn(sources());
     when(jira.createImprovement(anyString(),anyString(),anyString(),anyList(),anyString())).thenThrow(new RestClientException("unknown"));
-    var service=new JiraRecurringProposals(db,new ObjectMapper(),policies,mock(JiraIssueLinks.class));
+    var service=new JiraRecurringProposals(db,new ObjectMapper(),policies,mock(JiraIssueLinks.class),new ir.riton.radpa.integration.delivery.HttpDeliveryExecutor());
     service.scan(jira,"a");service.scan(jira,"a");
     verify(jira,times(1)).createImprovement(anyString(),anyString(),anyString(),anyList(),anyString());
     assertThat(service.list("a").getFirst().state()).isEqualTo("CREATING");

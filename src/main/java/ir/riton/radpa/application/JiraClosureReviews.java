@@ -3,7 +3,9 @@ package ir.riton.radpa.application;
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.Operation.*;
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.report;
 
+import ir.riton.radpa.application.port.DeliveryExecutor;
 import ir.riton.radpa.application.port.JiraClosureGateway;
+import ir.riton.radpa.domain.DeliveryResult.*;
 import ir.riton.radpa.domain.JiraClosureReview.*;
 import ir.riton.radpa.domain.Knowledge;
 import ir.riton.radpa.domain.Ticket;
@@ -19,10 +21,15 @@ import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class JiraClosureReviews {
+  private final DeliveryExecutor deliveries;
   private final JiraClosureReviewRepository reviews;
   private final KnowledgeRepository knowledge;
 
-  public JiraClosureReviews(JiraClosureReviewRepository reviews, KnowledgeRepository knowledge) {
+  public JiraClosureReviews(
+      JiraClosureReviewRepository reviews,
+      KnowledgeRepository knowledge,
+      DeliveryExecutor deliveries) {
+    this.deliveries = deliveries;
     this.reviews = reviews;
     this.knowledge = knowledge;
   }
@@ -182,16 +189,20 @@ public class JiraClosureReviews {
         throw conflict("نتیجهٔ انتشار هنوز مشخص نیست؛ بدون ارسال دوباره، بعداً تطبیق دهید.");
     } else {
       if (!reviews.claimPublication(id)) throw conflict("انتشار در حال انجام است.");
-      try {
-        jira.publishClosureNote(r.issueKey(), r.issueId(), marker, render(r, username));
-      } catch (ResponseStatusException failure) {
-        report(CLOSURE_INTERNAL_NOTE, failure);
-        if (failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value() != 408)
+      var result =
+          deliveries.execute(
+              id,
+              () -> {
+                jira.publishClosureNote(r.issueKey(), r.issueId(), marker, render(r, username));
+                return Boolean.TRUE;
+              });
+      if (!(result instanceof Confirmed<?>)) {
+        report(CLOSURE_INTERNAL_NOTE, result);
+        if (result instanceof Rejected<?>) {
           reviews.rejectPublication(id);
-        throw failure;
-      } catch (RuntimeException unknown) {
-        report(CLOSURE_INTERNAL_NOTE, unknown);
-        throw unknown;
+          throw conflict("انتشار رد شد؛ پس از رفع علت، دوباره اقدام کنید.");
+        }
+        throw conflict("نتیجهٔ انتشار مشخص نیست؛ فقط تطبیق دهید و دوباره ارسال نکنید.");
       }
     }
     reviews.completePublication(id);

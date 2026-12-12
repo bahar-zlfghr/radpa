@@ -32,7 +32,7 @@ class JiraClosureReviewsTest {
         new JiraClosureReviews(
             new ir.riton.radpa.persistence.JiraClosureReviewRepository(
                 new JdbcTemplate(source), new ObjectMapper()),
-            knowledge);
+            knowledge, new ir.riton.radpa.integration.delivery.HttpDeliveryExecutor());
     local = Ticket.create("SUP-1", "", "A", false, 0);
     local.jiraIssueId = "100";
     local.handledBy = "analyst";

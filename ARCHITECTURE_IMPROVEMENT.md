@@ -1,0 +1,12 @@
+# Local architecture improvement
+
+Branch: master-improvement. User explicitly requests local commits only: no push, merge, deployment or live integration changes.
+
+1. Introduce a typed delivery result and an injected transport boundary for confirmed, rejected and unknown writes. Migrate link, improvement, training and closure write handling while preserving durable receipts and unknown-outcome reconciliation.
+2. Replace closure lifecycle strings in the use case with explicit states and permitted transitions, preserving REST/DB representations and optimistic SQL checks.
+3. Extract Jira intake and demo administration from RadpaService. Preserve transaction boundaries, ownership rules, deadline semantics and the existing API facade.
+4. Verify focused regressions after each stage, commit each stage locally, then run Java/frontend acceptance checks. No external acceptance or deployment is claimed.
+
+This iteration targets the three highest-impact changes from the review. PostgreSQL/multiple-instance deployment is deferred until required. Broader frontend decomposition and other repositories remain separate follow-up work.
+
+Stage 1 verified: 18 focused tests passed. DeliveryExecutor keeps transport exception classification out of link, improvement, training-public and closure-publication use cases. 408, 5xx, missing confirmation and unclassified exceptions remain Unknown; generic validation/parse exceptions cannot authorize retry. Database receipt mutations occur outside the remote-write supplier. No live integrations used.

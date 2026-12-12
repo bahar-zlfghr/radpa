@@ -3,13 +3,14 @@ package ir.riton.radpa.application;
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.Operation.*;
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.report;
 
+import ir.riton.radpa.application.port.DeliveryExecutor;
 import ir.riton.radpa.application.port.JiraTrainingGateway;
+import ir.riton.radpa.domain.DeliveryResult.*;
 import ir.riton.radpa.integration.jira.*;
 import ir.riton.radpa.persistence.TicketRepository;
 import java.util.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClientResponseException;
 
 @Service
 public final class JiraTrainingSuggestions {
@@ -24,6 +25,7 @@ public final class JiraTrainingSuggestions {
       String sourceKey,
       String sourceQuote) {}
 
+  private final DeliveryExecutor deliveries;
   private final JdbcTemplate db;
   private final JiraTrainingRules rules;
   private final JiraAssistancePolicies policies;
@@ -35,7 +37,9 @@ public final class JiraTrainingSuggestions {
       JiraTrainingRules rules,
       JiraAssistancePolicies policies,
       TicketRepository tickets,
-      RadpaService service) {
+      RadpaService service,
+      DeliveryExecutor deliveries) {
+    this.deliveries = deliveries;
     this.db = db;
     this.rules = rules;
     this.policies = policies;
@@ -162,22 +166,18 @@ WHERE jira_training_suggestions.state='NEW' AND jira_training_suggestions.userna
             suggestion.bodyHash(),
             System.currentTimeMillis());
     if (claimed == 1) {
-      try {
-        if (jira.publishCustomerMessage(suggestion.issueKey(), suggestion.body()))
-          deliveryState(issue.id(), suggestion.ruleId(), "SENT");
-      } catch (org.springframework.web.server.ResponseStatusException notPosted) {
-        report(TRAINING_PUBLIC_MESSAGE, notPosted);
-        deliveryState(issue.id(), suggestion.ruleId(), "REJECTED");
-        syncDelivery(username, id, issue.id(), suggestion);
-        throw notPosted;
-      } catch (RestClientResponseException failure) {
-        report(TRAINING_PUBLIC_MESSAGE, failure);
-        if (failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value() != 408)
+      var result =
+          deliveries.execute(
+              issue.id() + ":" + suggestion.ruleId(),
+              () ->
+                  jira.publishCustomerMessage(suggestion.issueKey(), suggestion.body())
+                      ? Boolean.TRUE
+                      : null);
+      if (result instanceof Confirmed<?>) deliveryState(issue.id(), suggestion.ruleId(), "SENT");
+      else {
+        report(TRAINING_PUBLIC_MESSAGE, result);
+        if (result instanceof Rejected<?>)
           deliveryState(issue.id(), suggestion.ruleId(), "REJECTED");
-      } catch (RuntimeException unknown) {
-        report(
-            TRAINING_PUBLIC_MESSAGE,
-            unknown); /* Keep the shared POSTING receipt; never resend an unknown outcome. */
       }
     }
     return syncDelivery(username, id, issue.id(), suggestion);

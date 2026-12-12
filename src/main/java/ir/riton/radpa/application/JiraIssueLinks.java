@@ -3,10 +3,11 @@ package ir.riton.radpa.application;
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.Operation.*;
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.report;
 
+import ir.riton.radpa.application.port.DeliveryExecutor;
 import ir.riton.radpa.application.port.JiraLinkGateway;
+import ir.riton.radpa.domain.DeliveryResult.*;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClientResponseException;
 
 /**
  * Claims before POST. An ambiguous creation is reconciled by reading the actual link, never
@@ -14,9 +15,11 @@ import org.springframework.web.client.RestClientResponseException;
  */
 @Service
 public final class JiraIssueLinks {
+  private final DeliveryExecutor deliveries;
   private final JdbcTemplate db;
 
-  public JiraIssueLinks(JdbcTemplate db) {
+  public JiraIssueLinks(JdbcTemplate db, DeliveryExecutor deliveries) {
+    this.deliveries = deliveries;
     this.db = db;
   }
 
@@ -44,31 +47,26 @@ public final class JiraIssueLinks {
             actor,
             System.currentTimeMillis());
     if (claimed == 0) return false;
-    try {
-      jira.createRelatesTo(source, sourceId, target);
+    var result =
+        deliveries.execute(
+            sourceId + ":" + target,
+            () -> {
+              jira.createRelatesTo(source, sourceId, target);
+              return Boolean.TRUE;
+            });
+    if (result instanceof Confirmed<?>) {
       db.update(
           "UPDATE jira_link_delivery SET state='COMPLETE' WHERE source_id=? AND target_key=?",
           sourceId,
           target);
       return true;
-    } catch (org.springframework.web.server.ResponseStatusException notPosted) {
-      report(LINK_CREATE, notPosted);
+    }
+    report(LINK_CREATE, result);
+    if (result instanceof Rejected<?>)
       db.update(
           "UPDATE jira_link_delivery SET state='REJECTED' WHERE source_id=? AND target_key=?",
           sourceId,
           target);
-      return false;
-    } catch (RestClientResponseException failure) {
-      report(LINK_CREATE, failure);
-      if (failure.getStatusCode().is4xxClientError() && failure.getStatusCode().value() != 408)
-        db.update(
-            "UPDATE jira_link_delivery SET state='REJECTED' WHERE source_id=? AND target_key=?",
-            sourceId,
-            target);
-      return false;
-    } catch (RuntimeException failure) {
-      report(LINK_CREATE, failure);
-      return false;
-    }
+    return false;
   }
 }
