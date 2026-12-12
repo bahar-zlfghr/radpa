@@ -1,10 +1,8 @@
 package ir.riton.radpa.application;
 
+import ir.riton.radpa.configuration.JiraProcessingProperties;
 import ir.riton.radpa.integration.jira.AtlassianJiraReader;
-import java.util.Arrays;
 import java.util.Set;
-import java.util.stream.Collectors;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -16,30 +14,45 @@ public final class JiraEventProcessor {
   private final JiraAutomation automation;
   private final JiraEmailNotifications email;
   private final Set<String> humanStatuses;
-  @org.springframework.beans.factory.annotation.Autowired private ir.riton.radpa.persistence.TicketRepository tickets;
-  public JiraEventProcessor(JiraEventInbox inbox, AtlassianJiraReader jira, RadpaService service,
-      JiraAutomation automation, JiraEmailNotifications email,
-      @Value("${radpa.jira.intake-human-status-ids:}") String statuses) {
-    this.inbox=inbox; this.jira=jira; this.service=service; this.automation=automation; this.email=email;
-    humanStatuses=Arrays.stream(statuses.split(",")).map(String::strip).collect(Collectors.toSet());
+
+  @org.springframework.beans.factory.annotation.Autowired
+  private ir.riton.radpa.persistence.TicketRepository tickets;
+
+  public JiraEventProcessor(
+      JiraEventInbox inbox,
+      AtlassianJiraReader jira,
+      RadpaService service,
+      JiraAutomation automation,
+      JiraEmailNotifications email,
+      JiraProcessingProperties settings) {
+    this.inbox = inbox;
+    this.jira = jira;
+    this.service = service;
+    this.automation = automation;
+    this.email = email;
+    humanStatuses = Set.copyOf(settings.intakeHumanStatusIds());
   }
-  @Scheduled(fixedDelayString="${radpa.jira.webhook-delay-ms:5000}", initialDelay=5000)
+
+  @Scheduled(fixedDelayString = "${radpa.jira.webhook-delay-ms:5000}", initialDelay = 5000)
   public void process() {
     if (!inbox.configured() || !jira.configured()) return;
     for (var event : inbox.due()) {
-      String token=inbox.claim(event); if (token==null) continue;
+      String token = inbox.claim(event);
+      if (token == null) continue;
       try {
         if (jira.inConfiguredScope(event.key())) {
-          // Never apply event snapshots: re-read current source so out-of-order events cannot revert state.
-          var issue=jira.readForIntake(event.key(), true);
+          // Never apply event snapshots: re-read current source so out-of-order events cannot
+          // revert state.
+          var issue = jira.readForIntake(event.key(), true);
           service.receiveJira(issue, humanStatuses.contains(issue.statusId()));
           email.enqueue(issue, email.subscriptions());
           automation.onIntake(jira, issue);
         } else if (tickets != null) {
-          var tracked=tickets.findByKey(event.key()).orElse(null);
-          if(tracked!=null) {
-            var live=jira.readForIntake(event.key(),true);
-            if(tracked.jiraIssueId.equals(live.id()))service.receiveJira(live,humanStatuses.contains(live.statusId()));
+          var tracked = tickets.findByKey(event.key()).orElse(null);
+          if (tracked != null) {
+            var live = jira.readForIntake(event.key(), true);
+            if (tracked.jiraIssueId.equals(live.id()))
+              service.receiveJira(live, humanStatuses.contains(live.statusId()));
           }
         }
         inbox.finish(event, token, true);

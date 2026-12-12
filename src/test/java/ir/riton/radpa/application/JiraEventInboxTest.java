@@ -19,7 +19,7 @@ class JiraEventInboxTest {
     Flyway.configure().dataSource(source).locations("classpath:db/sqlite").load().migrate();
     var db=new JdbcTemplate(source);
     String secret="a-unique-test-secret-with-at-least-32-characters";
-    var inbox=new JiraEventInbox(db,new ObjectMapper(),secret,true);
+    var inbox=new JiraEventInbox(db,new ObjectMapper(),ir.riton.radpa.JiraSettingsFixtures.bind(java.util.Map.of("webhook-enabled",true,"webhook-secret",secret,"base-url","http://localhost:9000","auth-mode","none","jql","project = TEST")));
     var body="{\"webhookEvent\":\"jira:issue_updated\",\"issue\":{\"key\":\"TEST-1\"}}".getBytes(StandardCharsets.UTF_8);
     var mac=Mac.getInstance("HmacSHA256"); mac.init(new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8),"HmacSHA256"));
     String signature="sha256="+HexFormat.of().formatHex(mac.doFinal(body));

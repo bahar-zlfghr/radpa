@@ -109,14 +109,14 @@ class JiraInternalCommentTest {
             "00000000000000000000000000000042", "991", "Evidence", false));
     when(service.jiraLogPending(issue.id())).thenReturn(true, false);
 
-    var manual = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(),
-        comments, capture, email, false, base);
+    var manual = new JiraIntakeScheduler(List.of(reader),service,comments,capture,email,
+        ir.riton.radpa.JiraSettingsFixtures.bind(java.util.Map.of("base-url",base,"auth-mode","basic","username","fixture","token","synthetic","jql","project = TEST","intake-enabled",true)));
     manual.ready();
     manual.poll();
     verify(capture, never()).capture(summary.key(), issue.id());
 
-    var automatic = new JiraIntakeScheduler(List.of(reader), service, "atlassian", List.of(),
-        comments, capture, email, true, base);
+    var automatic = new JiraIntakeScheduler(List.of(reader),service,comments,capture,email,
+        ir.riton.radpa.JiraSettingsFixtures.bind(java.util.Map.of("base-url",base,"auth-mode","basic","username","fixture","token","synthetic","jql","project = TEST","intake-enabled",true,"log-automatic",true)));
     automatic.ready();
     automatic.poll();
     automatic.poll();
