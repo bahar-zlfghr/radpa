@@ -63,7 +63,7 @@ public class RadpaController {
     return Map.of("id", id, "state", service.snapshot());
   }
 
-  @PostMapping("/tickets/{id}/{action}")
+  @PostMapping("/tickets/{id}/{action:analyze|start|handover|reply|resolve}")
   public RadpaService.State command(
       @PathVariable String id, @PathVariable String action, @Valid @RequestBody Command c, jakarta.servlet.http.HttpServletRequest request) {
     if (!Set.of("analyze", "start", "handover", "reply", "resolve").contains(action))

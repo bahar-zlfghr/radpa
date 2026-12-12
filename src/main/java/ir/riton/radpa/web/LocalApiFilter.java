@@ -1,23 +1,22 @@
 package ir.riton.radpa.web;
 
-import jakarta.servlet.*;
-import jakarta.servlet.http.*;
-import ir.riton.radpa.persistence.UserAccountRepository;
 import ir.riton.radpa.application.PermissionCatalog;
 import ir.riton.radpa.application.RbacService;
+import jakarta.servlet.*;
+import jakarta.servlet.http.*;
 import java.io.IOException;
 import java.util.Set;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 /** Enforces the analyst session and the same-origin write contract for the local API. */
 @Component
 public class LocalApiFilter extends OncePerRequestFilter {
-  @Autowired private UserAccountRepository users;
-  @Autowired private RbacService rbac;
-  @Value("${radpa.auth.mode:local}") private String authMode;
+  private final RbacService rbac;
+
+  public LocalApiFilter(RbacService rbac) {
+    this.rbac = rbac;
+  }
 
   @Override
   protected void doFilterInternal(
@@ -41,9 +40,10 @@ public class LocalApiFilter extends OncePerRequestFilter {
         response.getWriter().write("{\"message\":\"درخواست از رابط ردپا ارسال نشده است.\"}");
         return;
       }
-      if (!Set.of("/api/health", "/api/version", "/api/session/status", "/api/session/login", "/api/session/logout").contains(path)) {
+      if (!PermissionCatalog.publicEndpoint(path, request.getMethod())) {
         HttpSession session = request.getSession(false);
-        if (session == null || !Boolean.TRUE.equals(session.getAttribute(SessionController.SIGNED_IN))) {
+        if (session == null
+            || !Boolean.TRUE.equals(session.getAttribute(SessionController.SIGNED_IN))) {
           reject(response, 401, "برای ادامه وارد ردپا شوید.");
           return;
         }
@@ -56,11 +56,12 @@ public class LocalApiFilter extends OncePerRequestFilter {
         }
         session.setAttribute(SessionController.ROLE, snapshot.primaryRole());
         String needed = PermissionCatalog.required(path, request.getMethod());
-        boolean adminRead = path.equals("/api/admin/roles")
-            && "GET".equals(request.getMethod());
-        boolean granted = needed != null && (snapshot.permissions().contains(needed)
-            || (adminRead && snapshot.permissions().contains("USERS_MANAGE")));
-        boolean needsJiraAccess = PermissionCatalog.jiraReviewEndpoint(path) || path.startsWith("/api/jira-email/") || path.startsWith("/api/jira-desk/") || path.startsWith("/api/jira-assistance/") || path.startsWith("/api/jira-closure");
+        boolean adminRead = path.equals("/api/admin/roles") && "GET".equals(request.getMethod());
+        boolean granted =
+            needed != null
+                && (snapshot.permissions().contains(needed)
+                    || (adminRead && snapshot.permissions().contains("USERS_MANAGE")));
+        boolean needsJiraAccess = PermissionCatalog.needsJiraAccess(path);
         if (!granted || needsJiraAccess && !snapshot.permissions().contains("JIRA_READ")) {
           reject(response, 403, "برای این عملیات دسترسی ندارید.");
           return;
@@ -77,10 +78,12 @@ public class LocalApiFilter extends OncePerRequestFilter {
       return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
           && Set.of("GET", "PUT").contains(method);
     if (Set.of("/api/integrations/jira/desk", "/api/integrations/jira/desk/options").contains(path))
-      return "GET".equals(method) && Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role);
+      return "GET".equals(method)
+          && Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role);
     if (path.startsWith("/api/integrations/jira/")) {
       if (!"JIRA_PUBLISHER".equals(role)) return false;
-      if (path.equals("/api/integrations/jira/status") || path.matches("/api/integrations/jira/issues(?:/[^/]+)?")) {
+      if (path.equals("/api/integrations/jira/status")
+          || path.matches("/api/integrations/jira/issues(?:/[^/]+)?")) {
         return "GET".equals(method);
       }
       return path.equals("/api/integrations/jira/log-comment") && "POST".equals(method);
@@ -88,8 +91,7 @@ public class LocalApiFilter extends OncePerRequestFilter {
     if (path.matches("/api/knowledge/[^/]+/(review|revoke)"))
       return "KNOWLEDGE_REVIEWER".equals(role) && "POST".equals(method);
     if (path.equals("/api/evaluations"))
-      return "KNOWLEDGE_REVIEWER".equals(role)
-          && Set.of("GET", "POST").contains(method);
+      return "KNOWLEDGE_REVIEWER".equals(role) && Set.of("GET", "POST").contains(method);
     if (path.equals("/api/state"))
       return Set.of("OPERATOR", "KNOWLEDGE_REVIEWER", "JIRA_PUBLISHER").contains(role)
           && "GET".equals(method);
