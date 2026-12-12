@@ -3,7 +3,6 @@ package ir.riton.radpa.application;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.domain.*;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.*;
 import ir.riton.radpa.integration.jira.JiraReader.Summary;
@@ -36,18 +35,28 @@ class JiraIntakeChangesTest {
     k.matchTerms = List.of("ذخیره پرونده");
     k.requirements = List.of("sample");
     when(knowledge.findAllByOrderByCreatedAtDesc()).thenReturn(List.of(k));
+    var sources = new JiraSourceCache();
+    var intake =
+        new JiraIntakeService(
+            tickets,
+            knowledge,
+            settings,
+            mock(JiraClosureReviews.class),
+            handovers,
+            sources,
+            List.of("Highest"));
     service =
         new RadpaService(
             tickets,
             knowledge,
             settings,
-            new ObjectMapper(),
-            mock(ImportGuardRepository.class),
             List.of(),
             "atlassian",
             true,
-            mock(JiraClosureReviews.class),
-            handovers);
+            intake,
+            sources,
+            mock(DemoAdministration.class),
+            mock(TicketDeadlines.class));
   }
 
   @Test
@@ -125,6 +134,12 @@ class JiraIntakeChangesTest {
     assertThat(stored.fields).isEmpty();
     assertThat(stored.comments).isEqualTo(comments);
     assertThat(stored.suggestions).isNotEmpty();
+  }
+
+  @Test
+  void moduleTruncationPreservesUnicodePairsAfterIntakeExtraction() {
+    service.receiveJira(issue("Medium", "\nProduct: " + "a".repeat(99) + "😀", List.of()), false);
+    assertThat(stored.module).isEqualTo("a".repeat(99));
   }
 
   static IntakeIssue issue(String priority, String extra, List<CustomerReply> replies) {
