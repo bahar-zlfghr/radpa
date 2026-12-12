@@ -1,3 +1,5 @@
+import {createTicketWorkspace} from "./ticket-workspace.mjs";
+import {createJiraMessageForms} from "./jira-message-forms.mjs";
 import {createJiraListWorkspace} from "./jira-list-workspace.mjs";
 import {createKnowledgeWorkspace} from "./knowledge-workspace.mjs";
 import {createAccessWorkspace} from "./access-workspace.mjs";
@@ -142,69 +144,6 @@ function toast(text, tone = "info") {
     item.textContent = text;
     region.append(item);
     setTimeout(() => item.remove(), notificationDuration);
-}
-
-function notifyCustomerMessage(customer) {
-    const feedback = {
-        REJECTED: ["messageRejected", "error"],
-        POSTING: ["messagePosting", "warning"],
-        SENT: ["messageSent", "warning"],
-        COMPLETE: ["messageComplete", "info"]
-    }[customer?.status];
-    if (feedback) toast(reviewMessage(feedback[0]), feedback[1]);
-}
-
-async function command(t, action, body = {}, {resumeReview = false} = {}) {
-    if (pendingTicketCommands.has(t.id)) return;
-    pendingTicketCommands.add(t.id);
-    try {
-        if (view === "inbox" && !$("#modal").open) render();
-        if (action === "analyze" && t.jira) {
-            const review = await api("GET", "/jira-review/session");
-            if (review.configured) {
-                if (review.connected) {
-                    try {
-                        const {state: next, ...result} = await api("POST",
-                            "/tickets/" + encodeURIComponent(t.id) + "/jira-review", {version: t.version});
-                        accept(next);
-                        jiraReviewRuns.set(t.id, result);
-                        jiraCustomerMessages.set(t.id, result.customerMessage);
-                        const completed = result.published || result.supportLinks;
-                        toast(reviewMessage(completed ? "analyzed" : "publishFailed"), completed ? "info" : "warning");
-                        if (result.customerMessage?.status !== "COMPLETE") notifyCustomerMessage(result.customerMessage);
-                        return "jira-review";
-                    } catch (error) {
-                        if (error.status !== 428) throw error;
-                    }
-                }
-                if (resumeReview) throw Error(reviewMessage("connectionFailed"));
-                location.assign(jiraReviewConnectUrl(t, currentUser.username));
-                return "connecting";
-            }
-            if (resumeReview) throw Error(reviewMessage("unavailable"));
-        }
-        accept(await api('POST', '/tickets/' + encodeURIComponent(t.id) + '/' + action, {version: t.version, ...body}));
-    } finally {
-        pendingTicketCommands.delete(t.id);
-    }
-}
-
-async function analyzeTicket(ticket, resumeReview = false) {
-    try {
-        const outcome = await command(ticket, "analyze", {}, {resumeReview});
-        if (outcome === "connecting") return;
-        if (selected === ticket.id) detailTab = "analysis";
-        if (outcome !== "jira-review") toast(message("tickets.analyzed"));
-        render();
-        if (view === "inbox" && selected === ticket.id) {
-            const heading = $("#desk-tab-content h3");
-            heading?.setAttribute("tabindex", "-1");
-            heading?.focus({preventScroll: true});
-        }
-    } catch (error) {
-        if (view === "inbox") render();
-        throw error;
-    }
 }
 
 const ticketDateFormatter = new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
@@ -675,47 +614,13 @@ const access=createAccessWorkspace({identity:()=>currentUser,api,esc,fa,navIcon,
 const {usersView,loadAccessAdmin}=access;
 const {settingsView,openJiraEmailSettings}=createSettingsWorkspace({getState:()=>state,identity:()=>currentUser,api,modal,toast,esc,navIcon,icon,emailMessage,jiraMessage,document});
 
-function newModal() {
-    modal('ثبت تیکت نمونه', field('title', 'عنوان درخواست') + '<div class="field"><label for="f-description">شرح مسئله</label><textarea id="f-description" name="description" required maxlength="6000"></textarea></div><div class="field"><label for="f-module">حوزه درخواست</label><select id="f-module" name="module"><option>نامشخص</option><option>صدور</option><option>مالی</option></select></div><label class="check"><input type="checkbox" name="urgent">رسیدگی فوری است</label>', async fd => {
-        const result = await api('POST', '/tickets', {
-            title: fd.get('title'),
-            description: fd.get('description'),
-            module: fd.get('module'),
-            urgent: fd.has('urgent')
-        });
-        accept(result.state);
-        filter = "all";
-        query = "";
-        detailTab = "overview";
-        await go("inbox", state.tickets.find(t => t.id === result.id)?.key);
-        toast(message("tickets.created"));
-    });
-}
-
-function replyModal(t) {
-    const keys = t.missing.length ? t.missing : Object.keys(fieldLabels);
-    modal('پاسخ درخواست‌کننده', '<p class="small">اطلاعات را با برچسب مشخص وارد کنید؛ مقدار از متن آزاد حدس زده نمی‌شود.</p><div class="form-grid">' + keys.map(k => field(k, fieldLabels[k])).join('') + '</div><div class="field"><label for="f-message">توضیح تکمیلی</label><textarea id="f-message" name="message" maxlength="6000"></textarea></div>', async fd => {
-        await command(t, 'reply', {
-            text: String(fd.get('message') || ''),
-            fields: Object.fromEntries(keys.map(k => [k, String(fd.get(k) || '').trim()]))
-        });
-        detailTab = 'comments';
-        toast(message("tickets.replySaved"));
-    });
-}
-
-function resolveModal(t) {
-    modal('ثبت نتیجه رسیدگی', '<div class="field"><label for="f-cause">علت مشخص‌شده توسط کارشناس</label><textarea id="f-cause" name="cause" required maxlength="4000"></textarea></div><div class="field"><label for="f-solution">اقدام انجام‌شده و نتیجه</label><textarea id="f-solution" name="solution" required maxlength="6000"></textarea></div><p class="small">کدام اطلاعات در این رسیدگی لازم بود؟</p>' + Object.entries(fieldLabels).map(([k, l]) => '<label class="check"><input name="requirements" type="checkbox" value="' + k + '">' + l + '</label>').join('') + '<label class="check"><input name="technical" type="checkbox">این مورد نیازمند بررسی پشتیبانی فنی بود</label>', async fd => {
-        await command(t, 'resolve', {
-            cause: fd.get('cause'),
-            solution: fd.get('solution'),
-            requirements: fd.getAll('requirements'),
-            route: fd.has('technical') ? 'technical' : 'support'
-        });
-        if (selected === t.id) detailTab = 'result';
-        toast(message("tickets.resultSaved"));
-    });
-}
+const ticketWorkspace=createTicketWorkspace({api,accept,getState:()=>state,identity:()=>currentUser,read:()=>({view,selected}),update:patch=>{
+    if("detailTab" in patch)detailTab=patch.detailTab;
+    if("filter" in patch)filter=patch.filter;
+    if("query" in patch)query=patch.query;
+},render,$,toast,message,reviewMessage,modal,field,esc,go,navigate:url=>location.assign(url),pending:pendingTicketCommands,reviewRuns:jiraReviewRuns,customerMessages:jiraCustomerMessages});
+const {command,analyzeTicket,notifyCustomerMessage,newModal,replyModal,resolveModal}=ticketWorkspace;
+const jiraMessageForms=createJiraMessageForms({api,setSettings:value=>{jiraMessageSettings=value;},jiraCustomerMessages,notifyCustomerMessage,toast,reviewMessage,renderOpenTicket});
 
 document.addEventListener('click', async e => {
     try {
@@ -1002,12 +907,7 @@ document.addEventListener('keydown', e => {
     if (e.key === " " || e.key === "Enter" || e.key === "ArrowDown" || e.key === "ArrowUp") loadOptionsOnInteraction(e);
 });
 document.addEventListener('input', e => {
-    const customerForm = e.target.closest(".jira-customer-message-form[data-token]");
-    if (customerForm && e.target.name === "body") {
-        const customer = jiraCustomerMessages.get(customerForm.dataset.ticketId);
-        if (customer?.token === customerForm.dataset.token) customer.body = e.target.value;
-        return;
-    }
+    if (jiraMessageForms.handleInput(e)) return;
     if (e.target.form?.id === 'jira-search-form') {
         jiraDraft[e.target.name] = e.target.value;
         return;
@@ -1067,39 +967,13 @@ document.addEventListener('submit', async e => {
         return;
     }
     if (e.target.matches(".jira-customer-message-form, #jira-message-settings-form")) {
-        e.preventDefault();
-        const element = e.target;
-        const submit = element.querySelector("[type=submit]");
-        if (submit.disabled) return;
-        submit.disabled = true;
-        const form = new FormData(element);
-        try {
-            if (element.id === "jira-message-settings-form") {
-                const settings = Object.fromEntries(["acknowledgement", "clarification"].map(kind => [kind, {
-                    mode: form.get(kind + "Mode"), template: form.get(kind + "Template")
-                }]));
-                jiraMessageSettings = await api("PUT", "/jira-review/message-settings", settings);
-                toast(reviewMessage("messageSettingsSaved"));
-            } else {
-                const {ticketId, token} = element.dataset;
-                const reconciliation = element.hasAttribute("data-reconcile");
-                const {message: customer} = await api("POST", customerMessagePath(ticketId) + (reconciliation ? "/reconcile" : ""),
-                    reconciliation ? {commentId: form.get("commentId"), abandon: false} : {
-                        token, body: form.get("body"), retryTransition: element.hasAttribute("data-retry-transition")
-                    });
-                if (customer?.token) customer.body = form.get("body");
-                jiraCustomerMessages.set(ticketId, customer);
-                notifyCustomerMessage(customer);
-            }
-            if (element.isConnected) renderOpenTicket();
-        } catch (error) {
-            toast(error.message, "error");
-        } finally {
-            submit.disabled = false;
-        }
+        await jiraMessageForms.handleSubmit(e);
         return;
     }
-    if (await access.handleSubmit(e)) return;
+    if (e.target.matches("#role-create-form, .role-edit-form, #user-create-form, .user-role-form")) {
+        await access.handleSubmit(e);
+        return;
+    }
     if (e.target.id === 'jira-search-form') {
         e.preventDefault();
         const {filter: queue, ...fields} = Object.fromEntries(new FormData(e.target));
