@@ -1,6 +1,9 @@
 package ir.riton.radpa.web;
 
 import ir.riton.radpa.application.*;
+import ir.riton.radpa.domain.RecurringProposal;
+import ir.riton.radpa.domain.TrainingRule;
+import ir.riton.radpa.domain.TrainingSuggestion;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.List;
 import org.springframework.web.bind.annotation.*;
@@ -39,17 +42,17 @@ public final class JiraAssistanceController {
   }
 
   @GetMapping("/recurring")
-  List<JiraRecurringProposals.Proposal> list(HttpServletRequest request) {
+  List<RecurringProposal> list(HttpServletRequest request) {
     return recurring.list(username(request));
   }
 
   @PostMapping("/recurring/scan")
-  List<JiraRecurringProposals.Proposal> scan(HttpServletRequest request) {
+  List<RecurringProposal> scan(HttpServletRequest request) {
     return recurring.scan(connection.connectedReader(request), username(request));
   }
 
   @PostMapping("/recurring/{id}/approve")
-  JiraRecurringProposals.Proposal approve(@PathVariable String id, HttpServletRequest request) {
+  RecurringProposal approve(@PathVariable String id, HttpServletRequest request) {
     return recurring.approve(connection.connectedReader(request), username(request), id);
   }
 
@@ -59,19 +62,18 @@ public final class JiraAssistanceController {
   }
 
   @GetMapping("/training")
-  List<JiraTrainingSuggestions.Suggestion> training(HttpServletRequest request) {
+  List<TrainingSuggestion> training(HttpServletRequest request) {
     return training.list(username(request));
   }
 
   @PostMapping("/training/evaluate")
-  List<JiraTrainingSuggestions.Suggestion> evaluate(
-      @RequestBody TrainingKey key, HttpServletRequest request) {
+  List<TrainingSuggestion> evaluate(@RequestBody TrainingKey key, HttpServletRequest request) {
     return training.evaluate(
         connection.connectedReader(request), username(request), key.issueKey());
   }
 
   @PostMapping("/training/{id}/approve")
-  JiraTrainingSuggestions.Suggestion approveTraining(
+  TrainingSuggestion approveTraining(
       @PathVariable String id, @RequestBody TrainingApproval body, HttpServletRequest request) {
     return training.approve(
         connection.connectedReader(request), username(request), id, body.bodyHash());
@@ -83,20 +85,19 @@ public final class JiraAssistanceController {
   }
 
   @PostMapping("/training/{id}/reconcile")
-  JiraTrainingSuggestions.Suggestion reconcileTraining(
+  TrainingSuggestion reconcileTraining(
       @PathVariable String id, @RequestBody TrainingComment body, HttpServletRequest request) {
     return training.reconcile(
         connection.connectedReader(request), username(request), id, body.commentId());
   }
 
   @GetMapping("/training-rules")
-  List<JiraTrainingRules.Rule> rules(HttpServletRequest request) {
+  List<TrainingRule> rules(HttpServletRequest request) {
     return rules.visible(connection.connectedReader(request));
   }
 
   @PostMapping("/training-rules")
-  JiraTrainingRules.Rule approveRule(
-      @RequestBody JiraTrainingRules.Input input, HttpServletRequest request) {
+  TrainingRule approveRule(@RequestBody JiraTrainingRules.Input input, HttpServletRequest request) {
     return rules.approve(connection.connectedReader(request), username(request), input);
   }
 

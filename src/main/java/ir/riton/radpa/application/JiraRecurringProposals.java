@@ -3,88 +3,49 @@ package ir.riton.radpa.application;
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.Operation.*;
 import static ir.riton.radpa.application.JiraDeliveryDiagnostics.report;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.application.port.DeliveryExecutor;
 import ir.riton.radpa.application.port.JiraImprovementGateway;
 import ir.riton.radpa.application.port.JiraImprovementGateway.RecurringSource;
 import ir.riton.radpa.domain.DeliveryResult.*;
+import ir.riton.radpa.domain.RecurringProposal;
+import ir.riton.radpa.domain.RecurringProposal.Source;
 import ir.riton.radpa.domain.Workflow;
 import ir.riton.radpa.integration.jira.JiraContent;
+import ir.riton.radpa.persistence.RecurringProposalRepository;
 import java.util.*;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 @Service
 public final class JiraRecurringProposals {
-  public record Source(String id, String key) {}
-
-  public record Proposal(
-      String id,
-      String product,
-      List<Source> sources,
-      String state,
-      String jiraKey,
-      boolean internalRecorded,
-      boolean linksRecorded) {}
-
   private final DeliveryExecutor deliveries;
-  private final JdbcTemplate db;
-  private final ObjectMapper json;
+  private final RecurringProposalRepository repository;
   private final JiraAssistancePolicies policies;
   private final JiraIssueLinks links;
 
   public JiraRecurringProposals(
-      JdbcTemplate db,
-      ObjectMapper json,
+      RecurringProposalRepository repository,
       JiraAssistancePolicies policies,
       JiraIssueLinks links,
       DeliveryExecutor deliveries) {
     this.deliveries = deliveries;
-    this.db = db;
-    this.json = json;
+    this.repository = repository;
     this.policies = policies;
     this.links = links;
   }
 
-  public List<Proposal> list(String username) {
-    return db.query(
-        "SELECT id,product,sources,state,jira_key,internal_recorded,links_recorded FROM"
-            + " jira_recurring_proposals WHERE username=? ORDER BY updated_at DESC",
-        (row, index) ->
-            new Proposal(
-                row.getString(1),
-                row.getString(2),
-                parse(row.getString(3)),
-                row.getString(4),
-                row.getString(5),
-                row.getBoolean(6),
-                row.getBoolean(7)),
-        username);
+  public List<RecurringProposal> list(String username) {
+    return repository.list(username);
   }
 
-  public List<Proposal> scan(JiraImprovementGateway jira, String username) {
+  public List<RecurringProposal> scan(JiraImprovementGateway jira, String username) {
     var policy = policies.get(username);
     for (var cluster : groups(jira.recurringSources(policy.windowDays()), policy.similarity())) {
       if (cluster.size() < policy.minimumOccurrences()) continue;
       var first = cluster.getFirst();
       String scope = JiraContent.bodyHash(scope(first));
       var refs = cluster.stream().map(s -> new Source(s.id(), s.key())).toList();
-      var shared =
-          db.query(
-              "SELECT id,product,sources,state,jira_key,internal_recorded,links_recorded FROM"
-                  + " jira_recurring_proposals WHERE scope_hash=?",
-              (row, index) ->
-                  new Proposal(
-                      row.getString(1),
-                      row.getString(2),
-                      parse(row.getString(3)),
-                      row.getString(4),
-                      row.getString(5),
-                      row.getBoolean(6),
-                      row.getBoolean(7)),
-              scope);
-      var byId = new LinkedHashMap<String, Proposal>();
+      var shared = repository.shared(scope);
+      var byId = new LinkedHashMap<String, RecurringProposal>();
       shared.stream()
           .filter(p -> p.sources().stream().anyMatch(refs::contains))
           .forEach(p -> byId.putIfAbsent(p.id(), p));
@@ -100,19 +61,7 @@ public final class JiraRecurringProposals {
           .findFirst()
           .ifPresent(p -> merged.addAll(p.sources()));
       merged.addAll(refs);
-      db.update(
-          """
-INSERT INTO jira_recurring_proposals(id,username,scope_hash,product,sources,state,updated_at)
-VALUES (?,?,?,?,?,'NEW',?) ON CONFLICT(id,username) DO UPDATE
-SET sources=excluded.sources,updated_at=excluded.updated_at
-WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
-""",
-          id,
-          username,
-          scope,
-          first.product(),
-          serialize(List.copyOf(merged)),
-          System.currentTimeMillis());
+      repository.saveDraft(id, username, scope, first.product(), List.copyOf(merged));
     }
     if (policy.improvementMode() == JiraAssistancePolicies.Mode.AUTOMATIC)
       for (var proposal : list(username))
@@ -120,22 +69,19 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
     return list(username);
   }
 
-  public Proposal approve(JiraImprovementGateway jira, String username, String id) {
+  public RecurringProposal approve(JiraImprovementGateway jira, String username, String id) {
     var p = list(username).stream().filter(row -> row.id().equals(id)).findFirst().orElseThrow();
     if ("DISMISSED".equals(p.state())) throw new IllegalArgumentException("پیشنهاد رد شده است.");
     var policy = policies.get(username);
     if (policy.improvementProject().isBlank())
       throw new IllegalArgumentException("پروژه مقصد تسک بهبود را در تنظیمات وارد کنید.");
     String label = "radpa-recurring-" + id.substring(0, 24);
-    var receipts =
-        db.queryForList(
-            "SELECT project_key,jira_key FROM jira_improvement_delivery WHERE id=?", id);
-    if (!receipts.isEmpty()
-        && !policy.improvementProject().equals(receipts.getFirst().get("project_key")))
+    var receipt = repository.receipt(id);
+    if (receipt.isPresent() && !policy.improvementProject().equals(receipt.get().projectKey()))
       throw new IllegalArgumentException(
           "پروژهٔ مقصد این گروه قبلاً ثبت شده است؛ تغییر آن نیاز به تعیین تکلیف دارد.");
     String key = p.jiraKey();
-    if (key == null && !receipts.isEmpty()) key = (String) receipts.getFirst().get("jira_key");
+    if (key == null && receipt.isPresent()) key = receipt.get().jiraKey();
     if (key == null) key = jira.findIssueByLabel(policy.improvementProject(), label);
     if (key == null) {
       var fresh = jira.recurringSources(policy.windowDays());
@@ -151,20 +97,8 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
       if (valid.size() != 1 || valid.getFirst().size() != matching.size())
         throw new IllegalArgumentException(
             "شواهد پیشنهاد تغییر کرده یا کافی نیست؛ جست‌وجو را دوباره اجرا کنید.");
-      int claimed =
-          db.update(
-              "INSERT INTO jira_improvement_delivery(id,state,project_key,created_by) VALUES"
-                  + " (?,'CREATING',?,?) ON CONFLICT(id) DO UPDATE SET state='CREATING' WHERE"
-                  + " jira_improvement_delivery.state='REJECTED'",
-              id,
-              policy.improvementProject(),
-              username);
-      db.update(
-          "UPDATE jira_recurring_proposals SET state='CREATING',updated_at=? WHERE username=? AND"
-              + " id=?",
-          System.currentTimeMillis(),
-          username,
-          id);
+      int claimed = repository.claimCreation(id, policy.improvementProject(), username);
+      repository.markCreating(username, id);
       if (claimed == 0)
         return list(username).stream()
             .filter(row -> row.id().equals(id))
@@ -185,22 +119,12 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
       } else {
         report(IMPROVEMENT_CREATE, result);
         if (result instanceof Rejected<?>) {
-          db.update(
-              "UPDATE jira_recurring_proposals SET state='REJECTED' WHERE username=? AND id=?",
-              username,
-              id);
-          db.update("UPDATE jira_improvement_delivery SET state='REJECTED' WHERE id=?", id);
+          repository.rejectCreation(username, id);
         }
         return list(username).stream().filter(row -> row.id().equals(id)).findFirst().orElseThrow();
       }
     }
-    db.update(
-        "UPDATE jira_improvement_delivery SET state='CREATED',jira_key=? WHERE id=?", key, id);
-    db.update(
-        "UPDATE jira_recurring_proposals SET jira_key=?,state='CREATED' WHERE username=? AND id=?",
-        key,
-        username,
-        id);
+    repository.completeCreation(key, username, id);
     boolean internal = true, linked = true;
     var target = jira.readForIntake(key);
     for (var source : p.sources()) {
@@ -224,23 +148,12 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
         internal = false;
       }
     }
-    db.update(
-        "UPDATE jira_recurring_proposals SET internal_recorded=?,links_recorded=? WHERE username=?"
-            + " AND id=?",
-        internal,
-        linked,
-        username,
-        id);
+    repository.recordResults(internal, linked, username, id);
     return list(username).stream().filter(row -> row.id().equals(id)).findFirst().orElseThrow();
   }
 
   public void dismiss(String username, String id) {
-    if (db.update(
-            "UPDATE jira_recurring_proposals SET state='DISMISSED' WHERE username=? AND id=? AND"
-                + " state IN ('NEW','REJECTED')",
-            username,
-            id)
-        != 1) throw new IllegalArgumentException("این پیشنهاد قابل رد کردن نیست.");
+    repository.dismiss(username, id);
   }
 
   public static List<List<RecurringSource>> groups(List<RecurringSource> input, double threshold) {
@@ -279,21 +192,5 @@ WHERE jira_recurring_proposals.state IN ('NEW','CREATED')
     return overlap.size() >= 3
         && !union.isEmpty()
         && (double) overlap.size() / union.size() >= threshold;
-  }
-
-  private String serialize(List<Source> refs) {
-    try {
-      return json.writeValueAsString(refs);
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
-  }
-
-  private List<Source> parse(String text) {
-    try {
-      return json.readValue(text, new TypeReference<List<Source>>() {});
-    } catch (Exception e) {
-      throw new IllegalStateException(e);
-    }
   }
 }
