@@ -25,3 +25,13 @@ Operational notes:
 - GET /api/processing/health requires PROCESSING_READ. SQLite V20 / H2 V24 grant it to existing SYSTEM_ADMIN and OPERATOR roles; custom roles can opt in using the role editor. This endpoint reports counters and processing timestamps, never ticket content or configured credentials. Unconfirmed counts include active in-flight writes and do not authorize a retry.
 - Enabled intake/webhook processing requires a scoped JQL, HTTPS and credentials; anonymous loopback HTTP remains available for isolated fixtures. Webhooks additionally require a secret of at least 32 characters. Enabled automation requires a named owner, an intake/webhook trigger and all three workflow statuses. Runtime owner permission failures remain visible as readiness codes.
 - Existing HTTP paths and JSON field names remain stable. Internal Java training/proposal value records now live in domain. This is a modular monolith refactor; live acceptance remains pending the previously documented access constraints.
+
+## Demo evidence usability — 2026-12-13
+
+Branch: `master-improvement`. Scope: explain recurring proposals using currently accessible Jira sources and select exact training witnesses from source passages. No database migration or live Jira mutation was needed for implementation verification.
+
+- Recurring proposals expose source titles and scope, common words, minimum pairwise Jaccard similarity, configured threshold/window/minimum count, and incomplete or changed evidence. The response is a current read, not a historical snapshot, and does not establish a shared root cause.
+- Knowledge reviewers can load source title/description/comments, select an exact 20–2000 character passage, and fill the witness without losing Persian spacing. Generated Radpa comments are excluded. Changing the source key invalidates the displayed source and selected quote; final submission still rechecks evidence.
+- New read endpoints require an authenticated connected account and explicit permissions. Proposal evidence is limited to the current user's proposal and current accessible Jira results. Training source lookup requires `KNOWLEDGE_REVIEW` plus `JIRA_READ`.
+- Validation: 212 Java tests and 52 JavaScript tests passed. Browser checks with synthetic API responses verified explanation rendering, exact Persian selection, product autofill, source reset, mobile document overflow and absence of browser exceptions. Live Jira acceptance remains pending; no deployment or merge is implied by branch publication.
+- API reference and demo walkthrough updated in `API.md` and `DEMO.md`.

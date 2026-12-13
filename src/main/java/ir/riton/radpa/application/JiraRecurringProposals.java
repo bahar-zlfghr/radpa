@@ -15,6 +15,8 @@ import ir.riton.radpa.integration.jira.JiraContent;
 import ir.riton.radpa.persistence.RecurringProposalRepository;
 import java.util.*;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public final class JiraRecurringProposals {
@@ -36,6 +38,60 @@ public final class JiraRecurringProposals {
 
   public List<RecurringProposal> list(String username) {
     return repository.list(username);
+  }
+
+  public record Explanation(
+      List<RecurringSource> sources,
+      List<String> commonWords,
+      double minimumSimilarity,
+      double threshold,
+      int minimumOccurrences,
+      int windowDays,
+      int unavailableSources,
+      boolean eligible) {}
+
+  public Explanation explain(JiraImprovementGateway jira, String username, String id) {
+    var proposal =
+        list(username).stream()
+            .filter(p -> p.id().equals(id))
+            .findFirst()
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "پیشنهاد پیدا نشد."));
+    var policy = policies.get(username);
+    var sources =
+        jira.recurringSources(policy.windowDays()).stream()
+            .filter(s -> proposal.sources().stream().anyMatch(ref -> ref.id().equals(s.id())))
+            .toList();
+    var common = new TreeSet<String>();
+    double minimum = 0;
+    if (!sources.isEmpty()) {
+      common.addAll(Workflow.tokens(sources.getFirst().title()));
+      sources.forEach(s -> common.retainAll(Workflow.tokens(s.title())));
+      minimum = sources.size() > 1 ? 1 : 0;
+      for (int i = 0; i < sources.size(); i++)
+        for (int j = i + 1; j < sources.size(); j++)
+          minimum =
+              Math.min(
+                  minimum,
+                  similarity(
+                      Workflow.tokens(sources.get(i).title()),
+                      Workflow.tokens(sources.get(j).title())));
+    }
+    var groups = groups(sources, policy.similarity());
+    boolean eligible =
+        sources.size() == proposal.sources().size()
+            && sources.stream().allMatch(s -> s.product().equals(proposal.product()))
+            && sources.size() >= policy.minimumOccurrences()
+            && groups.size() == 1
+            && groups.getFirst().size() == sources.size();
+    return new Explanation(
+        sources,
+        List.copyOf(common),
+        minimum,
+        policy.similarity(),
+        policy.minimumOccurrences(),
+        policy.windowDays(),
+        proposal.sources().size() - sources.size(),
+        eligible);
   }
 
   public List<RecurringProposal> scan(JiraImprovementGateway jira, String username) {
@@ -188,12 +244,16 @@ public final class JiraRecurringProposals {
   }
 
   private static boolean similar(Set<String> a, Set<String> b, double threshold) {
+    var overlap = new HashSet<>(a);
+    overlap.retainAll(b);
+    return overlap.size() >= 3 && similarity(a, b) >= threshold;
+  }
+
+  private static double similarity(Set<String> a, Set<String> b) {
     var union = new HashSet<>(a);
     union.addAll(b);
     var overlap = new HashSet<>(a);
     overlap.retainAll(b);
-    return overlap.size() >= 3
-        && !union.isEmpty()
-        && (double) overlap.size() / union.size() >= threshold;
+    return union.isEmpty() ? 0 : (double) overlap.size() / union.size();
   }
 }

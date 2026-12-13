@@ -62,6 +62,20 @@ class JiraRecurringProposalsTest {
     var a = service.scan(jira, "a");
     assertThat(a).hasSize(1);
     assertThat(a.getFirst().sources()).hasSize(3);
+    var explanation = service.explain(jira, "a", a.getFirst().id());
+    assertThat(explanation.sources()).hasSize(3);
+    assertThat(explanation.minimumSimilarity()).isEqualTo(1);
+    assertThat(explanation.commonWords()).contains("پرونده");
+    assertThat(explanation.eligible()).isTrue();
+    assertThatThrownBy(() -> service.explain(jira, "unrelated", a.getFirst().id()))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+    when(jira.recurringSources(90)).thenReturn(sources().subList(0, 2));
+    var stale = service.explain(jira, "a", a.getFirst().id());
+    assertThat(stale.sources()).hasSize(2);
+    assertThat(stale.unavailableSources()).isEqualTo(1);
+    assertThat(stale.eligible()).isFalse();
+    when(jira.recurringSources(90)).thenReturn(sources());
+
     verify(jira, never())
         .createImprovement(anyString(), anyString(), anyString(), anyList(), anyString());
     when(jira.createImprovement(anyString(), anyString(), anyString(), anyList(), anyString()))

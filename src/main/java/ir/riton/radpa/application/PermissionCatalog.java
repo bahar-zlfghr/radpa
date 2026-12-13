@@ -78,6 +78,10 @@ public final class PermissionCatalog {
     if (path.matches("/api/jira-closure/[^/]+/(claim|submit|publish)") && method.equals("POST")
         || path.matches("/api/jira-closure/[^/]+/draft") && method.equals("PUT"))
       return "TICKETS_WRITE";
+    if (path.matches("/api/jira-assistance/training-evidence/[^/]+") && method.equals("GET"))
+      return "KNOWLEDGE_REVIEW";
+    if (path.matches("/api/jira-assistance/recurring/[^/]+/evidence") && method.equals("GET"))
+      return "JIRA_READ";
     if (path.equals("/api/jira-assistance/training-rules") && method.equals("POST")
         || path.matches("/api/jira-assistance/training-rules/[^/]+/revoke")
             && method.equals("POST")) return "KNOWLEDGE_REVIEW";

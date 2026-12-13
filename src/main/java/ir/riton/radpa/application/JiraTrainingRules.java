@@ -20,6 +20,26 @@ public final class JiraTrainingRules {
     this.repository = repository;
   }
 
+  public record Passage(String label, String text) {}
+
+  public record Evidence(String product, List<Passage> passages) {}
+
+  public Evidence evidence(JiraEvidenceGateway jira, String key) {
+    if (key == null || !key.matches("[A-Z][A-Z0-9_]{0,62}-[0-9]{1,20}"))
+      throw new IllegalArgumentException("کلید تیکت معتبر نیست.");
+    var source = jira.reviewIssue(key);
+    var passages = new ArrayList<Passage>();
+    passages.add(new Passage("عنوان تیکت", source.issue().summary().title()));
+    passages.add(new Passage("شرح تیکت", source.issue().description()));
+    for (int i = 0; i < source.comments().size(); i++) {
+      var comment = source.comments().get(i);
+      if (!comment.startsWith("[RADPA-"))
+        passages.add(new Passage("کامنت " + (i + 1), comment));
+    }
+    return new Evidence(source.issue().summary().product(),
+        passages.stream().filter(p -> p.text() != null && !p.text().isBlank()).toList());
+  }
+
   public List<TrainingRule> all() {
     return repository.all();
   }

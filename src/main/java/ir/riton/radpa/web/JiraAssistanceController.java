@@ -46,6 +46,16 @@ public final class JiraAssistanceController {
     return recurring.list(username(request));
   }
 
+  @GetMapping("/recurring/{id}/evidence")
+  JiraRecurringProposals.Explanation explain(@PathVariable String id, HttpServletRequest request) {
+    return recurring.explain(connection.connectedReader(request), username(request), id);
+  }
+
+  @GetMapping("/training-evidence/{key}")
+  JiraTrainingRules.Evidence evidence(@PathVariable String key, HttpServletRequest request) {
+    return rules.evidence(connection.connectedReader(request), key);
+  }
+
   @PostMapping("/recurring/scan")
   List<RecurringProposal> scan(HttpServletRequest request) {
     return recurring.scan(connection.connectedReader(request), username(request));

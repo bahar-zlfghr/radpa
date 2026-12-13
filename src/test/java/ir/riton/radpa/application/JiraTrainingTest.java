@@ -58,6 +58,22 @@ class JiraTrainingTest {
   }
 
   @Test
+  void evidenceSelectionReturnsOnlyAccessibleOriginalPassagesAndPreservesExactText() {
+    when(jira.reviewIssue("OLD-1")).thenReturn(new AtlassianJiraReader.ReviewIssue(
+        issue("OLD-1", "99", QUOTE), List.of(QUOTE, "[RADPA-TRAINING:test] generated")));
+    var evidence = rules.evidence(jira, "OLD-1");
+    assertThat(evidence.product()).isEqualTo("A");
+    assertThat(evidence.passages()).extracting(JiraTrainingRules.Passage::text).contains(QUOTE);
+    assertThat(evidence.passages()).noneMatch(p -> p.text().startsWith("[RADPA-"));
+    assertThatThrownBy(() -> rules.evidence(jira, "invalid"))
+        .isInstanceOf(IllegalArgumentException.class);
+    when(jira.reviewIssue("DENIED-1")).thenThrow(new org.springframework.web.server.ResponseStatusException(
+        org.springframework.http.HttpStatus.FORBIDDEN));
+    assertThatThrownBy(() -> rules.evidence(jira, "DENIED-1"))
+        .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
+  }
+
+  @Test
   void noRuleDoesNotGuessAndManualApprovalRecordsOnlyInternalByDefault() {
     assertThat(training.evaluate(jira, "analyst", "SUP-1")).isEmpty();
     verify(jira, never()).publishCustomerMessage(anyString(), anyString());
