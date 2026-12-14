@@ -3,6 +3,7 @@ package ir.riton.radpa.application;
 import static ir.riton.radpa.i18n.ScenarioMessages.jiraReview;
 
 import ir.riton.radpa.integration.jira.AtlassianJiraReader;
+import ir.riton.radpa.integration.jira.JiraIntakeReader;
 import ir.riton.radpa.integration.jira.JiraIntakeReader.IntakeIssue;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
@@ -63,7 +64,7 @@ public final class JiraCustomerMessages {
 
   public Draft draft(String username, JiraTicketReview.Analysis analysis) {
     var issue = analysis.source();
-    if (issue.closed() || !"service_desk".equals(issue.projectType())) return null;
+    if (issue.closed() || !JiraIntakeReader.supportsCustomerMessaging(issue.projectType())) return null;
     boolean acknowledged = Boolean.TRUE.equals(db.queryForObject("""
         SELECT COUNT(*) > 0 FROM jira_customer_message_delivery
         WHERE issue_id = ? AND kind = 'ACKNOWLEDGEMENT' AND status = 'COMPLETE'
@@ -110,7 +111,7 @@ public final class JiraCustomerMessages {
     if (draft.target().isBlank()) throw invalid("missingTarget");
     jira.requireWritable(issueKey, key.issueId());
     var issue = jira.reviewIssue(issueKey).issue();
-    if (!key.issueId().equals(issue.id()) || issue.closed() || !"service_desk".equals(issue.projectType())
+    if (!key.issueId().equals(issue.id()) || issue.closed() || !JiraIntakeReader.supportsCustomerMessaging(issue.projectType())
         || !draft.contentHash().equals(ir.riton.radpa.integration.jira.JiraContent.fingerprint(issue))) throw invalid("staleDraft");
     // The database claim happens before the public POST. An interrupted or ambiguous POST is never resent.
     int claimed;

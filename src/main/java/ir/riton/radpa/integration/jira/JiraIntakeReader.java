@@ -12,6 +12,10 @@ public interface JiraIntakeReader extends JiraReader {
     return readForIntake(key);
   }
 
+  static boolean supportsCustomerMessaging(String projectType) {
+    return "service_desk".equals(projectType) || "software".equals(projectType);
+  }
+
   record IntakeIssue(String id, Summary summary, String description, String statusId,
                      boolean closed, List<CustomerReply> replies, URI browseUrl, String projectType, Instant createdAt) {
     public IntakeIssue(String id, Summary summary, String description, String statusId, boolean closed,

@@ -47,6 +47,7 @@ public final class AtlassianJiraReader
           "(?i)^\\s*project\\s*=\\s*(?:\"([^\"]+)\"|([a-z0-9_-]+))(?:\\s+order\\s+by\\s+.+)?\\s*$");
   private final JiraHttpTransport transport;
   private final JiraIssueOperations issueOperations;
+  private final JiraSoftwareComments softwareComments;
   private final JiraProperties settings;
   private final URI apiBase;
   private final URI browseBase;
@@ -58,6 +59,13 @@ public final class AtlassianJiraReader
 
   @org.springframework.beans.factory.annotation.Value("${radpa.jira.customers-field:}")
   private String customersField = "";
+
+  @org.springframework.beans.factory.annotation.Value("${RADPA_SOFTWARE_COMMENT_ROLE:Administrator}")
+  private String softwareCommentRole = "Administrator";
+
+  void setSoftwareCommentRole(String role) {
+    softwareCommentRole = role;
+  }
 
   private JiraWriteGuard writeGuard = new JiraWriteGuard(null, "");
 
@@ -83,6 +91,7 @@ public final class AtlassianJiraReader
       client = null;
       transport = null;
       issueOperations = null;
+      softwareComments = null;
       return;
     }
     apiBase = baseUri(settings.baseUrl());
@@ -96,6 +105,7 @@ public final class AtlassianJiraReader
     transport = new JiraHttpTransport(settings, apiBase);
     client = transport.client();
     issueOperations = new JiraIssueOperations(transport, this::requireWritable);
+    softwareComments = new JiraSoftwareComments(transport, () -> softwareCommentRole);
   }
 
   @Override
@@ -400,9 +410,10 @@ public final class AtlassianJiraReader
   }
 
   public ReviewIssue reviewIssue(String key) {
-    var result = readIssue(key, "summary,status,description,project,reporter,issuetype");
+    var desk = getDeskFields();
+    var result = readIssue(key, "description,reporter," + desk.query());
     var fields = result.path("fields");
-    var summary = summary(result);
+    var summary = deskSummary(summary(result), fields, desk);
     String id = result.path("id").asText();
     String projectType = fields.path("project").path("projectTypeKey").asText();
     if (id.isBlank() || !key.equals(summary.key())) throw upstreamFailure();
@@ -435,9 +446,13 @@ public final class AtlassianJiraReader
           });
     } else {
       forEachPage(
-          endpoint("issue", key, "comment"),
+          endpoint("issue", key, "comment").queryParam("expand", "properties"),
           "comments",
-          entry -> comments.add(text(entry.path("body"))));
+          entry -> {
+            comments.add(text(entry.path("body")));
+            var reply = customerReply(entry, reporter, projectType);
+            if (reply != null) replies.add(reply);
+          });
     }
     var status = fields.path("status");
     return new ReviewIssue(
@@ -454,17 +469,29 @@ public final class AtlassianJiraReader
   }
 
   public JsonNode customerMessageIssue(String key, String issueId) {
+    return customerMessageSource(key, issueId).path("fields").path("status");
+  }
+
+  private JsonNode customerMessageSource(String key, String expectedId) {
     var issue = readIssue(key, "status,project");
-    if (!issueId.equals(issue.path("id").asText())
-        || !"service_desk"
-            .equals(issue.path("fields").path("project").path("projectTypeKey").asText()))
+    if ((expectedId != null && !expectedId.equals(issue.path("id").asText()))
+        || !JiraIntakeReader.supportsCustomerMessaging(
+            issue.path("fields").path("project").path("projectTypeKey").asText()))
       throw new ResponseStatusException(HttpStatus.NOT_FOUND, jiraReview("sourceMismatch"));
-    return issue.path("fields").path("status");
+    return issue;
+  }
+
+  private boolean softwareProject(String key) {
+    return "software".equals(readIssue(key, "project")
+        .path("fields").path("project").path("projectTypeKey").asText());
   }
 
   public String publicCommentBody(String key, String commentId) {
     if (commentId == null || !commentId.matches("[0-9]{1,20}"))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "شناسه کامنت معتبر نیست.");
+    var issue = customerMessageSource(key, null);
+    if ("software".equals(issue.path("fields").path("project").path("projectTypeKey").asText()))
+      return softwareComments.publicBody(key, commentId);
     var comment = get(reviewCommentsEndpoint(key).pathSegment(commentId).build().toUri());
     if (!comment.path("public").asBoolean() || !commentId.equals(comment.path("id").asText()))
       throw new ResponseStatusException(HttpStatus.CONFLICT, "کامنت عمومی متناظر پیدا نشد.");
@@ -472,17 +499,15 @@ public final class AtlassianJiraReader
   }
 
   public boolean publishCustomerMessage(String key, String body) {
-    requireWritable(key, null);
+    var issue = customerMessageSource(key, null);
+    requireWritable(key, issue.path("id").asText());
+    if ("software".equals(issue.path("fields").path("project").path("projectTypeKey").asText()))
+      return softwareComments.publishPublic(key, body);
     var posted =
-        client
-            .post()
-            .uri(reviewCommentsEndpoint(key).build().toUri())
+        client.post().uri(reviewCommentsEndpoint(key).build().toUri())
             .contentType(MediaType.APPLICATION_JSON)
-            .body(Map.of("public", true, "body", body))
-            .retrieve()
-            .body(JsonNode.class);
-    return posted != null
-        && posted.path("public").asBoolean()
+            .body(Map.of("public", true, "body", body)).retrieve().body(JsonNode.class);
+    return posted != null && posted.path("public").asBoolean()
         && !posted.path("id").asText().isBlank();
   }
 
@@ -678,6 +703,7 @@ public final class AtlassianJiraReader
   }
 
   public boolean hasInternalNote(String key, String marker) {
+    if (softwareProject(key)) return softwareComments.hasInternalNote(key, marker);
     return visitRequestComments(
         key,
         entries -> {
@@ -692,10 +718,15 @@ public final class AtlassianJiraReader
 
   private void publishInternalNote(
       String key, String marker, String note, boolean closure, String expectedId) {
+    // Closure publication keeps its JSM-only contract, even if a marker already exists.
+    if (closure) requireClosedForReview(key, expectedId);
     if (hasInternalNote(key, marker)) return;
     try {
-      if (closure) requireClosedForReview(key, expectedId);
-      else requireWritable(key, null);
+      if (!closure) requireWritable(key, null);
+      if (!closure && softwareProject(key)) {
+        softwareComments.publishInternalNote(key, marker, note);
+        return;
+      }
       var posted =
           client
               .post()
@@ -829,6 +860,7 @@ public final class AtlassianJiraReader
       var page =
           get(
               endpoint("issue", key, "comment")
+                  .queryParam("expand", "properties")
                   .queryParam("startAt", start)
                   .queryParam("maxResults", 100)
                   .build()
@@ -837,30 +869,29 @@ public final class AtlassianJiraReader
       if (page.path("startAt").asInt(start) != start || !page.path("total").canConvertToInt())
         throw upstreamFailure();
       for (var entry : comments) {
-        var author = entry.path("author");
-        var visibility = entry.path("visibility");
-        var publicFlag = entry.path("jsdPublic");
-        boolean publicReply =
-            publicFlag.isBoolean()
-                ? publicFlag.asBoolean()
-                : "software".equals(projectType) || "business".equals(projectType);
-        if (visibility.isObject() || !publicReply || !reporter.equals(actorId(author))) continue;
-        var id = entry.path("id").asText();
-        var body = text(entry.path("body"));
-        if (!id.isBlank() && !body.isBlank()) {
-          replies.add(
-              new CustomerReply(
-                  id,
-                  author.path("displayName").asText(),
-                  body,
-                  commentTime(entry.path("created").asText())));
-        }
+        var reply = customerReply(entry, reporter, projectType);
+        if (reply != null) replies.add(reply);
       }
       start += comments.size();
       if (start >= page.path("total").asInt()) break;
       if (comments.isEmpty()) throw upstreamFailure();
     }
     return replies.stream().sorted(Comparator.comparing(CustomerReply::created)).toList();
+  }
+
+  private CustomerReply customerReply(JsonNode entry, String reporter, String projectType) {
+    var author = entry.path("author");
+    var visibility = entry.path("visibility");
+    var publicFlag = entry.path("jsdPublic");
+    boolean publicReply = publicFlag.isBoolean() ? publicFlag.asBoolean()
+        : "software".equals(projectType) || "business".equals(projectType);
+    if (JiraSoftwareComments.isCustomerMessage(entry)) return null;
+    if (reporter.isBlank() || !reporter.equals(actorId(author)) || !publicReply
+        || !visibility.isMissingNode() && !visibility.isNull()) return null;
+    String id = entry.path("id").asText();
+    String body = text(entry.path("body"));
+    return id.isBlank() || body.isBlank() ? null : new CustomerReply(
+        id, author.path("displayName").asText(), body, commentTime(entry.path("created").asText()));
   }
 
   private String actorId(JsonNode user) {
@@ -930,24 +961,7 @@ public final class AtlassianJiraReader
   }
 
   private static String text(JsonNode body) {
-    if (body.isTextual()) return body.textValue();
-    var result = new StringBuilder();
-    appendText(body, result);
-    return result.toString().strip();
-  }
-
-  private static void appendText(JsonNode node, StringBuilder result) {
-    String type = node.path("type").asText();
-    switch (type) {
-      case "text" -> result.append(node.path("text").asText());
-      case "mention", "emoji", "status" -> result.append(node.path("attrs").path("text").asText());
-      case "hardBreak" -> result.append('\n');
-      default -> {
-        for (var child : node.path("content")) appendText(child, result);
-        if (List.of("paragraph", "heading", "codeBlock", "tableRow").contains(type))
-          result.append('\n');
-      }
-    }
+    return JiraRichText.text(body);
   }
 
   private static int offset(String cursor) {

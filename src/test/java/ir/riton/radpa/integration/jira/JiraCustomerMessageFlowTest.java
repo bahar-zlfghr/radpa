@@ -42,7 +42,9 @@ class JiraCustomerMessageFlowTest {
         boolean post = exchange.getRequestMethod().equals("POST");
         int code = 200;
         String body;
-        if (path.equals("/rest/api/3/issue/TEST-1/transitions") && post) {
+        if (path.equals("/rest/api/3/field")) {
+          body = "[]";
+        } else if (path.equals("/rest/api/3/issue/TEST-1/transitions") && post) {
           transitions.incrementAndGet();
           var transition = json.readTree(exchange.getRequestBody());
           if (!"71".equals(transition.at("/transition/id").asText())) code = 400;

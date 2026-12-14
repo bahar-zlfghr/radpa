@@ -257,8 +257,10 @@ function tabContent(ticket, tab, { esc, fa, date, evidenceCards, ticketResult, j
       <h3 class="section-title">سوابق و شواهد</h3>
       ${evidence.length ? evidenceCards(evidence) : '<p class="empty">شاهد مرتبطی برای نمایش وجود ندارد.</p>'}`;
     if (review?.supportLinks || !ticket.jira || !canReviewJira
-        || source?.data?.projectType && source.data.projectType !== "service_desk") return analysis;
-    return analysis + renderCustomerMessage(ticket, jiraCustomerMessage?.(ticket.id), esc, reviewMessage)
+        || source?.data?.projectType && !["service_desk", "software"].includes(source.data.projectType)) return analysis;
+    const visibilityNote = source?.data?.projectType === "software"
+      ? '<p class="notice">پیام‌های تکمیل اطلاعات برای همهٔ افراد دارای دسترسی به این تیکت در جیرا قابل مشاهده‌اند.</p>' : "";
+    return analysis + visibilityNote + renderCustomerMessage(ticket, jiraCustomerMessage?.(ticket.id), esc, reviewMessage)
       + renderJiraMessageSettings(jiraMessageSettings?.(), esc, reviewMessage);
   }
   if (tab === "result") {

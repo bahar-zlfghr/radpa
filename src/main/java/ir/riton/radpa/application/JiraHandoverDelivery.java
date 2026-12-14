@@ -63,7 +63,8 @@ public final class JiraHandoverDelivery {
           finish(id, token, "CANCELLED");
           continue;
         }
-        var current = jira.readForIntake(ticket.key);
+        // Use the same product metadata as intake so an unchanged source keeps its fingerprint.
+        var current = jira.readForIntake(ticket.key, true);
         if (!id.equals(current.id())) {
           finish(id, token, "CANCELLED");
           continue;

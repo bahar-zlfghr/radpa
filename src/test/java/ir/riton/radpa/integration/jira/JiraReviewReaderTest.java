@@ -22,7 +22,9 @@ class JiraReviewReaderTest {
       try {
         var uri = exchange.getRequestURI();
         String body;
-        if (uri.getPath().endsWith("/search/jql")) {
+        if (uri.getPath().endsWith("/field")) {
+          body = "[]";
+        } else if (uri.getPath().endsWith("/search/jql")) {
           searches.add(uri.getQuery());
           body = "{\"issues\":[{\"key\":\"OTHER-2\"}]}";
         } else if (uri.getPath().endsWith("/issue/MAIN-1")) {

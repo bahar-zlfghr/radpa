@@ -22,6 +22,8 @@ public final class JiraReviewAuthorization {
   private static final String SCOPES = "read:jira-work write:jira-work read:servicedesk-request write:servicedesk-request";
   private final String clientId, clientSecret, callback, site, cloudId;
   private final RestClient http;
+  @Value("${RADPA_SOFTWARE_COMMENT_ROLE:Administrator}")
+  private String softwareCommentRole = "Administrator";
   @org.springframework.beans.factory.annotation.Autowired private JiraWriteGuard writeGuard;
 
   public JiraReviewAuthorization(
@@ -96,6 +98,7 @@ public final class JiraReviewAuthorization {
     var reader = new AtlassianJiraReader(new JiraProperties("atlassian", "https://api.atlassian.com/ex/jira/" + cloudId,
         site, 3, "ORDER BY updated DESC", "bearer", "", grant.accessToken()));
     if (writeGuard != null) reader.setWriteGuard(writeGuard);
+    reader.setSoftwareCommentRole(softwareCommentRole);
     return reader;
   }
 

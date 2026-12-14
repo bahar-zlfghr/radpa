@@ -197,7 +197,7 @@ class JiraReadIntegrationTest {
       assertThat(repeated.comments).isEqualTo(completed.comments);
       assertThat(repeated.jiraReplyIds).isEqualTo(completed.jiraReplyIds);
       assertThat(repeated.events).isEqualTo(completed.events);
-      assertThat(REQUESTS).anyMatch(request -> request.contains("RADPA-9/comment?startAt=3"));
+      assertThat(REQUESTS).anyMatch(request -> request.contains("RADPA-9/comment?") && request.contains("startAt=3"));
       assertThat(REQUESTS).allMatch(request -> request.startsWith("GET "));
     } finally {
       INTAKE_SCENARIO.set(false);

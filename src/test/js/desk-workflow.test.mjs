@@ -113,3 +113,17 @@ test("Jira review needs Jira access even when the analyst can write tickets", ()
     assert.match(view, /data-action="resolve"/);
     assert.doesNotMatch(view, /data-action="analyze"/);
 });
+
+test("Software tickets expose customer message settings and receipts alongside JSM", () => {
+    for (const projectType of ["software", "service_desk"]) {
+        const view = renderTicket(ticket, "analysis", {...helpers, canReviewJira: true,
+            jiraDetail: () => ({data: {projectType, summary: {title: "Test", status: "Open"}}}),
+            jiraCustomerMessage: () => ({kind: "CLARIFICATION", status: "DRAFT", token: "token", body: "اطلاعات لازم"}),
+            reviewMessage: String});
+        assert.match(view, /jira-customer-message-form/);
+        assert.match(view, /load-jira-message-settings/);
+    }
+    const unsupported = renderTicket(ticket, "analysis", {...helpers, canReviewJira: true,
+        jiraDetail: () => ({data: {projectType: "business", summary: {title: "Test", status: "Open"}}}), reviewMessage: String});
+    assert.doesNotMatch(unsupported, /jira-customer-message-form|load-jira-message-settings/);
+});

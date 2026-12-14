@@ -758,7 +758,7 @@ document.addEventListener('click', async e => {
             const ticket = state.tickets.find(row => row.id === selected);
             const projectType = activeJiraSource?.id === ticket?.id && activeJiraSource?.data?.projectType;
             if (detailTab === "analysis" && ticket?.jira && deskHelpers.canReviewJira
-                && (!projectType || projectType === "service_desk")
+                && (!projectType || ["service_desk", "software"].includes(projectType))
                 && !jiraCustomerMessages.has(ticket.id)) {
                 const session = await api("GET", "/jira-review/session");
                 if (session.configured && session.connected) {
