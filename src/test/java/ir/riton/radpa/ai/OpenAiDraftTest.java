@@ -62,7 +62,7 @@ class OpenAiDraftTest {
     var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
     var current = new ReviewContext("QA-1", "Saving fails", "Invoice save fails", List.of("Fails after approval"));
     var candidate = new ReviewContext("QA-2", "Invoice save", "Saving fails after approval", List.of());
-    var match = new RelatedIssue("QA-2", "خطا بعد از تأیید فاکتور رخ می‌دهد.", "", "Saving fails after approval");
+    var match = new RelatedIssue("QA-2", "خطا بعد از تأیید فاکتور رخ می‌دهد.", "", "Saving fails after approval", "Fails after approval");
     doAnswer(call -> {
       var request = json.valueToTree(call.getArgument(0, Map.class));
       var input = json.readTree(request.path("input").asText());
@@ -71,7 +71,7 @@ class OpenAiDraftTest {
       assertThat(request.at("/text/format/schema/required").toString())
           .isEqualTo("[\"summary\",\"followUp\",\"similar\"]");
       assertThat(request.at("/text/format/schema/properties/similar/items/required").toString())
-          .isEqualTo("[\"key\",\"reason\",\"resolution\",\"sourceQuote\"]");
+          .isEqualTo("[\"key\",\"reason\",\"resolution\",\"sourceQuote\",\"currentQuote\"]");
       assertThat(request.path("instructions").asText()).contains("in \"similar\"", "Set \"resolution\" to an empty string")
           .doesNotContain("similarTickets");
       return modelResponse(Map.of("summary", "ذخیرهٔ فاکتور پس از تأیید خطا می‌دهد.", "followUp", "",
@@ -94,6 +94,40 @@ class OpenAiDraftTest {
       return modelResponse(Map.of("summary","خلاصه","followUp","","similar",List.of()));
     }).when(enabled).send(anyMap());
     enabled.reviewJiraTicket(new ReviewContext("QA-1","contact person@example.test","token=sensitive-value",List.of()),List.of());
+  }
+
+  @Test
+  void rejectsInventedWitnessesOnEitherSideAndDoesNotConsumeKeyForAnInvalidMatch() throws Exception {
+    var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
+    var current = new ReviewContext("QA-1", "Invoice save timeout", "After approval saving fails", List.of());
+    var candidate = new ReviewContext("QA-2", "Invoice save timeout", "Saving fails after approval", List.of());
+    var valid = new RelatedIssue("QA-2", "رفتار یکسان هنگام ذخیره پس از تأیید", "Invented applied fix",
+        "Saving fails after approval", "After approval saving fails");
+    doAnswer(call -> {
+      var request = json.valueToTree(call.getArgument(0, Map.class));
+      assertThat(request.path("instructions").asText()).contains("CURRENT issue", "contradictory",
+          "currentQuote", "Abstain", "matching fix alone", "redaction placeholders");
+      return modelResponse(Map.of("summary", "خلاصه", "followUp", "", "similar", List.of(
+          new RelatedIssue("QA-2", "شاهد جعلی", "", "Invented candidate evidence", "After approval saving fails"),
+          new RelatedIssue("QA-2", "شاهد جعلی فعلی", "", "Saving fails after approval", "Invented current evidence"),
+          valid)));
+    }).when(enabled).send(anyMap());
+    var result = enabled.reviewJiraTicket(current, List.of(candidate));
+    assertThat(result.similar()).singleElement().satisfies(match -> {
+      assertThat(match.currentQuote()).isEqualTo(valid.currentQuote());
+      assertThat(match.resolution()).isEmpty();
+    });
+  }
+
+  @Test
+  void doesNotAcceptRedactionPlaceholdersAsTechnicalEvidence() throws Exception {
+    var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
+    var current = new ReviewContext("QA-1", "Invoice save timeout", "token=sensitive-value", List.of());
+    var candidate = new ReviewContext("QA-2", "Invoice save timeout", "token=sensitive-value", List.of());
+    doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "similar", List.of(
+        new RelatedIssue("QA-2", "اطلاعات پوشانده‌شده", "", "token=[REDACTED]", "token=[REDACTED]")))))
+        .when(enabled).send(anyMap());
+    assertThat(enabled.reviewJiraTicket(current, List.of(candidate)).similar()).isEmpty();
   }
 
   private JsonNode response(String question, String text) throws Exception {

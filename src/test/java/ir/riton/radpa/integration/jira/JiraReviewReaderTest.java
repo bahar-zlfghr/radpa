@@ -9,11 +9,13 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class JiraReviewReaderTest {
-  @Test
-  void searchesAcrossProjectsReadsLaterInternalCommentsAndPublishesAnInternalNoteOnce() throws Exception {
+  @ParameterizedTest
+  @ValueSource(ints = {2,3})
+  void searchesAcrossProjectsReadsLaterInternalCommentsAndPublishesAnInternalNoteOnce(int version) throws Exception {
     var sent = new CopyOnWriteArrayList<com.fasterxml.jackson.databind.JsonNode>();
     var searches = new CopyOnWriteArrayList<String>();
     var json = new ObjectMapper();
@@ -24,8 +26,12 @@ class JiraReviewReaderTest {
         String body;
         if (uri.getPath().endsWith("/field")) {
           body = "[]";
-        } else if (uri.getPath().endsWith("/search/jql")) {
-          searches.add(uri.getQuery());
+        } else if (uri.getPath().endsWith("/search/jql") || uri.getPath().endsWith("/search")) {
+          assertThat(exchange.getRequestMethod()).isEqualTo("POST");
+          var request = json.readTree(exchange.getRequestBody());
+          searches.add(request.path("jql").asText());
+          assertThat(request.path("fields")).hasSize(2);
+          assertThat(uri.getPath()).contains("/rest/api/"+version+"/search");
           body = "{\"issues\":[{\"key\":\"OTHER-2\"}]}";
         } else if (uri.getPath().endsWith("/issue/MAIN-1")) {
           body = """
@@ -57,7 +63,7 @@ class JiraReviewReaderTest {
     try {
       var origin = "http://127.0.0.1:" + server.getAddress().getPort();
       var reader = new AtlassianJiraReader(new JiraProperties("atlassian", origin,
-          "", 3, "project = MAIN", "none", "", ""));
+          "", version, "project = MAIN", "none", "", ""));
       assertThat(reader.reviewCandidates("MAIN-1", List.of("Closed", "Customer Delivery"), List.of("timeout")))
           .containsExactly("OTHER-2");
       assertThat(searches).singleElement().asString().contains("status IN (\"Closed\", \"Customer Delivery\")",

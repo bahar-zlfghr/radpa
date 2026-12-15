@@ -645,38 +645,8 @@ public final class AtlassianJiraReader
 
   private List<String> reviewCandidates(
       String key, List<String> statuses, List<String> terms, String typeFilter) {
-    if (!validKey(key) || statuses.isEmpty() || terms.isEmpty()) return List.of();
-    String allowed =
-        statuses.stream().map(AtlassianJiraReader::jqlLiteral).collect(Collectors.joining(", "));
-    String textFilter =
-        terms.stream()
-            .map(term -> "text ~ " + jqlLiteral(term))
-            .collect(Collectors.joining(" OR "));
-    String jql =
-        "key != "
-            + jqlLiteral(key)
-            + " AND status IN ("
-            + allowed
-            + ")"
-            + typeFilter
-            + " AND ("
-            + textFilter
-            + ") ORDER BY updated DESC";
-    var uri =
-        endpoint("search", "jql")
-            .queryParam("jql", "{jql}")
-            .queryParam("fields", "summary")
-            .queryParam("maxResults", 8)
-            .encode()
-            .buildAndExpand(jql)
-            .toUri();
-    return StreamSupport.stream(array(get(uri), "issues").spliterator(), false)
-        .map(row -> row.path("key").asText())
-        .filter(JiraResponses::validKey)
-        .filter(candidate -> !key.equals(candidate))
-        .distinct()
-        .limit(8)
-        .toList();
+    return new JiraReviewSearch(settings.apiVersion(), transport::search)
+        .find(key, statuses, terms, typeFilter);
   }
 
   private static String jqlLiteral(String value) {

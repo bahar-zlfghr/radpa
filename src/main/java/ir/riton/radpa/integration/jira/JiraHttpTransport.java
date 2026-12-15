@@ -78,8 +78,21 @@ final class JiraHttpTransport {
   }
 
   JsonNode getJson(URI uri) {
+    return readJson(() -> client.get().uri(uri).retrieve().body(JsonNode.class));
+  }
+
+  /** POST is a read-only Jira search: keeps multi-term Persian JQL out of URL size limits. */
+  JsonNode search(java.util.Map<String, Object> request) {
+    var uri = settings.apiVersion() == 3 ? endpoint("search", "jql") : endpoint("search");
+    var result = readJson(() -> client.post().uri(uri.build().toUri())
+        .contentType(MediaType.APPLICATION_JSON).body(request).retrieve().body(JsonNode.class));
+    if (!result.isObject()) throw upstreamFailure();
+    return result;
+  }
+
+  private JsonNode readJson(java.util.function.Supplier<JsonNode> request) {
     try {
-      var result = client.get().uri(uri).retrieve().body(JsonNode.class);
+      var result = request.get();
       if (result != null) return result;
     } catch (RestClientResponseException e) {
       int status = e.getStatusCode().value();

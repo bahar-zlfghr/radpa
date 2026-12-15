@@ -35,7 +35,7 @@ class JiraTicketReviewTest {
         assertThat(candidate.key()).isEqualTo("OTHER-2");
         assertThat(candidate.comments()).containsExactly("Internal resolution");
       });
-      return new TicketReview("Summary", "", List.of(new RelatedIssue("OTHER-2", "Same timeout", "Invented fix", "Internal resolution"),
+      return new TicketReview("Summary", "", List.of(new RelatedIssue("OTHER-2", "Same timeout", "Invented fix", "Internal resolution", "Gateway cannot open request"),
           new RelatedIssue("OTHER-3", "Should not appear", "")));
     });
 
@@ -67,7 +67,7 @@ class JiraTicketReviewTest {
       List<OpenAiPreparedClient.ReviewContext> candidates = call.getArgument(1);
       assertThat(candidates).extracting(OpenAiPreparedClient.ReviewContext::key).containsExactly("SUP-2");
       return new TicketReview("Feature review", "An unrelated follow-up", List.of(
-          new RelatedIssue("SUP-2", "Same failure", "", "Observed after approval"), new RelatedIssue("DEV-3", "Wrong type", "")));
+          new RelatedIssue("SUP-2", "Same failure", "", "Observed after approval", "Saving an approved invoice fails"), new RelatedIssue("DEV-3", "Wrong type", "")));
     });
 
     var result = review.analyzeCompletedFeature(jira, "DEV-1");
@@ -86,6 +86,34 @@ class JiraTicketReviewTest {
     assertThatThrownBy(() -> review.analyzeCompletedFeature(jira, "DEV-1"))
         .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode().value()).isEqualTo(400));
     verify(jira, times(1)).supportReviewCandidates(eq("DEV-1"), anyList(), anyList());
+  }
+
+  @Test
+  void ordinaryReviewSearchesNewRepliesAndRejectsAnUnprovedCurrentWitness() {
+    var ai = mock(OpenAiPreparedClient.class);
+    var jira = mock(AtlassianJiraReader.class);
+    var review = new JiraTicketReview(ai, new ObjectMapper(), "Closed");
+    when(jira.reviewIssue("MAIN-1")).thenReturn(issue("MAIN-1", "101", "Open",
+        "New evidence DeadlockException after approval", "[RADPA-OTHER:old] fabricateddiagnosis"));
+    when(jira.supportReviewCandidates(eq("MAIN-1"), anyList(), anyList())).thenAnswer(call -> {
+      assertThat(call.<List<String>>getArgument(2)).contains("deadlockexception").doesNotContain("fabricateddiagnosis");
+      return List.of("OTHER-2");
+    });
+    when(jira.reviewIssue("OTHER-2")).thenReturn(issue("OTHER-2", "102", "Closed", "Internal resolution"));
+    when(ai.reviewJiraTicket(any(), anyList())).thenReturn(new TicketReview("Summary", "", List.of(
+        new RelatedIssue("OTHER-2", "Unproved match", "", "Internal resolution", "Never existed in current"))));
+    assertThat(review.analyze(jira, new RadpaService.JiraReference("MAIN-1", "101")).similar()).isEmpty();
+  }
+
+  @Test
+  void oversizedEvidenceFailsExplicitlyInsteadOfClaimingThereAreNoSimilarIssues() {
+    var ai = mock(OpenAiPreparedClient.class);
+    var jira = mock(AtlassianJiraReader.class);
+    var review = new JiraTicketReview(ai, new ObjectMapper(), "Closed");
+    when(jira.reviewIssue("MAIN-1")).thenReturn(issue("MAIN-1", "101", "Open", "x".repeat(100_001)));
+    assertThatThrownBy(() -> review.analyze(jira, new RadpaService.JiraReference("MAIN-1", "101")))
+        .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode().value()).isEqualTo(422));
+    verifyNoInteractions(ai);
   }
 
   private static ReviewIssue typedIssue(String key, String type, String status, boolean closed) {

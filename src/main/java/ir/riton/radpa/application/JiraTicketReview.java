@@ -17,9 +17,6 @@ import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.List;
-import java.util.Locale;
-import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.springframework.beans.factory.annotation.Value;
@@ -31,9 +28,6 @@ import org.springframework.web.server.ResponseStatusException;
 public final class JiraTicketReview {
   private static final String MARKER = "[RADPA-REVIEW:v1:";
   private static final int MAX_CONTEXT_CHARS = 100_000;
-  private static final Pattern TERM = Pattern.compile("[\\p{L}\\p{N}]{3,48}");
-  private static final Set<String> COMMON_TERMS =
-      Set.of("برای", "است", "این", "عدم", "خطا", "مشکل", "شده", "میشود", "ticket", "error", "the", "and", "with");
   private final Object[] locks = IntStream.range(0, 64).mapToObj(index -> new Object()).toArray();
   private final OpenAiPreparedClient ai;
   private final ObjectMapper json;
@@ -66,12 +60,10 @@ public final class JiraTicketReview {
   }
 
   private Analysis analyze(JiraReviewGateway jira, ir.riton.radpa.application.port.JiraEvidenceGateway.ReviewIssue current, boolean feature) {
-    var input = context(current, current.comments().stream().filter(c -> !c.startsWith(MARKER)).toList());
-    var searchText = input.title() + " " + input.description();
-    if (feature) searchText += " " + String.join(" ", input.comments());
-    var terms = TERM.matcher(searchText).results()
-        .map(match -> match.group().toLowerCase(Locale.ROOT)).filter(term -> !COMMON_TERMS.contains(term))
-        .distinct().limit(8).toList();
+    var input = context(current, JiraSimilarity.comments(current.comments()));
+    if (json.valueToTree(new ReviewInputs("similarity-v2", input, List.of())).toString().length() > MAX_CONTEXT_CHARS)
+      throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, jiraReview("tooLarge"));
+    var terms = JiraSimilarity.terms(input);
     var candidates = new ArrayList<ReviewContext>();
     var links = new LinkedHashMap<String, IntakeIssue>();
     var candidateKeys = feature ? jira.supportReviewCandidates(input.key(), statuses, terms)
@@ -83,28 +75,34 @@ public final class JiraTicketReview {
         if (feature && !"Support".equalsIgnoreCase(candidate.issue().summary().type())) continue;
         if (statuses.stream().noneMatch(status -> status.equals(candidate.issue().statusId())
             || status.equalsIgnoreCase(candidate.issue().summary().status()))) continue;
-        candidates.add(context(candidate, candidate.comments().stream().filter(c -> !c.startsWith(MARKER)).toList()));
+        candidates.add(context(candidate, JiraSimilarity.comments(candidate.comments())));
         links.put(key, candidate.issue());
       } catch (ResponseStatusException e) {
         if (e.getStatusCode() != HttpStatus.NOT_FOUND) throw e;
       }
     }
-    var serialized = json.valueToTree(new ReviewInputs(input, candidates)).toString();
+    candidates.sort(java.util.Comparator.<ReviewContext>comparingDouble(c -> JiraSimilarity.score(terms, c))
+        .reversed().thenComparing(ReviewContext::key));
+    var selected = candidates.stream().limit(12).toList();
+    var serialized = json.valueToTree(new ReviewInputs("similarity-v2", input, selected)).toString();
     if (serialized.length() > MAX_CONTEXT_CHARS)
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, jiraReview("tooLarge"));
-    var output = ai.reviewJiraTicket(input, candidates);
+    var output = ai.reviewJiraTicket(input, selected);
     if (output == null) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraReview("modelFailed"));
     var matches = output.similar().stream().map(item -> {
       var source = links.get(item.key());
-      var candidate = candidates.stream().filter(c -> c.key().equals(item.key())).findFirst().orElse(null);
+      var candidate = selected.stream().filter(c -> c.key().equals(item.key())).findFirst().orElse(null);
       String text = candidate == null ? "" : candidate.title()+"\n"+candidate.description()+"\n"+String.join("\n",candidate.comments());
       if (source == null || source.browseUrl() == null || item.sourceQuote() == null
-          || item.sourceQuote().strip().length()<12 || !text.contains(item.sourceQuote())) return null;
+          || item.sourceQuote().strip().length()<12 || !text.contains(item.sourceQuote())
+          || item.currentQuote() == null || item.currentQuote().strip().length() < 12
+          || !(input.title()+"\n"+input.description()+"\n"+String.join("\n", input.comments())).contains(item.currentQuote())) return null;
       String resolution = item.resolution() != null && !item.resolution().isBlank() && text.contains(item.resolution())
           ? item.resolution() : "";
       return new Match(item.key(), source.browseUrl(), source.summary().title(), source.summary().status(),
           item.reason(), resolution, item.sourceQuote());
-    }).filter(Objects::nonNull).toList();
+    }).filter(Objects::nonNull).collect(Collectors.toMap(Match::key, m -> m, (a,b) -> a, LinkedHashMap::new))
+        .values().stream().limit(3).toList();
     return new Analysis(current.issue(), output.summary(), feature ? "" : output.followUp(), matches,
         digest(serialized), feature);
   }
@@ -146,7 +144,8 @@ public final class JiraTicketReview {
 
   private static ReviewContext context(ir.riton.radpa.application.port.JiraEvidenceGateway.ReviewIssue source, List<String> comments) {
     return new ReviewContext(source.issue().summary().key(), source.issue().summary().title(),
-        source.issue().description(), comments);
+        source.issue().description(), comments, source.issue().summary().product(),
+        source.issue().summary().type(), source.issue().summary().status());
   }
 
   private static String digest(String value) {
@@ -172,5 +171,5 @@ public final class JiraTicketReview {
     }
   }
   public enum Readiness { COMPLETE, INCOMPLETE, INSUFFICIENT_EVIDENCE }
-  private record ReviewInputs(ReviewContext ticket, List<ReviewContext> candidates) {}
+  private record ReviewInputs(String algorithm, ReviewContext ticket, List<ReviewContext> candidates) {}
 }
