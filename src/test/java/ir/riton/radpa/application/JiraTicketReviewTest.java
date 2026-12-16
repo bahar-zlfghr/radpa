@@ -90,7 +90,7 @@ class JiraTicketReviewTest {
   }
 
   @Test
-  void ordinaryReviewSearchesNewRepliesAndRejectsAnUnprovedCurrentWitness() {
+  void ordinaryReviewSearchesNewRepliesWithoutRequiringAnExactCurrentQuote() {
     var ai = mock(OpenAiPreparedClient.class);
     var jira = mock(AtlassianJiraReader.class);
     var review = new JiraTicketReview(ai, new ObjectMapper(), "Closed");
@@ -103,7 +103,8 @@ class JiraTicketReviewTest {
     when(jira.reviewIssue("OTHER-2")).thenReturn(issue("OTHER-2", "102", "Closed", "Internal resolution"));
     when(ai.reviewJiraTicket(any(), anyList())).thenReturn(new TicketReview("Summary", "", List.of(
         new RelatedIssue("OTHER-2", "Unproved match", "", "Internal resolution", "Never existed in current", SimilarityDecision.SIMILAR))));
-    assertThat(review.analyze(jira, new RadpaService.JiraReference("MAIN-1", "101")).similar()).isEmpty();
+    assertThat(review.analyze(jira, new RadpaService.JiraReference("MAIN-1", "101")).similar())
+        .extracting(JiraTicketReview.Match::key).containsExactly("OTHER-2");
   }
 
   @Test
@@ -161,6 +162,28 @@ class JiraTicketReviewTest {
     assertThat(review.publish(jira, result)).isTrue();
     verifyNoInteractions(links);
     verify(jira).publishReviewNote(eq("MAIN-1"), endsWith(":similar]"), argThat(body -> !body.contains("OTHER-2")));
+  }
+
+  @Test
+  void confirmedMatchWithNoQuotesCanBePublishedWithoutAnEmptyWitnessLabel() {
+    var ai = mock(OpenAiPreparedClient.class);
+    var jira = mock(AtlassianJiraReader.class);
+    var review = new JiraTicketReview(ai, new ObjectMapper(), "Closed");
+    when(jira.reviewIssue("MAIN-1")).thenReturn(issue("MAIN-1", "101", "Open"));
+    when(jira.supportReviewCandidates(eq("MAIN-1"), anyList(), anyList())).thenReturn(List.of("OTHER-2"));
+    when(jira.reviewIssue("OTHER-2")).thenReturn(issue("OTHER-2", "102", "Closed", "Internal resolution"));
+    for (String quote : java.util.Arrays.asList("", null, "Rewritten evidence", "Internal")) {
+      when(ai.reviewJiraTicket(any(), anyList())).thenReturn(new TicketReview("Summary", "", List.of(
+          new RelatedIssue("OTHER-2", "Same operation and failure", "Invented fix", quote, null, SimilarityDecision.SIMILAR))));
+      var result = review.analyze(jira, new RadpaService.JiraReference("MAIN-1", "101"));
+      assertThat(result.similar()).singleElement().satisfies(match -> {
+        assertThat(match.sourceQuote()).isEqualTo("Internal".equals(quote) ? "Internal" : "");
+        assertThat(match.resolution()).isEmpty();
+      });
+      assertThat(review.publish(jira, result)).isTrue();
+    }
+    verify(jira, atLeastOnce()).publishReviewNote(eq("MAIN-1"), endsWith(":similar]"), argThat(body ->
+        body.contains("OTHER-2") && !body.contains("شاهد ثبت‌شده:") && !body.contains("Invented fix")));
   }
 
   private static ReviewIssue typedIssue(String key, String type, String status, boolean closed) {

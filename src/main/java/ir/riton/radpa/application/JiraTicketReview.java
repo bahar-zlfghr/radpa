@@ -61,7 +61,7 @@ public final class JiraTicketReview {
 
   private Analysis analyze(JiraReviewGateway jira, ir.riton.radpa.application.port.JiraEvidenceGateway.ReviewIssue current, boolean feature) {
     var input = context(current, JiraSimilarity.comments(current.comments()));
-    if (json.valueToTree(new ReviewInputs("similarity-v3", input, List.of())).toString().length() > MAX_CONTEXT_CHARS)
+    if (json.valueToTree(new ReviewInputs("similarity-v4", input, List.of())).toString().length() > MAX_CONTEXT_CHARS)
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, jiraReview("tooLarge"));
     var terms = JiraSimilarity.terms(input);
     var candidates = new ArrayList<ReviewContext>();
@@ -84,7 +84,7 @@ public final class JiraTicketReview {
     candidates.sort(java.util.Comparator.<ReviewContext>comparingDouble(c -> JiraSimilarity.score(terms, c))
         .reversed().thenComparing(ReviewContext::key));
     var selected = candidates.stream().limit(12).toList();
-    var serialized = json.valueToTree(new ReviewInputs("similarity-v3", input, selected)).toString();
+    var serialized = json.valueToTree(new ReviewInputs("similarity-v4", input, selected)).toString();
     if (serialized.length() > MAX_CONTEXT_CHARS)
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, jiraReview("tooLarge"));
     var output = ai.reviewJiraTicket(input, selected);
@@ -94,18 +94,21 @@ public final class JiraTicketReview {
       var source = links.get(item.key());
       var candidate = selected.stream().filter(c -> c.key().equals(item.key())).findFirst().orElse(null);
       String text = candidate == null ? "" : candidate.title()+"\n"+candidate.description()+"\n"+String.join("\n",candidate.comments());
-      if (source == null || source.browseUrl() == null || item.sourceQuote() == null
-          || item.sourceQuote().strip().length()<12 || !text.contains(item.sourceQuote())
-          || item.currentQuote() == null || item.currentQuote().strip().length() < 12
-          || !(input.title()+"\n"+input.description()+"\n"+String.join("\n", input.comments())).contains(item.currentQuote())) return null;
-      String resolution = item.resolution() != null && !item.resolution().isBlank() && text.contains(item.resolution())
-          ? item.resolution() : "";
+      if (source == null || source.browseUrl() == null || candidate == null
+          || item.reason() == null || item.reason().isBlank() || item.reason().length() > 1200) return null;
+      String resolution = verifiedExcerpt(text, item.resolution());
+      String sourceQuote = verifiedExcerpt(text, item.sourceQuote());
       return new Match(item.key(), source.browseUrl(), source.summary().title(), source.summary().status(),
-          item.reason(), resolution, item.sourceQuote());
+          item.reason(), resolution, sourceQuote);
     }).filter(Objects::nonNull).collect(Collectors.toMap(Match::key, m -> m, (a,b) -> a, LinkedHashMap::new))
         .values().stream().limit(3).toList();
     return new Analysis(current.issue(), output.summary(), feature ? "" : output.followUp(), matches,
         digest(serialized), feature);
+  }
+
+  private static String verifiedExcerpt(String text, String quote) {
+    return quote != null && !quote.isBlank() && quote.length() <= 1500
+        && !quote.contains("[REDACTED") && text.contains(quote) ? quote : "";
   }
 
   private static boolean completedFeature(IntakeIssue issue) {
@@ -124,7 +127,7 @@ public final class JiraTicketReview {
         + (analysis.followUp().isBlank() ? "" : "\n\n" + jiraReview("followUp") + "\n" + analysis.followUp());
     String matches = analysis.similar().isEmpty() ? jiraReview("empty") : analysis.similar().stream()
         .map(m -> m.key() + " — " + m.url() + "\n" + m.reason()
-            + "\nشاهد ثبت‌شده: " + m.sourceQuote()
+            + (m.sourceQuote().isBlank() ? "" : "\nشاهد ثبت‌شده: " + m.sourceQuote())
             + (m.resolution().isBlank() ? "" : "\nاقدام ثبت‌شده در سابقه: " + m.resolution()))
         .collect(Collectors.joining("\n\n"));
     synchronized (locks[Math.floorMod(key.hashCode(), locks.length)]) {

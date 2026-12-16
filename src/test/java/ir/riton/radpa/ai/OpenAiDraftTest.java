@@ -98,24 +98,21 @@ class OpenAiDraftTest {
   }
 
   @Test
-  void rejectsInventedWitnessesOnEitherSideAndDoesNotConsumeKeyForAnInvalidMatch() throws Exception {
+  void confirmedMatchSurvivesInvalidExcerptsWithoutPublishingInventedQuotesOrFixes() throws Exception {
     var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
     var current = new ReviewContext("QA-1", "Invoice save timeout", "After approval saving fails", List.of());
     var candidate = new ReviewContext("QA-2", "Invoice save timeout", "Saving fails after approval", List.of());
-    var valid = new RelatedIssue("QA-2", "رفتار یکسان هنگام ذخیره پس از تأیید", "Invented applied fix",
-        "Saving fails after approval", "After approval saving fails", SimilarityDecision.SIMILAR);
     doAnswer(call -> {
       var request = json.valueToTree(call.getArgument(0, Map.class));
       assertThat(request.path("instructions").asText()).contains("CURRENT issue", "contradictory",
-          "currentQuote", "Abstain", "matching fix alone", "redaction placeholders");
+          "NO minimum excerpt length", "without discarding", "Abstain", "matching fix alone", "redaction placeholders");
       return modelResponse(Map.of("summary", "خلاصه", "followUp", "", "assessments", List.of(
-          new RelatedIssue("QA-2", "شاهد جعلی", "", "Invented candidate evidence", "After approval saving fails", SimilarityDecision.SIMILAR),
-          new RelatedIssue("QA-2", "شاهد جعلی فعلی", "", "Saving fails after approval", "Invented current evidence", SimilarityDecision.SIMILAR),
-          valid)));
+          new RelatedIssue("QA-2", "رفتار مشترک در ذخیره پس از تأیید", "Invented applied fix",
+              "Paraphrased candidate evidence", "Paraphrased current evidence", SimilarityDecision.SIMILAR))));
     }).when(enabled).send(anyMap());
-    var result = enabled.reviewJiraTicket(current, List.of(candidate));
-    assertThat(result.similar()).singleElement().satisfies(match -> {
-      assertThat(match.currentQuote()).isEqualTo(valid.currentQuote());
+    assertThat(enabled.reviewJiraTicket(current, List.of(candidate)).similar()).singleElement().satisfies(match -> {
+      assertThat(match.sourceQuote()).isEmpty();
+      assertThat(match.currentQuote()).isEmpty();
       assertThat(match.resolution()).isEmpty();
     });
   }
@@ -128,7 +125,10 @@ class OpenAiDraftTest {
     doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "assessments", List.of(
         new RelatedIssue("QA-2", "اطلاعات پوشانده‌شده", "", "token=[REDACTED]", "token=[REDACTED]", SimilarityDecision.SIMILAR)))))
         .when(enabled).send(anyMap());
-    assertThat(enabled.reviewJiraTicket(current, List.of(candidate)).similar()).isEmpty();
+    assertThat(enabled.reviewJiraTicket(current, List.of(candidate)).similar()).singleElement().satisfies(match -> {
+      assertThat(match.sourceQuote()).isEmpty();
+      assertThat(match.currentQuote()).isEmpty();
+    });
   }
 
   @Test
@@ -203,6 +203,23 @@ class OpenAiDraftTest {
     doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "similar", List.of(legacy))))
         .when(enabled).send(anyMap());
     assertThat(enabled.reviewJiraTicket(context, List.of(candidate))).isNull();
+  }
+
+  @Test
+  void acceptsConfirmedMatchesWithEmptyNullShortOrUnverifiableExcerpts() throws Exception {
+    var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
+    var current = new ReviewContext("QA-1", "Invoice save timeout", "After approval saving fails", List.of());
+    var candidate = new ReviewContext("QA-2", "Invoice save timeout", "Saving fails after approval", List.of());
+    for (String quote : java.util.Arrays.asList("", null, "timeout", "Paraphrased wording", "x".repeat(1501))) {
+      doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "assessments", List.of(
+          new RelatedIssue("QA-2", "عملیات ذخیره و رفتار یکسان", null, quote, quote, SimilarityDecision.SIMILAR)))))
+          .when(enabled).send(anyMap());
+      assertThat(enabled.reviewJiraTicket(current, List.of(candidate)).similar()).singleElement().satisfies(match -> {
+        assertThat(match.sourceQuote()).isEqualTo("timeout".equals(quote) ? "timeout" : "");
+        assertThat(match.currentQuote()).isEqualTo("timeout".equals(quote) ? "timeout" : "");
+        assertThat(match.resolution()).isEmpty();
+      });
+    }
   }
 
   private JsonNode response(String question, String text) throws Exception {

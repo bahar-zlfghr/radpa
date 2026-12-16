@@ -20,7 +20,7 @@ public class OpenAiPreparedClient {
 
   private static String reviewInstructions() {
     try {
-      return new org.springframework.core.io.ClassPathResource("prompts/jira-ticket-review-v3.txt")
+      return new org.springframework.core.io.ClassPathResource("prompts/jira-ticket-review-v4.txt")
           .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
     } catch (java.io.IOException e) {
       throw new IllegalStateException("Missing Jira review instructions", e);
@@ -181,7 +181,7 @@ public class OpenAiPreparedClient {
           "instructions", REVIEW_INSTRUCTIONS,
           "input", mapper.writeValueAsString(Map.of("current", redactContext(current), "candidates", candidates.stream().map(OpenAiPreparedClient::redactContext).toList())),
           "text", Map.of("format", Map.of("type", "json_schema", "strict", true,
-              "name", "radpa_ticket_review_v3", "schema", schema))));
+              "name", "radpa_ticket_review_v4", "schema", schema))));
       if (!"completed".equals(response.path("status").asText())) return null;
       var keys = new HashSet<>(candidates.stream().map(ReviewContext::key).toList());
       var safeCurrent = redactContext(current);
@@ -200,13 +200,12 @@ public class OpenAiPreparedClient {
           var matches = new ArrayList<RelatedIssue>();
           for (var match : review.assessments()) {
             if (match != null && match.decision() == SimilarityDecision.SIMILAR && bounded(match.reason(), 1200) && !match.reason().isBlank()
-                && bounded(match.resolution(), 1500) && keys.contains(match.key())
-                && evidenceQuote(safeCurrent, match.currentQuote())
-                && evidenceQuote(safeCandidates.get(match.key()), match.sourceQuote())) {
+                && keys.contains(match.key())) {
               var candidate = safeCandidates.get(match.key());
-              String resolution = match.resolution().isBlank() || evidenceQuote(candidate, match.resolution())
-                  ? match.resolution() : "";
-              matches.add(new RelatedIssue(match.key(), match.reason(), resolution, match.sourceQuote(), match.currentQuote(), match.decision()));
+              String resolution = evidenceQuote(candidate, match.resolution()) ? match.resolution() : "";
+              String sourceQuote = evidenceQuote(candidate, match.sourceQuote()) ? match.sourceQuote() : "";
+              String currentQuote = evidenceQuote(safeCurrent, match.currentQuote()) ? match.currentQuote() : "";
+              matches.add(new RelatedIssue(match.key(), match.reason(), resolution, sourceQuote, currentQuote, match.decision()));
               keys.remove(match.key());
             }
             if (matches.size() == 3) break;
@@ -298,7 +297,7 @@ public class OpenAiPreparedClient {
   }
 
   private static boolean evidenceQuote(ReviewContext context, String quote) {
-    return context != null && quote != null && quote.strip().length() >= 12 && quote.length() <= 1500
+    return context != null && quote != null && !quote.isBlank() && quote.length() <= 1500
         && !quote.contains("[REDACTED") && (context.title()+"\n"+context.description()+"\n"
         +String.join("\n", context.comments())).contains(quote);
   }
