@@ -10,6 +10,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.integration.jira.JiraHistory;
 import ir.riton.radpa.integration.jira.JiraQuestions;
 import ir.riton.radpa.ai.OpenAiPreparedClient.RelatedIssue;
+import ir.riton.radpa.ai.OpenAiPreparedClient.SimilarityDecision;
 import ir.riton.radpa.ai.OpenAiPreparedClient.ReviewContext;
 import java.util.List;
 import java.util.Map;
@@ -62,20 +63,20 @@ class OpenAiDraftTest {
     var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
     var current = new ReviewContext("QA-1", "Saving fails", "Invoice save fails", List.of("Fails after approval"));
     var candidate = new ReviewContext("QA-2", "Invoice save", "Saving fails after approval", List.of());
-    var match = new RelatedIssue("QA-2", "خطا بعد از تأیید فاکتور رخ می‌دهد.", "", "Saving fails after approval", "Fails after approval");
+    var match = new RelatedIssue("QA-2", "خطا بعد از تأیید فاکتور رخ می‌دهد.", "", "Saving fails after approval", "Fails after approval", SimilarityDecision.SIMILAR);
     doAnswer(call -> {
       var request = json.valueToTree(call.getArgument(0, Map.class));
       var input = json.readTree(request.path("input").asText());
       assertThat(input.at("/current/comments/0").asText()).isEqualTo("Fails after approval");
       assertThat(input.at("/candidates/0/key").asText()).isEqualTo("QA-2");
       assertThat(request.at("/text/format/schema/required").toString())
-          .isEqualTo("[\"summary\",\"followUp\",\"similar\"]");
-      assertThat(request.at("/text/format/schema/properties/similar/items/required").toString())
-          .isEqualTo("[\"key\",\"reason\",\"resolution\",\"sourceQuote\",\"currentQuote\"]");
-      assertThat(request.path("instructions").asText()).contains("in \"similar\"", "Set \"resolution\" to an empty string")
+          .isEqualTo("[\"summary\",\"followUp\",\"assessments\"]");
+      assertThat(request.at("/text/format/schema/properties/assessments/items/required").toString())
+          .isEqualTo("[\"key\",\"decision\",\"reason\",\"resolution\",\"sourceQuote\",\"currentQuote\"]");
+      assertThat(request.path("instructions").asText()).contains("assessments", "Set \"resolution\" to an empty string")
           .doesNotContain("similarTickets");
       return modelResponse(Map.of("summary", "ذخیرهٔ فاکتور پس از تأیید خطا می‌دهد.", "followUp", "",
-          "similar", List.of(new RelatedIssue("QA-9", "خارج از فهرست", ""), match, match)));
+          "assessments", List.of(new RelatedIssue("QA-9", "خارج از فهرست", ""), match, match)));
     }).when(enabled).send(anyMap());
 
     var result = enabled.reviewJiraTicket(current, List.of(candidate));
@@ -91,7 +92,7 @@ class OpenAiDraftTest {
       String input=request.path("input").asText();
       assertThat(input).doesNotContain("person@example.test","sensitive-value");
       assertThat(input).contains("REDACTED");
-      return modelResponse(Map.of("summary","خلاصه","followUp","","similar",List.of()));
+      return modelResponse(Map.of("summary","خلاصه","followUp","","assessments",List.of()));
     }).when(enabled).send(anyMap());
     enabled.reviewJiraTicket(new ReviewContext("QA-1","contact person@example.test","token=sensitive-value",List.of()),List.of());
   }
@@ -102,14 +103,14 @@ class OpenAiDraftTest {
     var current = new ReviewContext("QA-1", "Invoice save timeout", "After approval saving fails", List.of());
     var candidate = new ReviewContext("QA-2", "Invoice save timeout", "Saving fails after approval", List.of());
     var valid = new RelatedIssue("QA-2", "رفتار یکسان هنگام ذخیره پس از تأیید", "Invented applied fix",
-        "Saving fails after approval", "After approval saving fails");
+        "Saving fails after approval", "After approval saving fails", SimilarityDecision.SIMILAR);
     doAnswer(call -> {
       var request = json.valueToTree(call.getArgument(0, Map.class));
       assertThat(request.path("instructions").asText()).contains("CURRENT issue", "contradictory",
           "currentQuote", "Abstain", "matching fix alone", "redaction placeholders");
-      return modelResponse(Map.of("summary", "خلاصه", "followUp", "", "similar", List.of(
-          new RelatedIssue("QA-2", "شاهد جعلی", "", "Invented candidate evidence", "After approval saving fails"),
-          new RelatedIssue("QA-2", "شاهد جعلی فعلی", "", "Saving fails after approval", "Invented current evidence"),
+      return modelResponse(Map.of("summary", "خلاصه", "followUp", "", "assessments", List.of(
+          new RelatedIssue("QA-2", "شاهد جعلی", "", "Invented candidate evidence", "After approval saving fails", SimilarityDecision.SIMILAR),
+          new RelatedIssue("QA-2", "شاهد جعلی فعلی", "", "Saving fails after approval", "Invented current evidence", SimilarityDecision.SIMILAR),
           valid)));
     }).when(enabled).send(anyMap());
     var result = enabled.reviewJiraTicket(current, List.of(candidate));
@@ -124,10 +125,84 @@ class OpenAiDraftTest {
     var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
     var current = new ReviewContext("QA-1", "Invoice save timeout", "token=sensitive-value", List.of());
     var candidate = new ReviewContext("QA-2", "Invoice save timeout", "token=sensitive-value", List.of());
-    doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "similar", List.of(
-        new RelatedIssue("QA-2", "اطلاعات پوشانده‌شده", "", "token=[REDACTED]", "token=[REDACTED]")))))
+    doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "assessments", List.of(
+        new RelatedIssue("QA-2", "اطلاعات پوشانده‌شده", "", "token=[REDACTED]", "token=[REDACTED]", SimilarityDecision.SIMILAR)))))
         .when(enabled).send(anyMap());
     assertThat(enabled.reviewJiraTicket(current, List.of(candidate)).similar()).isEmpty();
+  }
+
+  @Test
+  void onlyExplicitSimilarDecisionsSurviveEvenWhenRejectedCandidatesHaveValidQuotes() throws Exception {
+    var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
+    var current = new ReviewContext("QA-1", "Invoice save timeout", "After approval saving fails", List.of());
+    var candidates = List.of("QA-2", "QA-3", "QA-4", "QA-5").stream().map(key ->
+        new ReviewContext(key, "Invoice save timeout", "Saving fails after approval", List.of())).toList();
+    var accepted = new RelatedIssue("QA-2", "رفتار مشترک در ذخیره پس از تأیید", "",
+        "Saving fails after approval", "After approval saving fails", SimilarityDecision.SIMILAR);
+    doAnswer(call -> {
+      var request = json.valueToTree(call.getArgument(0, Map.class));
+      assertThat(request.at("/text/format/schema/properties/assessments/items/properties/decision/enum"))
+          .isEqualTo(json.valueToTree(List.of("SIMILAR", "NOT_SIMILAR", "INSUFFICIENT_EVIDENCE")));
+      return modelResponse(Map.of("summary", "خلاصه", "followUp", "", "assessments", List.of(
+          accepted,
+          new RelatedIssue("QA-3", "مشابه نیست؛ عملیات متفاوت است", "",
+              "Saving fails after approval", "After approval saving fails", SimilarityDecision.NOT_SIMILAR),
+          new RelatedIssue("QA-4", "شباهت قابل تأیید نیست", "",
+              "Saving fails after approval", "After approval saving fails", SimilarityDecision.INSUFFICIENT_EVIDENCE),
+          new RelatedIssue("QA-5", "بدون تصمیم صریح", "",
+              "Saving fails after approval", "After approval saving fails"))));
+    }).when(enabled).send(anyMap());
+    assertThat(enabled.reviewJiraTicket(current, candidates).similar()).containsExactly(accepted);
+  }
+
+  @Test
+  void rejectedUncertainAndMissingDecisionsProduceAnEmptySimilarList() throws Exception {
+    var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
+    var context = new ReviewContext("QA-1", "Invoice save timeout", "After approval saving fails", List.of());
+    var candidate = new ReviewContext("QA-2", "Invoice save timeout", "Saving fails after approval", List.of());
+    for (var decision : java.util.Arrays.asList(SimilarityDecision.NOT_SIMILAR, SimilarityDecision.INSUFFICIENT_EVIDENCE, null)) {
+      var assessment = json.valueToTree(new RelatedIssue("QA-2", "مشابه تأیید نشد", "",
+          "Saving fails after approval", "After approval saving fails", decision));
+      if (decision == null) ((com.fasterxml.jackson.databind.node.ObjectNode) assessment).remove("decision");
+      doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "assessments", List.of(assessment))))
+          .when(enabled).send(anyMap());
+      var result = enabled.reviewJiraTicket(context, List.of(candidate));
+      assertThat(result).isNotNull();
+      assertThat(result.similar()).isEmpty();
+    }
+  }
+
+  @Test
+  void conflictingDuplicateDecisionsCannotTurnARejectedCandidateIntoAMatch() throws Exception {
+    var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
+    var context = new ReviewContext("QA-1", "Invoice save timeout", "After approval saving fails", List.of());
+    var candidate = new ReviewContext("QA-2", "Invoice save timeout", "Saving fails after approval", List.of());
+    for (boolean rejectionFirst : List.of(true, false)) {
+      var positive = new RelatedIssue("QA-2", "تأیید", "", "Saving fails after approval",
+          "After approval saving fails", SimilarityDecision.SIMILAR);
+      var negative = new RelatedIssue("QA-2", "مشابه نیست", "", "", "", SimilarityDecision.NOT_SIMILAR);
+      doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "assessments",
+          rejectionFirst ? List.of(negative, positive) : List.of(positive, negative))))
+          .when(enabled).send(anyMap());
+      assertThat(enabled.reviewJiraTicket(context, List.of(candidate)).similar()).isEmpty();
+    }
+  }
+
+  @Test
+  void unknownDecisionOrLegacySimilarArrayFailsClosed() throws Exception {
+    var enabled = spy(new OpenAiPreparedClient(json, "test-key", "test-model", true));
+    var context = new ReviewContext("QA-1", "Invoice save timeout", "After approval saving fails", List.of());
+    var candidate = new ReviewContext("QA-2", "Invoice save timeout", "Saving fails after approval", List.of());
+    var legacy = Map.of("key", "QA-2", "reason", "مشابه نیست", "resolution", "",
+        "sourceQuote", "Saving fails after approval", "currentQuote", "After approval saving fails");
+    var unknown = new java.util.HashMap<String, Object>(legacy);
+    unknown.put("decision", "MAYBE");
+    doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "assessments", List.of(unknown))))
+        .when(enabled).send(anyMap());
+    assertThat(enabled.reviewJiraTicket(context, List.of(candidate))).isNull();
+    doAnswer(call -> modelResponse(Map.of("summary", "خلاصه", "followUp", "", "similar", List.of(legacy))))
+        .when(enabled).send(anyMap());
+    assertThat(enabled.reviewJiraTicket(context, List.of(candidate))).isNull();
   }
 
   private JsonNode response(String question, String text) throws Exception {

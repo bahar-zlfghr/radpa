@@ -20,7 +20,7 @@ public class OpenAiPreparedClient {
 
   private static String reviewInstructions() {
     try {
-      return new org.springframework.core.io.ClassPathResource("prompts/jira-ticket-review-v2.txt")
+      return new org.springframework.core.io.ClassPathResource("prompts/jira-ticket-review-v3.txt")
           .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
     } catch (java.io.IOException e) {
       throw new IllegalStateException("Missing Jira review instructions", e);
@@ -147,31 +147,41 @@ public class OpenAiPreparedClient {
       this(key, title, description, comments, "", "", "");
     }
   }
-  public record RelatedIssue(String key, String reason, String resolution, String sourceQuote, String currentQuote) {
+  public enum SimilarityDecision { SIMILAR, NOT_SIMILAR, INSUFFICIENT_EVIDENCE }
+
+  public record RelatedIssue(String key, String reason, String resolution, String sourceQuote,
+                             String currentQuote, SimilarityDecision decision) {
+    // Legacy/missing decisions never imply approval.
+    public RelatedIssue(String key, String reason, String resolution, String sourceQuote, String currentQuote) {
+      this(key, reason, resolution, sourceQuote, currentQuote, null);
+    }
     public RelatedIssue(String key, String reason, String resolution, String sourceQuote) {
       this(key, reason, resolution, sourceQuote, "");
     }
     public RelatedIssue(String key, String reason, String resolution) { this(key,reason,resolution,""); }
   }
   public record TicketReview(String summary, String followUp, List<RelatedIssue> similar) {}
+  private record ReviewResponse(String summary, String followUp, List<RelatedIssue> assessments) {}
 
   public TicketReview reviewJiraTicket(ReviewContext current, List<ReviewContext> candidates) {
     if (!jiraTriageConfigured()) return null;
     var string = Map.of("type", "string");
     var related = Map.of("type", "object", "additionalProperties", false,
-        "required", List.of("key", "reason", "resolution", "sourceQuote", "currentQuote"),
-        "properties", Map.of("key", string, "reason", string, "resolution", string, "sourceQuote", string, "currentQuote", string));
+        "required", List.of("key", "decision", "reason", "resolution", "sourceQuote", "currentQuote"),
+        "properties", Map.of("key", string,
+            "decision", Map.of("type", "string", "enum", List.of("SIMILAR", "NOT_SIMILAR", "INSUFFICIENT_EVIDENCE")),
+            "reason", string, "resolution", string, "sourceQuote", string, "currentQuote", string));
     var schema = Map.of("type", "object", "additionalProperties", false,
-        "required", List.of("summary", "followUp", "similar"),
+        "required", List.of("summary", "followUp", "assessments"),
         "properties", Map.of("summary", string, "followUp", string,
-            "similar", Map.of("type", "array", "items", related)));
+            "assessments", Map.of("type", "array", "items", related)));
     try {
       var response = send(Map.of(
           "model", model, "store", false, "max_output_tokens", 3200,
           "instructions", REVIEW_INSTRUCTIONS,
           "input", mapper.writeValueAsString(Map.of("current", redactContext(current), "candidates", candidates.stream().map(OpenAiPreparedClient::redactContext).toList())),
           "text", Map.of("format", Map.of("type", "json_schema", "strict", true,
-              "name", "radpa_ticket_review", "schema", schema))));
+              "name", "radpa_ticket_review_v3", "schema", schema))));
       if (!"completed".equals(response.path("status").asText())) return null;
       var keys = new HashSet<>(candidates.stream().map(ReviewContext::key).toList());
       var safeCurrent = redactContext(current);
@@ -180,19 +190,23 @@ public class OpenAiPreparedClient {
       for (var item : response.path("output")) {
         for (var content : item.path("content")) {
           if (!"output_text".equals(content.path("type").asText())) continue;
-          var review = mapper.readValue(content.path("text").asText(), TicketReview.class);
+          var review = mapper.readValue(content.path("text").asText(), ReviewResponse.class);
           if (!bounded(review.summary(), 4000) || review.summary().isBlank()
-              || !bounded(review.followUp(), 2000) || review.similar() == null) return null;
+              || !bounded(review.followUp(), 2000) || review.assessments() == null
+              || review.assessments().size() > 12) return null;
+          // A rejected, uncertain or missing decision vetoes this key even if a duplicate says SIMILAR.
+          review.assessments().stream().filter(Objects::nonNull)
+              .filter(a -> a.decision() != SimilarityDecision.SIMILAR).map(RelatedIssue::key).forEach(keys::remove);
           var matches = new ArrayList<RelatedIssue>();
-          for (var match : review.similar()) {
-            if (match != null && bounded(match.reason(), 1200) && !match.reason().isBlank()
+          for (var match : review.assessments()) {
+            if (match != null && match.decision() == SimilarityDecision.SIMILAR && bounded(match.reason(), 1200) && !match.reason().isBlank()
                 && bounded(match.resolution(), 1500) && keys.contains(match.key())
                 && evidenceQuote(safeCurrent, match.currentQuote())
                 && evidenceQuote(safeCandidates.get(match.key()), match.sourceQuote())) {
               var candidate = safeCandidates.get(match.key());
               String resolution = match.resolution().isBlank() || evidenceQuote(candidate, match.resolution())
                   ? match.resolution() : "";
-              matches.add(new RelatedIssue(match.key(), match.reason(), resolution, match.sourceQuote(), match.currentQuote()));
+              matches.add(new RelatedIssue(match.key(), match.reason(), resolution, match.sourceQuote(), match.currentQuote(), match.decision()));
               keys.remove(match.key());
             }
             if (matches.size() == 3) break;

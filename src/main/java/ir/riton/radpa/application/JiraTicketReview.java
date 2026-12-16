@@ -61,7 +61,7 @@ public final class JiraTicketReview {
 
   private Analysis analyze(JiraReviewGateway jira, ir.riton.radpa.application.port.JiraEvidenceGateway.ReviewIssue current, boolean feature) {
     var input = context(current, JiraSimilarity.comments(current.comments()));
-    if (json.valueToTree(new ReviewInputs("similarity-v2", input, List.of())).toString().length() > MAX_CONTEXT_CHARS)
+    if (json.valueToTree(new ReviewInputs("similarity-v3", input, List.of())).toString().length() > MAX_CONTEXT_CHARS)
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, jiraReview("tooLarge"));
     var terms = JiraSimilarity.terms(input);
     var candidates = new ArrayList<ReviewContext>();
@@ -84,12 +84,13 @@ public final class JiraTicketReview {
     candidates.sort(java.util.Comparator.<ReviewContext>comparingDouble(c -> JiraSimilarity.score(terms, c))
         .reversed().thenComparing(ReviewContext::key));
     var selected = candidates.stream().limit(12).toList();
-    var serialized = json.valueToTree(new ReviewInputs("similarity-v2", input, selected)).toString();
+    var serialized = json.valueToTree(new ReviewInputs("similarity-v3", input, selected)).toString();
     if (serialized.length() > MAX_CONTEXT_CHARS)
       throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY, jiraReview("tooLarge"));
     var output = ai.reviewJiraTicket(input, selected);
     if (output == null) throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, jiraReview("modelFailed"));
-    var matches = output.similar().stream().map(item -> {
+    var matches = output.similar().stream().filter(Objects::nonNull)
+        .filter(item -> item.decision() == OpenAiPreparedClient.SimilarityDecision.SIMILAR).map(item -> {
       var source = links.get(item.key());
       var candidate = selected.stream().filter(c -> c.key().equals(item.key())).findFirst().orElse(null);
       String text = candidate == null ? "" : candidate.title()+"\n"+candidate.description()+"\n"+String.join("\n",candidate.comments());

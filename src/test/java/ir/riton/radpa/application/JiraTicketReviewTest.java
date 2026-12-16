@@ -8,6 +8,7 @@ import static org.mockito.Mockito.*;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import ir.riton.radpa.ai.OpenAiPreparedClient;
 import ir.riton.radpa.ai.OpenAiPreparedClient.RelatedIssue;
+import ir.riton.radpa.ai.OpenAiPreparedClient.SimilarityDecision;
 import ir.riton.radpa.ai.OpenAiPreparedClient.TicketReview;
 import ir.riton.radpa.integration.jira.AtlassianJiraReader;
 import ir.riton.radpa.application.port.JiraEvidenceGateway.ReviewIssue;
@@ -35,7 +36,7 @@ class JiraTicketReviewTest {
         assertThat(candidate.key()).isEqualTo("OTHER-2");
         assertThat(candidate.comments()).containsExactly("Internal resolution");
       });
-      return new TicketReview("Summary", "", List.of(new RelatedIssue("OTHER-2", "Same timeout", "Invented fix", "Internal resolution", "Gateway cannot open request"),
+      return new TicketReview("Summary", "", List.of(new RelatedIssue("OTHER-2", "Same timeout", "Invented fix", "Internal resolution", "Gateway cannot open request", SimilarityDecision.SIMILAR),
           new RelatedIssue("OTHER-3", "Should not appear", "")));
     });
 
@@ -67,7 +68,7 @@ class JiraTicketReviewTest {
       List<OpenAiPreparedClient.ReviewContext> candidates = call.getArgument(1);
       assertThat(candidates).extracting(OpenAiPreparedClient.ReviewContext::key).containsExactly("SUP-2");
       return new TicketReview("Feature review", "An unrelated follow-up", List.of(
-          new RelatedIssue("SUP-2", "Same failure", "", "Observed after approval", "Saving an approved invoice fails"), new RelatedIssue("DEV-3", "Wrong type", "")));
+          new RelatedIssue("SUP-2", "Same failure", "", "Observed after approval", "Saving an approved invoice fails", SimilarityDecision.SIMILAR), new RelatedIssue("DEV-3", "Wrong type", "")));
     });
 
     var result = review.analyzeCompletedFeature(jira, "DEV-1");
@@ -101,7 +102,7 @@ class JiraTicketReviewTest {
     });
     when(jira.reviewIssue("OTHER-2")).thenReturn(issue("OTHER-2", "102", "Closed", "Internal resolution"));
     when(ai.reviewJiraTicket(any(), anyList())).thenReturn(new TicketReview("Summary", "", List.of(
-        new RelatedIssue("OTHER-2", "Unproved match", "", "Internal resolution", "Never existed in current"))));
+        new RelatedIssue("OTHER-2", "Unproved match", "", "Internal resolution", "Never existed in current", SimilarityDecision.SIMILAR))));
     assertThat(review.analyze(jira, new RadpaService.JiraReference("MAIN-1", "101")).similar()).isEmpty();
   }
 
@@ -114,6 +115,52 @@ class JiraTicketReviewTest {
     assertThatThrownBy(() -> review.analyze(jira, new RadpaService.JiraReference("MAIN-1", "101")))
         .isInstanceOfSatisfying(ResponseStatusException.class, error -> assertThat(error.getStatusCode().value()).isEqualTo(422));
     verifyNoInteractions(ai);
+  }
+
+  @Test
+  void rejectedAndUncertainCandidatesCannotReachTheUiPublicationOrIssueLinks() {
+    var ai = mock(OpenAiPreparedClient.class);
+    var jira = mock(AtlassianJiraReader.class);
+    var links = mock(JiraIssueLinks.class);
+    var review = new JiraTicketReview(ai, new ObjectMapper(), "Closed");
+    org.springframework.test.util.ReflectionTestUtils.setField(review, "issueLinks", links);
+    when(jira.reviewIssue("MAIN-1")).thenReturn(issue("MAIN-1", "101", "Open"));
+    when(jira.supportReviewCandidates(eq("MAIN-1"), anyList(), anyList()))
+        .thenReturn(List.of("OTHER-2", "OTHER-3", "OTHER-4", "OTHER-5"));
+    for (int i = 2; i <= 5; i++) when(jira.reviewIssue("OTHER-"+i))
+        .thenReturn(issue("OTHER-"+i, "10"+i, "Closed", "Internal resolution"));
+    when(ai.reviewJiraTicket(any(), anyList())).thenReturn(new TicketReview("Summary", "", List.of(
+        new RelatedIssue("OTHER-2", "عملیات مشابه", "", "Internal resolution", "Gateway cannot open request", SimilarityDecision.SIMILAR),
+        new RelatedIssue("OTHER-3", "مشابه نیست", "", "Internal resolution", "Gateway cannot open request", SimilarityDecision.NOT_SIMILAR),
+        new RelatedIssue("OTHER-4", "شواهد ناکافی", "", "Internal resolution", "Gateway cannot open request", SimilarityDecision.INSUFFICIENT_EVIDENCE),
+        new RelatedIssue("OTHER-5", "بدون تصمیم", "", "Internal resolution", "Gateway cannot open request"))));
+    var result = review.analyze(jira, new RadpaService.JiraReference("MAIN-1", "101"));
+    assertThat(result.similar()).extracting(JiraTicketReview.Match::key).containsExactly("OTHER-2");
+    when(links.ensure(jira, "MAIN-1", "101", "OTHER-2", "tester")).thenReturn(true);
+    assertThat(review.publish(jira, result, "tester")).isTrue();
+    verify(links).ensure(jira, "MAIN-1", "101", "OTHER-2", "tester");
+    verifyNoMoreInteractions(links);
+    verify(jira).publishReviewNote(eq("MAIN-1"), endsWith(":similar]"), argThat(body ->
+        body.contains("OTHER-2") && !body.contains("OTHER-3") && !body.contains("OTHER-4") && !body.contains("OTHER-5")));
+  }
+
+  @Test
+  void allRejectedCandidatesReturnAnEmptyListAndCreateNoLinks() {
+    var ai = mock(OpenAiPreparedClient.class);
+    var jira = mock(AtlassianJiraReader.class);
+    var links = mock(JiraIssueLinks.class);
+    var review = new JiraTicketReview(ai, new ObjectMapper(), "Closed");
+    org.springframework.test.util.ReflectionTestUtils.setField(review, "issueLinks", links);
+    when(jira.reviewIssue("MAIN-1")).thenReturn(issue("MAIN-1", "101", "Open"));
+    when(jira.supportReviewCandidates(eq("MAIN-1"), anyList(), anyList())).thenReturn(List.of("OTHER-2"));
+    when(jira.reviewIssue("OTHER-2")).thenReturn(issue("OTHER-2", "102", "Closed", "Internal resolution"));
+    when(ai.reviewJiraTicket(any(), anyList())).thenReturn(new TicketReview("Summary", "", List.of(
+        new RelatedIssue("OTHER-2", "مشابه نیست", "", "Internal resolution", "Gateway cannot open request", SimilarityDecision.NOT_SIMILAR))));
+    var result = review.analyze(jira, new RadpaService.JiraReference("MAIN-1", "101"));
+    assertThat(result.similar()).isEmpty();
+    assertThat(review.publish(jira, result)).isTrue();
+    verifyNoInteractions(links);
+    verify(jira).publishReviewNote(eq("MAIN-1"), endsWith(":similar]"), argThat(body -> !body.contains("OTHER-2")));
   }
 
   private static ReviewIssue typedIssue(String key, String type, String status, boolean closed) {
